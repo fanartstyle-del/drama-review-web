@@ -126,6 +126,8 @@ const undoStack = [];
 const redoStack = [];
 const MAX_UNDO_STEPS = 30;
 const localPrefetchInFlight = new Set();
+const dramaUsePcmDirect = new Set();
+let epPretransJob = null;
 let epFilterMode = "all";
 let editingCueKey = null;
 let abCompareActive = false;
@@ -417,7 +419,7 @@ let bridgeHealthCheckPromise = null;
 async function ensureBridgeHealthChecked() {
   if (jyHealthData !== null) return jyHealthData;
   if (!bridgeHealthCheckPromise) {
-    bridgeHealthCheckPromise = refreshJianyingHealth("", { timeoutMs: 1200 })
+    bridgeHealthCheckPromise = refreshJianyingHealth("", { timeoutMs: 2500 })
       .catch(() => null)
       .finally(() => { bridgeHealthCheckPromise = null; });
   }
@@ -465,9 +467,10 @@ async function translateLiveEntry(entry, tl, opts = {}) {
   }
   const target = tl || targetLangSel.value || "zh-CN";
   const force = Boolean(opts.force);
+  const subset = Array.isArray(opts.subsetItems) ? opts.subsetItems : entry.items;
   const missing = [];
-  for (const it of entry.items) {
-    if (!it.text) continue;
+  for (const it of subset) {
+    if (!it || !it.text) continue;
     const curTr = it.trMap && it.trMap[target];
     const needRetrans = force || !curTr || isSuspiciousTranslation(it.text, curTr, target);
     if (needRetrans && !missing.includes(it.text)) {
@@ -593,21 +596,28 @@ async function runLiveTranscribe(seg, { force = false, prefetch = false } = {}) 
           transStatusEl.textContent = `⚡ 本机 faster-whisper 高速识别中...`;
         }
         let localRes = null;
-        try {
-          localRes = await transcribeViaLocalBridge({
-            dramaName: currentDramaName === "__default__" ? "" : currentDramaName,
-            fileName: v.name || (v.file && v.file.name) || "",
-            relPath: v.relPath || v.rel_path || "",
-            epCode: (curEp && curEp.ep_code) || "",
-            fileSize: (v.file && v.file.size) || 0,
-            language: reqLang,
-            model: reqModel,
-            fastMode: reqFast,
-            initialPrompt: reqPrompt
-          });
-        } catch (_pathErr) {
-          // Path wasn't found under host roots (e.g. external drive or nested folder) -> upload extracted 16kHz PCM directly!
-          if (!localBridgeAvailable) throw _pathErr;
+        const skipPathLookup = dramaUsePcmDirect.has(currentDramaName);
+        if (!skipPathLookup) {
+          try {
+            localRes = await transcribeViaLocalBridge({
+              dramaName: currentDramaName === "__default__" ? "" : currentDramaName,
+              fileName: v.name || (v.file && v.file.name) || "",
+              relPath: v.relPath || v.rel_path || "",
+              epCode: (curEp && curEp.ep_code) || "",
+              fileSize: (v.file && v.file.size) || 0,
+              language: reqLang,
+              model: reqModel,
+              fastMode: reqFast,
+              initialPrompt: reqPrompt
+            });
+          } catch (_pathErr) {
+            // Remember this drama requires PCM direct upload to skip 0.5-3s per-clip 404 disk scans.
+            if (!localBridgeAvailable) throw _pathErr;
+            dramaUsePcmDirect.add(currentDramaName);
+          }
+        }
+        if (!localRes) {
+          if (!localBridgeAvailable) throw new Error("本机 bridge 未就绪");
           if (isCur()) {
             transStatusEl.textContent = `🎧 正在提取音轨并直传本机 faster-whisper...`;
           }
@@ -703,15 +713,45 @@ async function runLiveTranscribe(seg, { force = false, prefetch = false } = {}) 
       entry.status = "done";
     }
 
+    // ASR finished -> immediately kick off next-segment prefetch in parallel with translation!
+    if (isCur() && !prefetch) {
+      prefetchNextSegment();
+    }
+
     let trStats = { translatedCount: entry.items.length, totalCount: entry.items.length };
     if (subSourceSel.value !== "ext_raw" && entry.items.length) {
-      if (isCur()) {
-        transStatusEl.textContent = `🌐 已识别 ${entry.items.length} 句，正在批量翻译...`;
+      const rushThreshold = 4;
+      if (isCur() && !prefetch && entry.items.length > rushThreshold) {
+        const playT = Number(player.currentTime || 0);
+        const pivotIdx = Math.max(0, entry.items.findIndex((it) => (it.end || 0) >= playT));
+        const endRush = Math.min(entry.items.length, pivotIdx + 3);
+        const firstBatch = entry.items.slice(pivotIdx, endRush);
+        const restItems = [
+          ...entry.items.slice(0, pivotIdx),
+          ...entry.items.slice(endRush)
+        ];
+        transStatusEl.textContent = `⚡ 已识别 ${entry.items.length} 句，优先译出当前首句...`;
         renderDialogues();
         updateActiveDialogue();
+        await translateLiveEntry(entry, targetLangSel.value, { force, subsetItems: firstBatch });
+        if (isStale()) return;
+        if (isCur()) {
+          renderDialogues();
+          updateActiveDialogue();
+          syncVideoVttTrack(entry.items, subSourceSel.value);
+          transStatusEl.textContent = `🌐 首句已就绪，并行补齐其余 ${restItems.length} 句...`;
+        }
+        trStats = await translateLiveEntry(entry, targetLangSel.value, { force, subsetItems: restItems });
+        if (isStale()) return;
+      } else {
+        if (isCur()) {
+          transStatusEl.textContent = `🌐 已识别 ${entry.items.length} 句，正在极速批量翻译...`;
+          renderDialogues();
+          updateActiveDialogue();
+        }
+        trStats = await translateLiveEntry(entry, targetLangSel.value, { force });
+        if (isStale()) return;
       }
-      trStats = await translateLiveEntry(entry, targetLangSel.value, { force });
-      if (isStale()) return;
     }
 
     if (idbKey) {
@@ -730,7 +770,6 @@ async function runLiveTranscribe(seg, { force = false, prefetch = false } = {}) 
       renderDialogues();
       updateActiveDialogue();
       syncVideoVttTrack(entry.items, subSourceSel.value);
-      prefetchNextSegment();
     }
   } catch (err) {
     if (isStale()) return;
@@ -780,26 +819,46 @@ async function translateScriptDialoguesIfNeeded() {
   const ep = DATA[curEpIdx];
   if (!ep || !ep.segments) return;
   const tl = targetLangSel.value;
-  const texts = [];
-  ep.segments.forEach((seg) => {
-    (seg.dialogues || []).forEach((d) => {
-      if (d.es && (!d.zh || tl !== "zh-CN") && !texts.includes(d.es)) {
-        texts.push(d.es);
-      }
+  const curSeg = ep.segments[curSegIdx];
+  const curTexts = [];
+  if (curSeg && Array.isArray(curSeg.dialogues)) {
+    curSeg.dialogues.forEach((d) => {
+      if (d.es && (!d.zh || tl !== "zh-CN") && !curTexts.includes(d.es)) curTexts.push(d.es);
     });
-  });
-  if (!texts.length) return;
-  const res = await translateTexts(texts, "auto", tl, getTranslateOpts());
-  if (res && res.ok && res.map) {
-    ep.segments.forEach((seg) => {
+  }
+  const applyMapToSegs = (segs, map) => {
+    if (!map) return;
+    segs.forEach((seg) => {
       (seg.dialogues || []).forEach((d) => {
-        const hit = res.map[d.es];
+        const hit = map[d.es];
         if (hit && hit.text) {
           if (!d.trMap) d.trMap = {};
           d.trMap[tl] = hit.text;
         }
       });
     });
+  };
+  if (curTexts.length) {
+    const res1 = await translateTexts(curTexts, "auto", tl, getTranslateOpts());
+    if (res1 && res1.ok && res1.map) {
+      applyMapToSegs([curSeg], res1.map);
+      renderDialogues();
+      updateActiveDialogue();
+    }
+  }
+  const restTexts = [];
+  ep.segments.forEach((seg) => {
+    if (seg === curSeg) return;
+    (seg.dialogues || []).forEach((d) => {
+      if (d.es && (!d.zh || tl !== "zh-CN") && !restTexts.includes(d.es) && !curTexts.includes(d.es)) {
+        restTexts.push(d.es);
+      }
+    });
+  });
+  if (!restTexts.length) return;
+  const res2 = await translateTexts(restTexts, "auto", tl, getTranslateOpts());
+  if (res2 && res2.ok && res2.map) {
+    applyMapToSegs(ep.segments, res2.map);
     renderDialogues();
     updateActiveDialogue();
   }
@@ -1614,6 +1673,7 @@ function loadCurrent(keepVideo = false) {
 }
 
 function selectEpisode(epIdx, segIdx = 0) {
+  if (typeof cancelEpisodePretranslate === "function" && curEpIdx !== epIdx) cancelEpisodePretranslate();
   if (!DATA.length) {
     loadCurrent();
     return;
@@ -1901,6 +1961,7 @@ async function deleteDramasByIds(ids, { alsoClearNotes = false } = {}) {
 }
 
 async function loadEntries(entries, rootLabel = "", { persistSource = null, existingDramaId = "", skipSave = false } = {}) {
+  if (typeof cancelEpisodePretranslate === "function") cancelEpisodePretranslate();
   const parsed = await parseFileEntries(entries, rootLabel);
   if (!parsed.ok) {
     alert(parsed.error || "未能解析出视频文件");
@@ -4285,7 +4346,72 @@ function runShortcutAction(actionId) {
   }
 }
 
+const btnPretranslateEpEl = document.getElementById("btn-pretranslate-ep");
+
+function cancelEpisodePretranslate() {
+  if (epPretransJob) {
+    epPretransJob.cancelled = true;
+    epPretransJob = null;
+  }
+  if (btnPretranslateEpEl) {
+    btnPretranslateEpEl.textContent = "⚡ 预译本集";
+    btnPretranslateEpEl.classList.remove("active");
+  }
+}
+
+async function toggleEpisodePretranslate() {
+  if (epPretransJob) {
+    cancelEpisodePretranslate();
+    showOsd("⏹ 已停止后台预译本集");
+    return;
+  }
+  const ep = DATA[curEpIdx];
+  if (!ep || !Array.isArray(ep.segments) || !ep.segments.length) {
+    showOsd("ℹ️ 请先加载剧集视频后再预译");
+    return;
+  }
+  await ensureBridgeHealthChecked();
+  const pending = ep.segments.filter((s) => {
+    if (!s || !s.available) return false;
+    const ex = liveCache[getLiveKey(s)];
+    return !(ex && ex.status === "done");
+  });
+  if (!pending.length) {
+    showOsd("✅ 本集所有分场均已完成听译缓存");
+    return;
+  }
+  const job = { cancelled: false, total: pending.length, done: 0 };
+  epPretransJob = job;
+  const updateBtn = () => {
+    if (!btnPretranslateEpEl || epPretransJob !== job) return;
+    btnPretranslateEpEl.textContent = `⏹ 预译中 ${job.done}/${job.total}`;
+    btnPretranslateEpEl.classList.add("active");
+  };
+  updateBtn();
+  const workersCount = canUseLocalAsr() ? 2 : 1;
+  let cursor = 0;
+  async function worker() {
+    while (!job.cancelled && epPretransJob === job && cursor < pending.length) {
+      const seg = pending[cursor++];
+      try {
+        await runLiveTranscribe(seg, { force: false, prefetch: true });
+      } catch (_err) {}
+      job.done++;
+      updateBtn();
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(workersCount, pending.length) }, () => worker()));
+  if (epPretransJob === job) {
+    const finishedCount = job.done;
+    cancelEpisodePretranslate();
+    showOsd(`⚡ 本集后台预译完成（已处理 ${finishedCount} 场，切换镜号零等待）`);
+  }
+}
+
+if (btnPretranslateEpEl) btnPretranslateEpEl.onclick = toggleEpisodePretranslate;
+
 const QUICK_COMMANDS = [
+  { key: "cmd_pretrans", title: "⚡ 后台预译本集全部分场", desc: "趁看当前镜头时并发提前转写并翻译本集其余分场", run: () => toggleEpisodePretranslate() },
   { key: "cmd_safe", title: "📐 切换 TikTok/Reels 9:16 安全区框", desc: "预览平台右侧按钮与底部字幕遮挡区", run: () => runShortcutAction("toggleSafeArea") },
   { key: "cmd_zoom", title: "🔍 切换画面局部放大镜 (1x/2x/3x)", desc: "放大检视手部、脸部、道具细节", run: () => runShortcutAction("toggleZoom") },
   { key: "cmd_vocal", title: "🎙 切换 Web Audio 人声清晰增强", desc: "压低 BGM 低频并提亮外语人声频段", run: () => document.getElementById("btn-vocal-boost")?.click() },

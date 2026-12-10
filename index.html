@@ -202,9 +202,12 @@
     <aside class="detail-pane">
       <div class="seg-list-bar notranslate" translate="no">
         <span>本集分场</span>
-        <label class="chk" title="仅显示标记了重跑或存在未解决审批批注的分场">
-          <input type="checkbox" id="filter-issues-only"> 仅看问题镜头 <span id="filter-issues-count"></span>
-        </label>
+        <div style="display:flex;align-items:center;gap:6px">
+          <button type="button" id="btn-pretranslate-ep" class="dlg-follow-jump" title="后台低并发预识别并翻译本集全部分场，切镜 0ms 秒出">⚡ 预译本集</button>
+          <label class="chk" title="仅显示标记了重跑或存在未解决审批批注的分场">
+            <input type="checkbox" id="filter-issues-only"> 仅看问题镜头 <span id="filter-issues-count"></span>
+          </label>
+        </div>
       </div>
       <div class="seg-list notranslate" translate="no" id="seg-list"></div>
       <div class="seg-info">

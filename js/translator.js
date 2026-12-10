@@ -4,7 +4,8 @@
 // 3. MyMemory API automatic fallback (CORS supported)
 
 const TRANS_CACHE_KEY = "drama_web_trans_cache_v1";
-const CONCURRENCY = 4;
+const CONCURRENCY = 6;
+const inFlightOneMap = new Map();
 
 let transCache = {};
 try {
@@ -76,7 +77,7 @@ export function isSameLanguage(srcLang, targetLang) {
   return s === t;
 }
 
-async function fetchJson(url, options = {}, timeoutMs = 9000) {
+async function fetchJson(url, options = {}, timeoutMs = 5000) {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), timeoutMs);
   try {
@@ -101,7 +102,7 @@ async function translateBatchViaProxy(texts, sl, tl) {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ texts, sl: sl || "auto", tl: tl || "zh-CN" })
       },
-      10000
+      7500
     );
     if (data && data.ok && Array.isArray(data.translations)) {
       proxyState = true;
@@ -119,37 +120,51 @@ async function translateBatchViaProxy(texts, sl, tl) {
   }
 }
 
-async function translateOneGoogle(text, sl, tl) {
-  const url1 =
+async function fetchGoogleGtxOne(text, sl, tl) {
+  const url =
     "https://translate.googleapis.com/translate_a/single?client=gtx" +
     `&sl=${encodeURIComponent(sl || "auto")}` +
     `&tl=${encodeURIComponent(tl || "zh-CN")}` +
     "&dt=t" +
     `&q=${encodeURIComponent(text)}`;
-  try {
-    const data = await fetchJson(url1);
-    let out = "";
-    if (Array.isArray(data) && Array.isArray(data[0])) {
-      out = data[0].map((p) => (Array.isArray(p) && p[0] ? String(p[0]) : "")).join("");
-    }
-    const detectedLang = (Array.isArray(data) && typeof data[2] === "string") ? data[2] : "";
-    return { text: out.trim() || text, lang: detectedLang, engine: "google" };
-  } catch (_e) {
-    const url2 =
-      "https://clients5.google.com/translate_a/t?client=dict-chrome-ex" +
-      `&sl=${encodeURIComponent(sl || "auto")}` +
-      `&tl=${encodeURIComponent(tl || "zh-CN")}` +
-      `&q=${encodeURIComponent(text)}`;
-    const data2 = await fetchJson(url2);
-    if (Array.isArray(data2) && Array.isArray(data2[0])) {
-      const out2 = String(data2[0][0] || "").trim();
-      const det2 = typeof data2[0][1] === "string" ? data2[0][1] : "";
-      if (out2) return { text: out2, lang: det2, engine: "google-c5" };
-    } else if (Array.isArray(data2) && typeof data2[0] === "string") {
-      return { text: data2[0].trim() || text, lang: sl || "", engine: "google-c5" };
-    }
-    throw _e;
+  const data = await fetchJson(url, {}, 3800);
+  const out = (Array.isArray(data) && Array.isArray(data[0]))
+    ? data[0].map((p) => (Array.isArray(p) && p[0] ? String(p[0]) : "")).join("").trim()
+    : "";
+  const detectedLang = (Array.isArray(data) && typeof data[2] === "string") ? data[2] : "";
+  if (!out || isSuspiciousTranslation(text, out, tl)) {
+    throw new Error("gtx suspicious or empty translation");
   }
+  return { text: out, lang: detectedLang, engine: "google" };
+}
+
+async function fetchGoogleC5One(text, sl, tl) {
+  const url =
+    "https://clients5.google.com/translate_a/t?client=dict-chrome-ex" +
+    `&sl=${encodeURIComponent(sl || "auto")}` +
+    `&tl=${encodeURIComponent(tl || "zh-CN")}` +
+    `&q=${encodeURIComponent(text)}`;
+  const data = await fetchJson(url, {}, 3800);
+  let out = "";
+  let det = "";
+  if (Array.isArray(data) && Array.isArray(data[0])) {
+    out = String(data[0][0] || "").trim();
+    det = typeof data[0][1] === "string" ? data[0][1] : "";
+  } else if (Array.isArray(data) && typeof data[0] === "string") {
+    out = data[0].trim();
+    det = sl === "auto" ? "" : (sl || "");
+  }
+  if (!out || isSuspiciousTranslation(text, out, tl)) {
+    throw new Error("clients5 suspicious or empty translation");
+  }
+  return { text: out, lang: det, engine: "google-c5" };
+}
+
+async function translateOneGoogle(text, sl, tl) {
+  return Promise.any([
+    fetchGoogleGtxOne(text, sl, tl),
+    fetchGoogleC5One(text, sl, tl)
+  ]);
 }
 
 async function translateOneMyMemory(text, sl, tl) {
@@ -175,41 +190,44 @@ async function translateOneMyMemory(text, sl, tl) {
 }
 
 async function translateOneDirect(text, sl, tl) {
-  const detectedGuess = detectClientLang(text);
-  const candidates = [];
-  if (sl && sl !== "auto") {
-    candidates.push(sl);
-  } else {
-    candidates.push("auto");
-    if (detectedGuess && detectedGuess !== "auto" && !isSameLanguage(detectedGuess, tl)) {
-      candidates.push(detectedGuess);
-    }
+  const inKey = `${sl || "auto"}::${tl || "zh-CN"}::${text}`;
+  if (inFlightOneMap.has(inKey)) {
+    return inFlightOneMap.get(inKey);
   }
-  let best = null;
-  let lastErr = null;
-  for (const candSl of candidates) {
-    try {
-      const res = await translateOneGoogle(text, candSl, tl);
-      if (res && res.text && !isSuspiciousTranslation(text, res.text, tl)) {
-        return res;
+  const job = (async () => {
+    const detectedGuess = detectClientLang(text);
+    const candidates = [];
+    if (sl && sl !== "auto") {
+      candidates.push(sl);
+    } else {
+      candidates.push("auto");
+      if (detectedGuess && detectedGuess !== "auto" && !isSameLanguage(detectedGuess, tl)) {
+        candidates.push(detectedGuess);
       }
-      if (res && res.text && !best) best = res;
-    } catch (e1) {
-      lastErr = e1;
     }
-    try {
-      const memSl = candSl === "auto" ? (detectedGuess || "es") : candSl;
-      const resMem = await translateOneMyMemory(text, memSl, tl);
-      if (resMem && resMem.text && !isSuspiciousTranslation(text, resMem.text, tl)) {
-        return resMem;
+    let lastErr = null;
+    for (const candSl of candidates) {
+      try {
+        return await translateOneGoogle(text, candSl, tl);
+      } catch (e1) {
+        lastErr = e1;
       }
-      if (resMem && resMem.text && !best) best = resMem;
-    } catch (e2) {
-      lastErr = e2;
+      try {
+        const memSl = candSl === "auto" ? (detectedGuess || "es") : candSl;
+        const resMem = await translateOneMyMemory(text, memSl, tl);
+        if (resMem && resMem.text && !isSuspiciousTranslation(text, resMem.text, tl)) {
+          return resMem;
+        }
+      } catch (e2) {
+        lastErr = e2;
+      }
     }
-  }
-  if (best && !isSuspiciousTranslation(text, best.text, tl)) return best;
-  throw lastErr || new Error("Translation returned empty or non-target language");
+    throw lastErr || new Error("Translation returned empty or non-target language");
+  })().finally(() => {
+    inFlightOneMap.delete(inKey);
+  });
+  inFlightOneMap.set(inKey, job);
+  return job;
 }
 
 function escapeRegExp(s) {
@@ -257,14 +275,14 @@ async function translateBatchGoogle(lines, sl, tl) {
     const single = await translateOneGoogle(lines[0], sl, tl);
     return { translations: [single.text], detectedLang: single.lang || "", engine: `${single.engine}-batch` };
   }
-  const joined = lines.map((line, idx) => `⟪L${idx}⟫ ${line}`).join("\n");
+  const joined = lines.map((line, idx) => `⟪L${idx}⟫\n${line}`).join("\n\n");
   const url =
     "https://translate.googleapis.com/translate_a/single?client=gtx" +
     `&sl=${encodeURIComponent(sl || "auto")}` +
     `&tl=${encodeURIComponent(tl || "zh-CN")}` +
     "&dt=t" +
     `&q=${encodeURIComponent(joined)}`;
-  const data = await fetchJson(url, {}, 12000);
+  const data = await fetchJson(url, {}, 7500);
   if (!Array.isArray(data) || !Array.isArray(data[0])) return null;
   const fullOut = data[0].map((p) => (Array.isArray(p) && p[0] ? String(p[0]) : "")).join("");
   const detectedLang = typeof data[2] === "string" ? data[2] : "";
