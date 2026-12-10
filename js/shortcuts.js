@@ -35,6 +35,7 @@ export const SHORTCUT_GROUPS = [
       { id: "cycleSub", label: "切换字幕模式", desc: "双语字幕 → 仅译文 → 关闭字幕", defaultKey: "KeyC" },
       { id: "retranscribe", label: "重新听译本场", desc: "强制从真实音轨重新识别并翻译", defaultKey: "KeyT" },
       { id: "toggleFlag", label: "标记 / 取消重跑", desc: "标记当前分场进入需重跑清单", defaultKey: "KeyR" },
+      { id: "addApprovalNote", label: "快速审批打点", desc: "切至审批模式、抓取当前秒数并聚焦批注框", defaultKey: "KeyB" },
       { id: "toggleHelp", label: "快捷键教程面板", desc: "打开或关闭快捷键说明与改键面板", defaultKey: "Slash" }
     ]
   }

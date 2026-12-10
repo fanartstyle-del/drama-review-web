@@ -15,7 +15,9 @@ const KEYS = {
   asrLang: "drama_web_asr_lang_v1",
   model: "drama_web_whisper_model_v1",
   mirror: "drama_web_use_mirror_v1",
-  flags: "drama_web_flags_v1"
+  flags: "drama_web_flags_v1",
+  noteMode: "drama_web_note_mode_v1",
+  approvals: "drama_web_approvals_v1"
 };
 
 let DATA = [];
@@ -28,7 +30,17 @@ let liveCache = {};
 let liveTaskSeq = 1;
 const liveTaskTokens = {};
 let flags = {};
+let approvals = [];
+let noteMode = "regen";
 try { flags = JSON.parse(localStorage.getItem(KEYS.flags) || "{}"); } catch (_e) {}
+try {
+  const rawAp = JSON.parse(localStorage.getItem(KEYS.approvals) || "[]");
+  if (Array.isArray(rawAp)) approvals = rawAp;
+} catch (_e) {}
+try {
+  const nm = localStorage.getItem(KEYS.noteMode);
+  if (nm === "regen" || nm === "approval") noteMode = nm;
+} catch (_e) {}
 
 const player = document.getElementById("player");
 const videoWrapEl = document.querySelector(".video-wrap");
@@ -433,7 +445,7 @@ function updateStats() {
   document.getElementById("global-stats").textContent = DATA.length
     ? `已就位 ${ready}/${total} 场 · ${DATA.length} 集`
     : "未加载剧集";
-  document.getElementById("flag-count").textContent = Object.keys(flags).length;
+  if (typeof updateNoteCounts === "function") updateNoteCounts();
 }
 
 function renderSidebar() {
@@ -442,9 +454,10 @@ function renderSidebar() {
     const div = document.createElement("div");
     div.className = "ep-item" + (idx === curEpIdx ? " active" : "");
     const hasFlag = ep.segments.some((s) => flags[s.segment_id]);
+    const openApCount = approvals.filter((a) => !a.resolved && (a.epCode === ep.ep_code || ep.segments.some((s) => s.segment_id === a.segmentId))).length;
     const badgeCls = ep.ready_segments === ep.total_segments ? "full" : (ep.ready_segments > 0 ? "partial" : "");
     div.innerHTML =
-      `<span>${escHtml(ep.ep_code)}${hasFlag ? '<span class="ep-flag-dot"></span>' : ""}</span>` +
+      `<span>${escHtml(ep.ep_code)}${hasFlag ? '<span class="ep-flag-dot"></span>' : ""}${openApCount ? `<span class="ep-ap-dot">💬${openApCount}</span>` : ""}</span>` +
       `<span class="ep-badge ${badgeCls}">${ep.ready_segments}/${ep.total_segments}</span>`;
     div.onclick = () => selectEpisode(idx, 0);
     epListEl.appendChild(div);
@@ -463,8 +476,10 @@ function renderSegList() {
       (flags[seg.segment_id] ? " flagged" : "");
     const verBadge = (seg.versions && seg.versions.length > 1) ? ` · ${seg.versions.length}版` : "";
     const durLbl = seg.duration ? `${seg.duration}s` : "";
+    const segApCount = approvals.filter((a) => !a.resolved && a.segmentId === seg.segment_id).length;
+    const apBadge = segApCount ? `<span class="seg-ap-badge">💬${segApCount}</span>` : "";
     div.innerHTML =
-      `<div class="seg-head"><span>${escHtml(seg.segment_id)}${durLbl ? ` (${durLbl}${verBadge})` : (verBadge ? ` (${verBadge.slice(3)})` : "")}</span>` +
+      `<div class="seg-head"><span>${escHtml(seg.segment_id)}${durLbl ? ` (${durLbl}${verBadge})` : (verBadge ? ` (${verBadge.slice(3)})` : "")}${apBadge}</span>` +
       `<span>${seg.available ? (flags[seg.segment_id] ? "⚑ 重跑" : "✓") : "缺失"}</span></div>` +
       `<div style="color:var(--muted)">${escHtml(seg.title)}</div>`;
     div.onclick = () => selectSegment(idx);
@@ -734,6 +749,7 @@ function loadCurrent(keepVideo = false) {
   renderSidebar();
   renderSegList();
   updateActiveDialogue();
+  if (typeof renderApprovalList === "function") renderApprovalList();
 }
 
 function selectEpisode(epIdx, segIdx = 0) {
@@ -984,9 +1000,74 @@ document.getElementById("btn-export-srt").onclick = () => {
   setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500);
 };
 
+const tabNoteRegen = document.getElementById("tab-note-regen");
+const tabNoteApproval = document.getElementById("tab-note-approval");
+const paneNoteRegen = document.getElementById("pane-note-regen");
+const paneNoteApproval = document.getElementById("pane-note-approval");
+const noteModeDescEl = document.getElementById("note-mode-desc");
+const approvalTimeInput = document.getElementById("approval-time-input");
+const approvalCatSel = document.getElementById("approval-cat");
+const approvalInput = document.getElementById("approval-input");
+const approvalScopeSel = document.getElementById("approval-scope");
+const approvalListEl = document.getElementById("approval-list");
+const btnExportFlags = document.getElementById("btn-export-flags");
+
+function fmtClockTime(sec) {
+  const s = Math.max(0, Number(sec || 0));
+  const m = Math.floor(s / 60);
+  const rem = (s - m * 60).toFixed(1).padStart(4, "0");
+  return `${String(m).padStart(2, "0")}:${rem}`;
+}
+
+function parseClockTime(raw) {
+  const txt = String(raw || "").trim();
+  if (!txt) return 0;
+  if (txt.includes(":")) {
+    const parts = txt.split(":").map((x) => parseFloat(x));
+    if (parts.some((n) => !Number.isFinite(n))) return 0;
+    if (parts.length === 2) return Math.max(0, Number((parts[0] * 60 + parts[1]).toFixed(1)));
+    if (parts.length === 3) return Math.max(0, Number((parts[0] * 3600 + parts[1] * 60 + parts[2]).toFixed(1)));
+  }
+  const v = parseFloat(txt);
+  return Number.isFinite(v) && v >= 0 ? Number(v.toFixed(1)) : 0;
+}
+
+function updateNoteCounts() {
+  const regenCount = Object.keys(flags).length;
+  const apCount = approvals.length;
+  const rEl = document.getElementById("regen-tab-count");
+  const aEl = document.getElementById("approval-tab-count");
+  if (rEl) rEl.textContent = regenCount;
+  if (aEl) aEl.textContent = apCount;
+  if (btnExportFlags) {
+    const label = noteMode === "approval" ? "复制审批单" : "复制重生清单";
+    const cnt = noteMode === "approval" ? apCount : regenCount;
+    btnExportFlags.innerHTML = `${label} (<span id="flag-count">${cnt}</span>)`;
+  }
+}
+
 function saveFlags() {
   try { localStorage.setItem(KEYS.flags, JSON.stringify(flags)); } catch (_e) {}
-  document.getElementById("flag-count").textContent = Object.keys(flags).length;
+  updateNoteCounts();
+}
+
+function saveApprovals() {
+  try { localStorage.setItem(KEYS.approvals, JSON.stringify(approvals)); } catch (_e) {}
+  updateNoteCounts();
+}
+
+function setNoteMode(mode) {
+  noteMode = mode === "approval" ? "approval" : "regen";
+  try { localStorage.setItem(KEYS.noteMode, noteMode); } catch (_e) {}
+  tabNoteRegen.classList.toggle("active", noteMode === "regen");
+  tabNoteApproval.classList.toggle("active", noteMode === "approval");
+  paneNoteRegen.hidden = noteMode !== "regen";
+  paneNoteApproval.hidden = noteMode !== "approval";
+  noteModeDescEl.textContent = noteMode === "approval" ? "给审片人逐秒打点" : "给生成师改片";
+  updateNoteCounts();
+  if (noteMode === "approval") {
+    renderApprovalList();
+  }
 }
 
 function toggleFlag() {
@@ -1014,19 +1095,293 @@ flagNoteEl.oninput = () => {
   }
 };
 
-document.getElementById("btn-export-flags").onclick = async () => {
+document.querySelectorAll("#regen-chips .chip-btn").forEach((btn) => {
+  btn.onclick = () => {
+    const ep = DATA[curEpIdx];
+    const seg = ep && ep.segments ? ep.segments[curSegIdx] : null;
+    if (!seg) {
+      alert("请先加载视频再添加重生备注。");
+      return;
+    }
+    const chip = btn.dataset.chip || "";
+    const curVal = flagNoteEl.value.trim();
+    const curT = (player.style.display !== "none" && (player.currentTime || 0) > 0)
+      ? `${fmtClockTime(player.currentTime)} ${chip}`
+      : chip;
+    flagNoteEl.value = curVal ? `${curVal}；${curT}` : curT;
+    flagNoteEl.oninput();
+    showOsd(`🔄 已添重生标签：${chip}`);
+  };
+});
+
+function buildRegenReportText() {
   const keys = Object.keys(flags).sort();
-  if (!keys.length) {
+  if (!keys.length) return "";
+  return keys.map((k) => `- ${k}: ${flags[k].note || "需重跑"}`).join("\n");
+}
+
+function buildApprovalReportText() {
+  if (!approvals.length) return "";
+  const title = document.getElementById("app-title").textContent || "短剧审片";
+  const byEp = {};
+  approvals.forEach((a) => {
+    const epk = a.epCode || "未分集";
+    if (!byEp[epk]) byEp[epk] = [];
+    byEp[epk].push(a);
+  });
+  const lines = [`【审片审批批注报告】${title}`];
+  Object.keys(byEp).sort((a, b) => a.localeCompare(b, undefined, { numeric: true })).forEach((epk) => {
+    lines.push(`\n=== ${epk} ===`);
+    byEp[epk].forEach((a) => {
+      const st = a.resolved ? "已解决" : "待修改";
+      lines.push(`- [${a.segmentId} · ${fmtClockTime(a.timeSec)}] [${a.category}] [${st}] ${a.comment}`);
+    });
+  });
+  return lines.join("\n");
+}
+
+async function copyRegenList() {
+  const txt = buildRegenReportText();
+  if (!txt) {
     alert("当前未标记任何需重跑分场。");
     return;
   }
-  const txt = keys.map((k) => `- ${k}: ${flags[k].note || "需重跑"}`).join("\n");
   try {
     await navigator.clipboard.writeText(txt);
-    alert("已复制需重跑清单到剪贴板：\n\n" + txt);
+    alert("已复制重生清单到剪贴板：\n\n" + txt);
   } catch (_e) {
-    prompt("请复制以下需重跑清单：", txt);
+    prompt("请复制以下重生清单：", txt);
   }
+}
+
+async function copyApprovalList() {
+  const txt = buildApprovalReportText();
+  if (!txt) {
+    alert("当前还没有任何审批批注。");
+    return;
+  }
+  try {
+    await navigator.clipboard.writeText(txt);
+    alert("已复制审批批注单到剪贴板：\n\n" + txt);
+  } catch (_e) {
+    prompt("请复制以下审批批注单：", txt);
+  }
+}
+
+function captureCurrentTime(pauseVideo = false) {
+  const sec = player.style.display !== "none" ? (player.currentTime || 0) : 0;
+  approvalTimeInput.value = fmtClockTime(sec);
+  if (pauseVideo && !player.paused) {
+    player.pause();
+  }
+  return sec;
+}
+
+function jumpToApproval(item) {
+  if (!item) return;
+  let targetEp = -1;
+  let targetSeg = -1;
+  for (let ei = 0; ei < DATA.length; ei++) {
+    const si = (DATA[ei].segments || []).findIndex((s) => s.segment_id === item.segmentId);
+    if (si >= 0) {
+      targetEp = ei;
+      targetSeg = si;
+      break;
+    }
+  }
+  if (targetEp < 0) {
+    alert(`当前未加载对应分场：${item.segmentId}`);
+    return;
+  }
+  const seekAndPlay = () => {
+    const dur = Number.isFinite(player.duration) && player.duration > 0 ? player.duration : Infinity;
+    player.currentTime = Math.min(dur, Math.max(0, Number(item.timeSec || 0)));
+    player.play().catch(() => {});
+    updateActiveDialogue();
+    showOsd(`📍 定位 ${item.segmentId} @ ${fmtClockTime(item.timeSec)}`);
+  };
+
+  if (targetEp === curEpIdx && targetSeg === curSegIdx) {
+    seekAndPlay();
+    return;
+  }
+  if (targetEp !== curEpIdx) selectEpisode(targetEp, targetSeg);
+  else selectSegment(targetSeg);
+  if (player.readyState >= 1) {
+    seekAndPlay();
+  } else {
+    player.addEventListener("loadedmetadata", seekAndPlay, { once: true });
+  }
+}
+
+function transferApprovalToRegen(item) {
+  if (!item) return;
+  const line = `[${fmtClockTime(item.timeSec)}][${item.category}] ${item.comment}`;
+  const prev = flags[item.segmentId] && flags[item.segmentId].note ? flags[item.segmentId].note.trim() : "";
+  const nextNote = prev ? (prev.includes(line) ? prev : `${prev}\n${line}`) : line;
+  flags[item.segmentId] = { note: nextNote, title: item.segTitle || item.segmentId };
+  saveFlags();
+  const ep = DATA[curEpIdx];
+  const curSeg = ep && ep.segments ? ep.segments[curSegIdx] : null;
+  if (curSeg && curSeg.segment_id === item.segmentId) {
+    flagNoteEl.value = nextNote;
+    btnFlag.className = "flag-active";
+    btnFlag.textContent = "⚑ 已标记重跑（点击取消）";
+  }
+  renderSidebar();
+  renderSegList();
+  showOsd(`🔄 已将 ${item.segmentId} @ ${fmtClockTime(item.timeSec)} 转入重生备注`);
+}
+
+function addApprovalItem() {
+  const ep = DATA[curEpIdx];
+  const seg = ep && ep.segments ? ep.segments[curSegIdx] : null;
+  if (!seg) {
+    alert("请先打开或拖入视频后再打审批批注。");
+    return;
+  }
+  const comment = approvalInput.value.trim();
+  if (!comment) {
+    approvalInput.focus();
+    return;
+  }
+  const timeSec = parseClockTime(approvalTimeInput.value);
+  const item = {
+    id: `ap_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+    epCode: ep.ep_code,
+    segmentId: seg.segment_id,
+    segTitle: seg.title,
+    timeSec,
+    category: approvalCatSel.value || "画面穿帮",
+    comment,
+    resolved: false,
+    createdAt: Date.now()
+  };
+  approvals.push(item);
+  approvals.sort((a, b) => {
+    const c1 = String(a.epCode || "").localeCompare(String(b.epCode || ""), undefined, { numeric: true });
+    if (c1 !== 0) return c1;
+    const c2 = String(a.segmentId || "").localeCompare(String(b.segmentId || ""), undefined, { numeric: true });
+    if (c2 !== 0) return c2;
+    return Number(a.timeSec || 0) - Number(b.timeSec || 0);
+  });
+  approvalInput.value = "";
+  saveApprovals();
+  renderApprovalList();
+  renderSidebar();
+  renderSegList();
+  showOsd(`📍 已记录 ${seg.segment_id} @ ${fmtClockTime(timeSec)}`);
+}
+
+function renderApprovalList() {
+  if (!approvalListEl) return;
+  const ep = DATA[curEpIdx];
+  const seg = ep && ep.segments ? ep.segments[curSegIdx] : null;
+  const scope = approvalScopeSel.value || "all";
+
+  let list = approvals;
+  if (scope === "seg" && seg) {
+    list = approvals.filter((a) => a.segmentId === seg.segment_id);
+  } else if (scope === "ep" && ep) {
+    list = approvals.filter((a) => a.epCode === ep.ep_code);
+  }
+
+  if (!list.length) {
+    approvalListEl.innerHTML =
+      '<div style="color:var(--muted);font-size:11.5px;padding:6px 2px">' +
+      (scope === "seg" ? "本场暂无审批批注，暂停后点「⏱ 抓取当前秒」即可打点。" : "暂无审批批注，支持按集/按分场/按秒精确定位。") +
+      "</div>";
+    return;
+  }
+
+  approvalListEl.innerHTML = list.map((a) => {
+    const loc = `${a.epCode || ""} · ${a.segmentId} · ${fmtClockTime(a.timeSec)}`;
+    return (
+      `<div class="ap-item${a.resolved ? " ap-resolved" : ""}" data-id="${escHtml(a.id)}">` +
+      `<div class="ap-head">` +
+      `<button type="button" class="ap-time-btn" data-ap-jump="${escHtml(a.id)}" title="点击跳集跳场并定位到该秒播放">📍 ${escHtml(loc)}</button>` +
+      `<span class="ap-cat">${escHtml(a.category)}</span>` +
+      `</div>` +
+      `<div class="ap-body">${escHtml(a.comment)}</div>` +
+      `<div class="ap-ops">` +
+      `<button type="button" data-ap-toggle="${escHtml(a.id)}">${a.resolved ? "↩ 标待改" : "✓ 已解决"}</button>` +
+      `<button type="button" data-ap-regen="${escHtml(a.id)}" title="同步转入重生模式备注供生成师重跑">→ 转重生</button>` +
+      `<button type="button" data-ap-del="${escHtml(a.id)}">删除</button>` +
+      `</div></div>`
+    );
+  }).join("");
+
+  approvalListEl.querySelectorAll("[data-ap-jump]").forEach((btn) => {
+    btn.onclick = () => {
+      const item = approvals.find((x) => x.id === btn.dataset.apJump);
+      jumpToApproval(item);
+    };
+  });
+  approvalListEl.querySelectorAll("[data-ap-toggle]").forEach((btn) => {
+    btn.onclick = () => {
+      const item = approvals.find((x) => x.id === btn.dataset.apToggle);
+      if (!item) return;
+      item.resolved = !item.resolved;
+      saveApprovals();
+      renderApprovalList();
+      renderSidebar();
+      renderSegList();
+    };
+  });
+  approvalListEl.querySelectorAll("[data-ap-regen]").forEach((btn) => {
+    btn.onclick = () => {
+      const item = approvals.find((x) => x.id === btn.dataset.apRegen);
+      transferApprovalToRegen(item);
+    };
+  });
+  approvalListEl.querySelectorAll("[data-ap-del]").forEach((btn) => {
+    btn.onclick = () => {
+      approvals = approvals.filter((x) => x.id !== btn.dataset.apDel);
+      saveApprovals();
+      renderApprovalList();
+      renderSidebar();
+      renderSegList();
+    };
+  });
+}
+
+tabNoteRegen.onclick = () => setNoteMode("regen");
+tabNoteApproval.onclick = () => {
+  setNoteMode("approval");
+  captureCurrentTime(false);
+};
+document.getElementById("btn-capture-time").onclick = () => {
+  captureCurrentTime(false);
+  showOsd(`⏱ 已抓取 ${approvalTimeInput.value}`);
+};
+document.getElementById("btn-add-approval").onclick = addApprovalItem;
+approvalInput.addEventListener("keydown", (e) => {
+  if (e.key === "Enter") {
+    e.preventDefault();
+    addApprovalItem();
+  }
+});
+approvalScopeSel.onchange = renderApprovalList;
+document.getElementById("btn-copy-regen").onclick = copyRegenList;
+document.getElementById("btn-copy-approval").onclick = copyApprovalList;
+document.getElementById("btn-download-approval").onclick = () => {
+  const txt = buildApprovalReportText();
+  if (!txt) {
+    alert("当前还没有任何审批批注可导出。");
+    return;
+  }
+  const blob = new Blob([txt], { type: "text/plain;charset=utf-8" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = "审片审批批注单.txt";
+  document.body.appendChild(a);
+  a.click();
+  setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500);
+};
+
+btnExportFlags.onclick = () => {
+  if (noteMode === "approval") copyApprovalList();
+  else copyRegenList();
 };
 
 speedSel.onchange = () => { player.playbackRate = parseFloat(speedSel.value); };
@@ -1104,7 +1459,7 @@ function refreshShortcutHints(bindings) {
     hintEl.textContent =
       `快捷键：${k("playPause")} 播放/暂停 · ${k("seekBack5")}/${k("seekForward5")} 快退快进5s · ` +
       `${k("volUp")}/${k("volDown")} 音量 · ${k("toggleFullscreen")} 全屏 · ${k("cycleSub")} 字幕 · ` +
-      `${k("toggleFlag")} 标重跑 · ${k("toggleHelp")} 更多`;
+      `${k("toggleFlag")} 标重跑 · ${k("addApprovalNote")} 打点 · ${k("toggleHelp")} 更多`;
   }
   const ep = DATA[curEpIdx];
   const seg = ep && ep.segments ? ep.segments[curSegIdx] : null;
@@ -1171,6 +1526,12 @@ function runShortcutAction(actionId) {
     case "toggleFlag":
       toggleFlag();
       break;
+    case "addApprovalNote":
+      setNoteMode("approval");
+      captureCurrentTime(true);
+      approvalInput.focus();
+      showOsd(`📍 已抓取 ${approvalTimeInput.value}，请输入审批批注`);
+      break;
   }
 }
 
@@ -1185,6 +1546,7 @@ var shortcutCtrl = createShortcutController({
   onBindingsChange: refreshShortcutHints
 });
 refreshShortcutHints(shortcutCtrl.getBindings());
+setNoteMode(noteMode);
 
 updateStats();
 loadCurrent();

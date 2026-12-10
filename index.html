@@ -137,9 +137,61 @@
           <span id="trans-status-text">选好本地视频后自动启动真·音轨实时听译与翻译</span>
         </div>
         <div class="dlg-box" id="cur-dialogues"></div>
-        <div class="notranslate flag-label" translate="no">重跑备注（本地自动保存）</div>
-        <textarea class="notranslate" translate="no" id="flag-note" placeholder="例：人物穿帮 / 嘴型不对 / AI念错词..."></textarea>
-        <div class="shortcuts notranslate" translate="no" id="shortcuts-hint">快捷键：空格 播放/暂停 · ←/→ 快退快进5s · ↑/↓ 音量 · F 全屏 · C 字幕 · R 标重跑 · / 更多</div>
+        <div class="note-section notranslate" translate="no">
+          <div class="note-mode-bar">
+            <div class="mode-tabs">
+              <button id="tab-note-regen" class="mode-tab active" title="给生成师改视频用的重跑备注">🔄 重生模式 (<span id="regen-tab-count">0</span>)</button>
+              <button id="tab-note-approval" class="mode-tab" title="给审片人按第几集第几秒打批注">📋 审批模式 (<span id="approval-tab-count">0</span>)</button>
+            </div>
+            <span id="note-mode-desc" class="note-mode-desc">给生成师改片</span>
+          </div>
+
+          <div id="pane-note-regen">
+            <div class="quick-chips" id="regen-chips">
+              <button type="button" class="chip-btn" data-chip="人物穿帮">+ 人物穿帮</button>
+              <button type="button" class="chip-btn" data-chip="嘴型不对">+ 嘴型不对</button>
+              <button type="button" class="chip-btn" data-chip="配音异常">+ 配音异常</button>
+              <button type="button" class="chip-btn" data-chip="眼神看镜头">+ 眼神看镜头</button>
+              <button type="button" class="chip-btn" data-chip="画面畸变">+ 画面畸变</button>
+            </div>
+            <textarea id="flag-note" placeholder="重生备注（给生成师改视频，自动保存）：例：00:04 人物脸部穿帮，需换参考图重跑..."></textarea>
+            <div class="note-footer-row">
+              <button id="btn-copy-regen" type="button">📋 复制重生清单</button>
+            </div>
+          </div>
+
+          <div id="pane-note-approval" hidden>
+            <div class="approval-form">
+              <div class="approval-time-row">
+                <input id="approval-time-input" type="text" value="00:00.0" title="批注时间点（MM:SS.s 或秒数）">
+                <button id="btn-capture-time" type="button" title="抓取当前视频播放秒数">⏱ 抓取当前秒</button>
+                <select id="approval-cat" title="问题分类">
+                  <option value="画面穿帮">画面穿帮</option>
+                  <option value="人物一致性">人物一致性</option>
+                  <option value="口型/配音">口型/配音</option>
+                  <option value="字幕/翻译">字幕/翻译</option>
+                  <option value="节奏/动作">节奏/动作</option>
+                  <option value="其他">其他</option>
+                </select>
+              </div>
+              <div class="approval-input-row">
+                <input id="approval-input" type="text" placeholder="记录第几秒哪里的问题（回车提交）...">
+                <button id="btn-add-approval" class="primary" type="button">📍 添加批注</button>
+              </div>
+            </div>
+            <div class="approval-bar">
+              <select id="approval-scope" title="显示范围">
+                <option value="seg">本场批注</option>
+                <option value="ep">本集全部</option>
+                <option value="all" selected>全剧汇总</option>
+              </select>
+              <button id="btn-copy-approval" type="button">📋 复制审批单</button>
+              <button id="btn-download-approval" type="button">⬇ 导出.txt</button>
+            </div>
+            <div id="approval-list" class="approval-list"></div>
+          </div>
+        </div>
+        <div class="shortcuts notranslate" translate="no" id="shortcuts-hint">快捷键：空格 播放/暂停 · ←/→ 快退快进5s · ↑/↓ 音量 · F 全屏 · C 字幕 · R 标重跑 · B 打点 · / 更多</div>
       </div>
     </aside>
   </main>
