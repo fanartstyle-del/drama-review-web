@@ -2,9 +2,27 @@
 
 export const JY_BRIDGE_URL = "http://127.0.0.1:18765";
 export const JY_BRIDGE_START_CMD =
-  "cd /Users/artstyle/.gemini/antigravity/scratch/jianying-drama-editor && uv run jyedit bridge";
+  "cd ~/.gemini/antigravity/scratch/jianying-drama-editor && uv run jyedit bridge";
+export const JY_BRIDGE_START_CMD_WIN =
+  "uv run jyedit bridge";
+
+export function isWindowsClient() {
+  try {
+    const ua = String((navigator && (navigator.userAgent || navigator.platform)) || "");
+    return /win/i.test(ua);
+  } catch (_e) {
+    return false;
+  }
+}
+
+export function getDefaultBridgeStartCmd(healthData = null) {
+  if (healthData && healthData.bridgeStartCmd) return String(healthData.bridgeStartCmd);
+  const plat = healthData && healthData.platform ? String(healthData.platform) : (isWindowsClient() ? "windows" : "macos");
+  return plat === "windows" ? JY_BRIDGE_START_CMD_WIN : JY_BRIDGE_START_CMD;
+}
 const JY_SEEN_KEY = "drama_web_jy_bridge_seen";
 const JY_SETTINGS_PREFIX = "drama_web_jy_cfg_v1::";
+const JY_BATCH_RENDER_PREFIX = "drama_web_jy_batch_render_v1::";
 
 export function markBridgeSeen(seen) {
   try {
@@ -151,6 +169,109 @@ export async function restoreJianyingBackup(payload) {
     throw new Error((data && data.error) || `恢复备份返回 HTTP ${resp.status}`);
   }
   markBridgeSeen(true);
+  return data;
+}
+
+export function loadBatchRenderSettings(projectName) {
+  const key = `${JY_BATCH_RENDER_PREFIX}${encodeURIComponent(String(projectName || "__default__"))}`;
+  try {
+    const raw = JSON.parse(localStorage.getItem(key) || "null");
+    if (raw && typeof raw === "object") return raw;
+  } catch (_e) {}
+  return {};
+}
+
+export function saveBatchRenderSettings(projectName, cfg) {
+  const key = `${JY_BATCH_RENDER_PREFIX}${encodeURIComponent(String(projectName || "__default__"))}`;
+  try {
+    localStorage.setItem(key, JSON.stringify(cfg || {}));
+  } catch (_e) {}
+}
+
+export async function getBatchExportStatus() {
+  const resp = await fetch(`${JY_BRIDGE_URL}/api/batch-export/status`, {
+    method: "GET",
+    mode: "cors",
+    cache: "no-store"
+  });
+  const data = await resp.json().catch(() => null);
+  if (!resp.ok || !data || !data.ok) {
+    throw new Error((data && data.error) || `读取批量导出状态返回 HTTP ${resp.status}`);
+  }
+  markBridgeSeen(true);
+  return data;
+}
+
+export async function getBatchExportTimelines(params = {}) {
+  const qs = new URLSearchParams();
+  Object.entries(params).forEach(([k, v]) => {
+    if (v !== undefined && v !== null && String(v) !== "") qs.set(k, String(v));
+  });
+  const resp = await fetch(`${JY_BRIDGE_URL}/api/batch-export/timelines?${qs.toString()}`, {
+    method: "GET",
+    mode: "cors",
+    cache: "no-store"
+  });
+  const data = await resp.json().catch(() => null);
+  if (!resp.ok || !data || !data.ok) {
+    throw new Error((data && data.error) || `读取工程时间线失败 HTTP ${resp.status}`);
+  }
+  return data;
+}
+
+export async function requestBatchExportPermissions(action = "check") {
+  const resp = await fetch(`${JY_BRIDGE_URL}/api/batch-export/permissions`, {
+    method: "POST",
+    mode: "cors",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ action })
+  });
+  const data = await resp.json().catch(() => null);
+  if (!resp.ok || !data || !data.ok) {
+    throw new Error((data && data.error) || `权限操作失败 HTTP ${resp.status}`);
+  }
+  return data;
+}
+
+export async function probeBatchExportUi() {
+  const resp = await fetch(`${JY_BRIDGE_URL}/api/batch-export/probe`, {
+    method: "POST",
+    mode: "cors",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({})
+  });
+  const data = await resp.json().catch(() => null);
+  if (!resp.ok || !data || !data.ok) {
+    throw new Error((data && data.error) || `探测剪映界面失败 HTTP ${resp.status}`);
+  }
+  return data;
+}
+
+export async function startBatchExportJob(payload) {
+  const resp = await fetch(`${JY_BRIDGE_URL}/api/batch-export/start`, {
+    method: "POST",
+    mode: "cors",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload)
+  });
+  const data = await resp.json().catch(() => null);
+  if (!resp.ok || !data || !data.ok) {
+    throw new Error((data && data.error) || `启动批量导出失败 HTTP ${resp.status}`);
+  }
+  return data;
+}
+
+export async function controlBatchExportJob(action) {
+  const resp = await fetch(`${JY_BRIDGE_URL}/api/batch-export/control`, {
+    method: "POST",
+    mode: "cors",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ action })
+  });
+  const data = await resp.json().catch(() => null);
+  if (!resp.ok || !data || !data.ok) {
+    throw new Error((data && data.error) || `控制批量导出失败 HTTP ${resp.status}`);
+  }
   return data;
 }
 

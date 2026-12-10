@@ -5,15 +5,25 @@ import {
   buildOfflineBatchExportBundle,
   buildOfflineExportBundle,
   checkJianyingBridge,
+  controlBatchExportJob,
   exportBatchViaJianyingBridge,
   exportViaJianyingBridge,
+  getBatchExportStatus,
+  getBatchExportTimelines,
+  getDefaultBridgeStartCmd,
   getExportProgress,
+  isWindowsClient,
   listJianyingBackups,
+  loadBatchRenderSettings,
   loadJianyingSettings,
   measureFileDurationSec,
+  probeBatchExportUi,
   reopenJianyingViaBridge,
+  requestBatchExportPermissions,
   restoreJianyingBackup,
+  saveBatchRenderSettings,
   saveJianyingSettings,
+  startBatchExportJob,
   wasBridgeSeenBefore
 } from "./jianying-bridge.js";
 import {
@@ -2640,6 +2650,9 @@ const btnJyRunExport = document.getElementById("btn-jy-run-export");
 const btnJyOfflineZip = document.getElementById("btn-jy-offline-zip");
 const tabJySingleEl = document.getElementById("tab-jy-single");
 const tabJyBatchEl = document.getElementById("tab-jy-batch");
+const tabJyRenderEl = document.getElementById("tab-jy-render");
+const jyImportGridEl = document.getElementById("jy-import-grid");
+const jyRenderPaneEl = document.getElementById("jy-render-pane");
 const jyBatchEpCountEl = document.getElementById("jy-batch-ep-count");
 const jySingleTlSectionEl = document.getElementById("jy-single-tl-section");
 const jyBatchTlSectionEl = document.getElementById("jy-batch-tl-section");
@@ -2656,12 +2669,43 @@ const jyProgressWrapEl = document.getElementById("jy-progress-wrap");
 const jyProgressFillEl = document.getElementById("jy-progress-fill");
 const jyProgressTextEl = document.getElementById("jy-progress-text");
 
+const jyPermHelperEl = document.getElementById("jy-perm-helper");
+const jyPermAxEl = document.getElementById("jy-perm-ax");
+const jyPermSrEl = document.getElementById("jy-perm-sr");
+const jyRenderProjectEl = document.getElementById("jy-render-project");
+const jyRenderOutputDirEl = document.getElementById("jy-render-output-dir");
+const jyRenderNamingEl = document.getElementById("jy-render-naming");
+const jyRenderSubModeEl = document.getElementById("jy-render-sub-mode");
+const jyRenderFmtEl = document.getElementById("jy-render-fmt");
+const jyRenderResEl = document.getElementById("jy-render-res");
+const jyRenderFpsEl = document.getElementById("jy-render-fps");
+const jyRenderCodecEl = document.getElementById("jy-render-codec");
+const jyRenderBitrateEl = document.getElementById("jy-render-bitrate");
+const jyRenderSubSuffixEl = document.getElementById("jy-render-sub-suffix");
+const jyRenderSubRestoreEl = document.getElementById("jy-render-sub-restore");
+const jyRenderFlattenEl = document.getElementById("jy-render-flatten");
+const jyRenderQcEl = document.getElementById("jy-render-qc");
+const jyRenderSkipEl = document.getElementById("jy-render-skip");
+const jyRenderAwakeEl = document.getElementById("jy-render-awake");
+const jyRenderDryRunEl = document.getElementById("jy-render-dryrun");
+const jyRenderRangeEl = document.getElementById("jy-render-range");
+const jyRenderSummaryEl = document.getElementById("jy-render-summary");
+const jyRenderListEl = document.getElementById("jy-render-list");
+const btnJyRenderPause = document.getElementById("btn-jy-render-pause");
+const btnJyRenderResume = document.getElementById("btn-jy-render-resume");
+const btnJyRenderCancel = document.getElementById("btn-jy-render-cancel");
+const btnJyRenderRetry = document.getElementById("btn-jy-render-retry");
+
 let jyHealthData = null;
 let jyOrderedClips = [];
 let jyExportMode = "single";
 let jyBatchEpisodes = []; // [{ epIdx, selected, targetTimelineId, manualTarget }]
 let jyProgressTimer = null;
 let jyBatchTranscribeJob = null;
+let jyRenderTimelines = [];
+let jyRenderSelectedIds = new Set();
+let jyRenderActiveJob = null;
+let jyRenderPollTimer = null;
 
 function getUnresolvedApprovalCount(epCode, segId) {
   return approvals.filter((a) => !a.resolved && a.epCode === epCode && a.segmentId === segId).length;
@@ -2846,6 +2890,12 @@ async function refreshJianyingHealth(preferredProj = "") {
   }
   populateJyProjectSelect(preferredProj);
   updateJyProjectAndDupHints();
+  if (typeof populateBatchRenderProjectSelect === "function") {
+    populateBatchRenderProjectSelect(preferredProj);
+  }
+  if (typeof refreshBatchRenderStatus === "function" && jyExportMode === "render") {
+    refreshBatchRenderStatus();
+  }
   if (typeof computeBatchTimelineAssignments === "function") {
     computeBatchTimelineAssignments();
     renderJyBatchEpList();
@@ -2859,16 +2909,34 @@ function extractOrderNumber(str) {
 }
 
 function setJyExportMode(mode) {
-  jyExportMode = mode === "batch" ? "batch" : "single";
+  jyExportMode = mode === "batch" ? "batch" : (mode === "render" ? "render" : "single");
   const isBatch = jyExportMode === "batch";
-  if (tabJySingleEl) tabJySingleEl.classList.toggle("active", !isBatch);
+  const isRender = jyExportMode === "render";
+  if (tabJySingleEl) tabJySingleEl.classList.toggle("active", jyExportMode === "single");
   if (tabJyBatchEl) tabJyBatchEl.classList.toggle("active", isBatch);
-  if (jySingleTlSectionEl) jySingleTlSectionEl.hidden = isBatch;
-  if (jyBatchTlSectionEl) jyBatchTlSectionEl.hidden = !isBatch;
-  if (jySingleClipsPaneEl) jySingleClipsPaneEl.hidden = isBatch;
-  if (jyBatchEpsPaneEl) jyBatchEpsPaneEl.hidden = !isBatch;
-  btnJyRunExport.textContent = isBatch ? "🎬 一键批量写入剪映 12.0" : "🎬 一键写入剪映 12.0";
-  if (isBatch) {
+  if (tabJyRenderEl) tabJyRenderEl.classList.toggle("active", isRender);
+  const modeDescEl = document.getElementById("jy-mode-desc");
+  if (modeDescEl) {
+    modeDescEl.textContent = isRender
+      ? "驱动本机剪映逐集自动导出成片并质检（兼容 macOS / Windows）"
+      : "一次导入多集可按集号自动填入对应空白时间线";
+  }
+  if (jyImportGridEl) jyImportGridEl.hidden = isRender;
+  if (jyRenderPaneEl) jyRenderPaneEl.hidden = !isRender;
+  if (jySingleTlSectionEl) jySingleTlSectionEl.hidden = isBatch || isRender;
+  if (jyBatchTlSectionEl) jyBatchTlSectionEl.hidden = !isBatch || isRender;
+  if (jySingleClipsPaneEl) jySingleClipsPaneEl.hidden = isBatch || isRender;
+  if (jyBatchEpsPaneEl) jyBatchEpsPaneEl.hidden = !isBatch || isRender;
+  if (btnJyOfflineZip) btnJyOfflineZip.hidden = isRender;
+  btnJyRunExport.textContent = isRender
+    ? "📤 开始批量导出成片"
+    : (isBatch ? "🎬 一键批量写入剪映 12.0" : "🎬 一键写入剪映 12.0");
+
+  if (isRender) {
+    if (typeof populateBatchRenderProjectSelect === "function") populateBatchRenderProjectSelect();
+    if (typeof refreshBatchRenderStatus === "function") refreshBatchRenderStatus();
+    if (typeof refreshBatchRenderTimelines === "function") refreshBatchRenderTimelines();
+  } else if (isBatch) {
     computeBatchTimelineAssignments();
     renderJyBatchEpList();
   } else {
@@ -3262,6 +3330,322 @@ function openJianyingModal() {
   refreshJianyingHealth(preferredProj);
 }
 
+function parseRangeSelection(expr, maxIdx) {
+  const picked = new Set();
+  String(expr || "").split(/[,，\s]+/).forEach((tok) => {
+    const part = tok.trim();
+    if (!part) return;
+    const m = part.match(/^(\d+)\s*[-~至到]\s*(\d+)$/);
+    if (m) {
+      const a = Math.max(1, parseInt(m[1], 10));
+      const b = Math.min(maxIdx, parseInt(m[2], 10));
+      for (let i = Math.min(a, b); i <= Math.max(a, b); i++) picked.add(i);
+    } else if (/^\d+$/.test(part)) {
+      const n = parseInt(part, 10);
+      if (n >= 1 && n <= maxIdx) picked.add(n);
+    }
+  });
+  return picked;
+}
+
+function renderBatchExportPermissions(statusData) {
+  const plat = (statusData && statusData.platform)
+    || (jyHealthData && jyHealthData.platform)
+    || (isWindowsClient() ? "windows" : "macos");
+  const isWin = plat === "windows";
+  const installed = Boolean(statusData && statusData.helperInstalled);
+  const perms = (statusData && statusData.permissions) || {};
+  const ax = Boolean(perms.accessibility);
+  const sr = Boolean(perms.screenRecording);
+  const btnPerm = document.getElementById("btn-jy-render-perm");
+  const btnSr = document.getElementById("btn-jy-render-open-sr");
+
+  if (isWin) {
+    if (jyPermHelperEl) {
+      jyPermHelperEl.className = "jy-perm-pill ok";
+      jyPermHelperEl.textContent = "🪟 Windows 原生引擎就绪（UIA + WinRT OCR · 无需系统授权）";
+    }
+    if (jyPermAxEl) jyPermAxEl.hidden = true;
+    if (jyPermSrEl) jyPermSrEl.hidden = true;
+    if (btnPerm) btnPerm.hidden = true;
+    if (btnSr) btnSr.hidden = true;
+    return;
+  }
+
+  if (jyPermAxEl) jyPermAxEl.hidden = false;
+  if (jyPermSrEl) jyPermSrEl.hidden = false;
+  if (btnPerm) btnPerm.hidden = false;
+  if (btnSr) btnSr.hidden = false;
+
+  if (jyPermHelperEl) {
+    jyPermHelperEl.className = `jy-perm-pill ${installed ? "ok" : "warn"}`;
+    jyPermHelperEl.textContent = installed ? "Helper: 已就绪" : "Helper: 未编译";
+  }
+  if (jyPermAxEl) {
+    jyPermAxEl.className = `jy-perm-pill ${ax ? "ok" : "warn"}`;
+    jyPermAxEl.textContent = ax ? "辅助功能: 已授权" : "辅助功能: 待授权";
+  }
+  if (jyPermSrEl) {
+    jyPermSrEl.className = `jy-perm-pill ${sr ? "ok" : "warn"}`;
+    jyPermSrEl.textContent = sr ? "屏幕录制: 已授权" : "屏幕录制: 待授权";
+  }
+}
+
+function defaultDesktopOutputDir(proj) {
+  const desktopBase = (jyHealthData && jyHealthData.online && jyHealthData.defaultDesktopDir)
+    ? String(jyHealthData.defaultDesktopDir).replace(/[\\/]+$/, "")
+    : (isWindowsClient() ? "C:\\Users\\Administrator\\Desktop" : "~/Desktop");
+  const sep = (jyHealthData && jyHealthData.online && jyHealthData.pathSep)
+    ? String(jyHealthData.pathSep)
+    : (desktopBase.includes("\\") ? "\\" : "/");
+  return proj ? `${desktopBase}${sep}${proj}${sep}06成片` : `${desktopBase}${sep}06成片`;
+}
+
+function populateBatchRenderProjectSelect(preferredProj = "") {
+  if (!jyRenderProjectEl) return;
+  const projects = (jyHealthData && jyHealthData.online && Array.isArray(jyHealthData.existingProjects))
+    ? jyHealthData.existingProjects
+    : [];
+  const prev = preferredProj || jyRenderProjectEl.value;
+  if (!projects.length) {
+    jyRenderProjectEl.innerHTML = `<option value="">（未检测到本地剪映草稿工程）</option>`;
+    return;
+  }
+  jyRenderProjectEl.innerHTML = projects
+    .map((p) => `<option value="${escHtml(p.name)}">${escHtml(p.name)}（${(p.timelines || []).length} 条时间线）</option>`)
+    .join("");
+  if (prev && projects.some((p) => p.name === prev)) {
+    jyRenderProjectEl.value = prev;
+  } else {
+    jyRenderProjectEl.value = projects[0].name;
+  }
+  applyBatchRenderSavedSettings();
+}
+
+function applyBatchRenderSavedSettings() {
+  if (!jyRenderProjectEl) return;
+  const proj = jyRenderProjectEl.value || "";
+  const saved = loadBatchRenderSettings(proj);
+  const defaultOut = defaultDesktopOutputDir(proj);
+  if (jyRenderOutputDirEl) jyRenderOutputDirEl.value = saved.outputDir || defaultOut;
+  if (jyRenderNamingEl && saved.namingTemplate) jyRenderNamingEl.value = saved.namingTemplate;
+  if (jyRenderSubModeEl && saved.subtitleMode) jyRenderSubModeEl.value = saved.subtitleMode;
+  if (jyRenderFmtEl && saved.format) jyRenderFmtEl.value = saved.format;
+  if (jyRenderResEl && saved.resolution) jyRenderResEl.value = saved.resolution;
+  if (jyRenderFpsEl && saved.fps) jyRenderFpsEl.value = saved.fps;
+  if (jyRenderCodecEl && saved.codec) jyRenderCodecEl.value = saved.codec;
+  if (jyRenderBitrateEl && saved.bitrate) jyRenderBitrateEl.value = saved.bitrate;
+  if (jyRenderSubSuffixEl) jyRenderSubSuffixEl.checked = saved.appendSubtitleOffSuffix !== false;
+  if (jyRenderSubRestoreEl) jyRenderSubRestoreEl.checked = saved.restoreSubtitlesAfterExport !== false;
+  if (jyRenderFlattenEl) jyRenderFlattenEl.checked = saved.flattenCleanup !== false;
+  if (jyRenderQcEl) jyRenderQcEl.checked = saved.qcEnabled !== false;
+  if (jyRenderSkipEl) jyRenderSkipEl.checked = saved.skipExisting !== false;
+  if (jyRenderAwakeEl) jyRenderAwakeEl.checked = saved.keepAwake !== false;
+  if (jyRenderDryRunEl) jyRenderDryRunEl.checked = Boolean(saved.dryRun);
+}
+
+function persistBatchRenderSettings() {
+  if (!jyRenderProjectEl) return;
+  const proj = jyRenderProjectEl.value || "";
+  if (!proj) return;
+  saveBatchRenderSettings(proj, {
+    outputDir: jyRenderOutputDirEl ? jyRenderOutputDirEl.value.trim() : "",
+    namingTemplate: jyRenderNamingEl ? jyRenderNamingEl.value.trim() : "{name}",
+    subtitleMode: jyRenderSubModeEl ? jyRenderSubModeEl.value : "keep",
+    format: jyRenderFmtEl ? jyRenderFmtEl.value : "mp4",
+    resolution: jyRenderResEl ? jyRenderResEl.value : "keep",
+    fps: jyRenderFpsEl ? jyRenderFpsEl.value : "keep",
+    codec: jyRenderCodecEl ? jyRenderCodecEl.value : "keep",
+    bitrate: jyRenderBitrateEl ? jyRenderBitrateEl.value : "keep",
+    appendSubtitleOffSuffix: jyRenderSubSuffixEl ? jyRenderSubSuffixEl.checked : true,
+    restoreSubtitlesAfterExport: jyRenderSubRestoreEl ? jyRenderSubRestoreEl.checked : true,
+    flattenCleanup: jyRenderFlattenEl ? jyRenderFlattenEl.checked : true,
+    qcEnabled: jyRenderQcEl ? jyRenderQcEl.checked : true,
+    skipExisting: jyRenderSkipEl ? jyRenderSkipEl.checked : true,
+    keepAwake: jyRenderAwakeEl ? jyRenderAwakeEl.checked : true,
+    dryRun: jyRenderDryRunEl ? jyRenderDryRunEl.checked : false
+  });
+}
+
+function syncBatchRenderControlsFromJob(job) {
+  const st = (job && job.status) || "";
+  const items = (job && job.items) || [];
+  const hasPending = items.some((it) => it.status === "pending");
+  const hasFailed = items.some((it) => it.status === "failed");
+  if (btnJyRenderPause) btnJyRenderPause.disabled = st !== "running";
+  if (btnJyRenderResume) btnJyRenderResume.disabled = !hasPending || !["paused", "cancelled", "failed", "completed_with_errors"].includes(st);
+  if (btnJyRenderCancel) btnJyRenderCancel.disabled = !["running", "pausing"].includes(st);
+  if (btnJyRenderRetry) btnJyRenderRetry.disabled = !hasFailed || ["running", "pausing"].includes(st);
+
+  if (job && job.jobId && jyProgressWrapEl) {
+    const summary = job.summary || {};
+    jyProgressWrapEl.hidden = false;
+    if (jyProgressFillEl) jyProgressFillEl.style.width = `${Number(summary.percent || 0)}%`;
+    if (jyProgressTextEl) {
+      jyProgressTextEl.textContent = `${job.message || ""}（完成 ${summary.done || 0} · 跳过 ${summary.skipped || 0} · 失败 ${summary.failed || 0} / 共 ${summary.total || 0}）`;
+    }
+  }
+}
+
+function renderBatchExportList() {
+  if (!jyRenderListEl || !jyRenderSummaryEl) return;
+  const jobItemsById = new Map();
+  if (jyRenderActiveJob && Array.isArray(jyRenderActiveJob.items)) {
+    jyRenderActiveJob.items.forEach((it) => {
+      jobItemsById.set(it.id || it.name, it);
+    });
+  }
+  const selectedCount = jyRenderTimelines.filter((t) => jyRenderSelectedIds.has(t.id || t.name)).length;
+  const exportedCount = jyRenderTimelines.filter((t) => t.alreadyExported).length;
+  jyRenderSummaryEl.textContent =
+    `共 ${jyRenderTimelines.length} 条时间线 · 已勾选 ${selectedCount} 条 · 目标目录已有 ${exportedCount} 个成片`;
+
+  const statusLabelMap = {
+    pending: "排队中",
+    running: "导出中",
+    done: "已完成",
+    skipped_existing: "已跳过",
+    failed: "失败"
+  };
+
+  jyRenderListEl.innerHTML = jyRenderTimelines.map((tl) => {
+    const key = tl.id || tl.name;
+    const checked = jyRenderSelectedIds.has(key) ? "checked" : "";
+    const jobItem = jobItemsById.get(key) || jobItemsById.get(tl.name);
+    let badgeClass = "";
+    let badgeText = tl.alreadyExported ? "已有成片" : (tl.isEmpty ? "草稿较小" : "待导出");
+    let subText = `输出：${tl.targetFilename}`;
+    if (jobItem) {
+      badgeClass = jobItem.status || "";
+      badgeText = statusLabelMap[jobItem.status] || jobItem.status;
+      if (jobItem.status === "running" && jobItem.progress) {
+        badgeText = `导出 ${jobItem.progress}%`;
+      }
+      if (jobItem.error) {
+        subText = `⚠️ ${jobItem.error}`;
+      } else if (jobItem.qc && jobItem.qc.durationSec) {
+        const mb = (Number(jobItem.qc.sizeBytes || 0) / (1024 * 1024)).toFixed(1);
+        subText = `${tl.targetFilename} · ${jobItem.qc.durationSec}s · ${jobItem.qc.width}×${jobItem.qc.height} · ${mb}MB`;
+      } else if (jobItem.message) {
+        subText = `${tl.targetFilename} · ${jobItem.message}`;
+      }
+    }
+    return `<div class="jy-render-row">` +
+      `<div class="jy-render-row-main">` +
+        `<input type="checkbox" class="jy-render-chk" data-key="${escHtml(key)}" ${checked}>` +
+        `<div class="jy-render-row-info">` +
+          `<div class="jy-render-row-title"><span>#${tl.index}</span><span>${escHtml(tl.name)}</span></div>` +
+          `<div class="jy-render-row-sub">${escHtml(subText)}</div>` +
+        `</div>` +
+      `</div>` +
+      `<span class="jy-render-status ${escHtml(badgeClass)}">${escHtml(badgeText)}</span>` +
+    `</div>`;
+  }).join("") || '<div style="font-size:12px;color:var(--muted);padding:8px">当前工程暂无时间线。</div>';
+
+  jyRenderListEl.querySelectorAll(".jy-render-chk").forEach((chk) => {
+    chk.onchange = () => {
+      const k = chk.dataset.key;
+      if (!k) return;
+      if (chk.checked) jyRenderSelectedIds.add(k);
+      else jyRenderSelectedIds.delete(k);
+      renderBatchExportList();
+    };
+  });
+}
+
+async function refreshBatchRenderTimelines(preserveSelection = false) {
+  if (!jyRenderProjectEl) return;
+  const proj = jyRenderProjectEl.value;
+  if (!proj) {
+    jyRenderTimelines = [];
+    renderBatchExportList();
+    return;
+  }
+  try {
+    const res = await getBatchExportTimelines({
+      projectName: proj,
+      outputDir: jyRenderOutputDirEl ? jyRenderOutputDirEl.value.trim() : "",
+      namingTemplate: jyRenderNamingEl ? jyRenderNamingEl.value.trim() : "{name}",
+      subtitleMode: jyRenderSubModeEl ? jyRenderSubModeEl.value : "keep",
+      appendSubtitleOffSuffix: jyRenderSubSuffixEl && !jyRenderSubSuffixEl.checked ? "0" : "1",
+      format: jyRenderFmtEl ? jyRenderFmtEl.value : "mp4"
+    });
+    jyRenderTimelines = Array.isArray(res.timelines) ? res.timelines : [];
+    if (!preserveSelection) {
+      jyRenderSelectedIds = new Set(
+        jyRenderTimelines.filter((t) => !t.isEmpty).map((t) => t.id || t.name)
+      );
+    }
+    renderBatchExportList();
+  } catch (err) {
+    if (jyRenderSummaryEl) jyRenderSummaryEl.textContent = `加载时间线失败：${err.message}`;
+  }
+}
+
+function stopBatchRenderPolling() {
+  if (jyRenderPollTimer) {
+    clearInterval(jyRenderPollTimer);
+    jyRenderPollTimer = null;
+  }
+}
+
+async function refreshBatchRenderStatus() {
+  try {
+    const st = await getBatchExportStatus();
+    renderBatchExportPermissions(st);
+    const job = st && st.job && st.job.jobId ? st.job : null;
+    if (job) {
+      jyRenderActiveJob = job;
+      syncBatchRenderControlsFromJob(job);
+      renderBatchExportList();
+      if (["running", "pausing"].includes(job.status)) {
+        startBatchRenderPolling();
+      } else {
+        stopBatchRenderPolling();
+        if (btnJyRunExport && jyExportMode === "render") btnJyRunExport.disabled = false;
+      }
+    } else {
+      syncBatchRenderControlsFromJob(null);
+    }
+    return st;
+  } catch (_e) {
+    return null;
+  }
+}
+
+function startBatchRenderPolling() {
+  if (jyRenderPollTimer) return;
+  jyRenderPollTimer = setInterval(async () => {
+    if (jyModalEl.hidden) {
+      stopBatchRenderPolling();
+      return;
+    }
+    const st = await refreshBatchRenderStatus();
+    const job = st && st.job;
+    if (!job || !["running", "pausing"].includes(job.status)) {
+      stopBatchRenderPolling();
+      if (btnJyRunExport && jyExportMode === "render") btnJyRunExport.disabled = false;
+      refreshBatchRenderTimelines(true);
+    }
+  }, 1200);
+}
+
+async function openBatchRenderModal() {
+  jyResultBoxEl.hidden = true;
+  jyResultBoxEl.innerHTML = "";
+  if (jyBackupsPanelEl) {
+    jyBackupsPanelEl.hidden = true;
+    jyBackupsPanelEl.innerHTML = "";
+  }
+  stopJyProgressPolling(true);
+  setJyExportMode("render");
+  jyModalEl.hidden = false;
+  const preferred = currentDramaName && !currentDramaName.startsWith("本地") ? currentDramaName : "";
+  await refreshJianyingHealth(preferred);
+  await refreshBatchRenderStatus();
+  await refreshBatchRenderTimelines(false);
+}
+
 function collectSelectedPayloadClips() {
   const ep = DATA[curEpIdx];
   const segById = new Map((ep && ep.segments ? ep.segments : []).map((s) => [s.segment_id, s]));
@@ -3281,21 +3665,195 @@ function collectSelectedPayloadClips() {
   return selected;
 }
 
+function closeJianyingModal() {
+  jyModalEl.hidden = true;
+  stopJyProgressPolling(false);
+  stopBatchRenderPolling();
+}
+
 document.getElementById("btn-export-jianying").onclick = openJianyingModal;
-document.getElementById("btn-close-jianying").onclick = () => { jyModalEl.hidden = true; };
-jyModalEl.onclick = (e) => { if (e.target === jyModalEl) jyModalEl.hidden = true; };
+const btnBatchRenderJianying = document.getElementById("btn-batch-render-jianying");
+if (btnBatchRenderJianying) btnBatchRenderJianying.onclick = openBatchRenderModal;
+document.getElementById("btn-close-jianying").onclick = closeJianyingModal;
+jyModalEl.onclick = (e) => { if (e.target === jyModalEl) closeJianyingModal(); };
 document.getElementById("btn-jy-refresh").onclick = () => refreshJianyingHealth();
 document.getElementById("btn-jy-copy-cmd").onclick = async () => {
+  const cmd = getDefaultBridgeStartCmd(jyHealthData);
   try {
-    await navigator.clipboard.writeText(JY_BRIDGE_START_CMD);
+    await navigator.clipboard.writeText(cmd);
     showOsd("📋 已复制剪映桥接启动命令，请在终端粘贴运行");
   } catch (_e) {
-    prompt("请复制以下命令并在终端运行：", JY_BRIDGE_START_CMD);
+    prompt("请复制以下命令并在终端运行：", cmd);
   }
 };
 
 if (tabJySingleEl) tabJySingleEl.onclick = () => setJyExportMode("single");
 if (tabJyBatchEl) tabJyBatchEl.onclick = () => setJyExportMode("batch");
+if (tabJyRenderEl) tabJyRenderEl.onclick = () => setJyExportMode("render");
+
+const btnJyRenderPerm = document.getElementById("btn-jy-render-perm");
+if (btnJyRenderPerm) {
+  btnJyRenderPerm.onclick = async () => {
+    try {
+      const res = await requestBatchExportPermissions("prompt");
+      renderBatchExportPermissions({ helperInstalled: true, permissions: res.permissions });
+      const ax = res.permissions && res.permissions.accessibility;
+      const sr = res.permissions && res.permissions.screenRecording;
+      if (!ax || !sr) {
+        await requestBatchExportPermissions(sr ? "open_accessibility" : "open_screen");
+        showOsd("已打开 macOS 系统隐私设置，请勾选 /Applications/JYBatchHelper.app");
+      } else {
+        showOsd("✅ 辅助功能与屏幕录制权限均已就绪");
+      }
+    } catch (err) {
+      showOsd(`⚠️ ${err.message}`);
+    }
+  };
+}
+const btnJyRenderOpenSr = document.getElementById("btn-jy-render-open-sr");
+if (btnJyRenderOpenSr) {
+  btnJyRenderOpenSr.onclick = async () => {
+    try {
+      await requestBatchExportPermissions("open_screen");
+      showOsd("已打开屏幕录制设置并在访达定位 JYBatchHelper.app");
+    } catch (err) {
+      showOsd(`⚠️ ${err.message}`);
+    }
+  };
+}
+const btnJyRenderProbe = document.getElementById("btn-jy-render-probe");
+if (btnJyRenderProbe) {
+  btnJyRenderProbe.onclick = async () => {
+    btnJyRenderProbe.disabled = true;
+    try {
+      const res = await probeBatchExportUi();
+      jyResultBoxEl.hidden = false;
+      jyResultBoxEl.className = "jy-result-box ok";
+      jyResultBoxEl.innerHTML =
+        `<div>🔍 <b>剪映界面探测成功</b>：当前页面 <code>${escHtml(res.screenState)}</code> · 识别文本 <b>${res.ocrCount}</b> 条 · AX 控件 <b>${res.axCount}</b> 个</div>` +
+        `<div>• 标注截图：<code>${escHtml(res.annotatedPath || res.screenshotPath || "")}</code></div>`;
+      showOsd(`🔍 探测完成：${res.screenState} (${res.ocrCount} 项)`);
+    } catch (err) {
+      jyResultBoxEl.hidden = false;
+      jyResultBoxEl.className = "jy-result-box err";
+      jyResultBoxEl.textContent = `⚠️ 界面探测失败：${err.message}`;
+    } finally {
+      btnJyRenderProbe.disabled = false;
+    }
+  };
+}
+
+if (jyRenderProjectEl) {
+  jyRenderProjectEl.onchange = () => {
+    applyBatchRenderSavedSettings();
+    refreshBatchRenderTimelines(false);
+  };
+}
+const btnJyRenderReload = document.getElementById("btn-jy-render-reload");
+if (btnJyRenderReload) btnJyRenderReload.onclick = () => refreshBatchRenderTimelines(false);
+
+function previewRenderFilename(tl, projName) {
+  const idx = Number(tl.index || 1);
+  const safeTl = String(tl.name || `EP${String(idx).padStart(2, "0")}`).replace(/[\\/:*?"<>|]+/g, "_");
+  const safeProj = String(projName || "Drama").replace(/[\\/:*?"<>|]+/g, "_");
+  const subMode = jyRenderSubModeEl ? jyRenderSubModeEl.value : "keep";
+  const appendSuffix = !jyRenderSubSuffixEl || jyRenderSubSuffixEl.checked;
+  const subTag = subMode === "off" ? "_无字幕" : "";
+  let tpl = ((jyRenderNamingEl && jyRenderNamingEl.value.trim()) || "{name}").replace(/\.(mp4|mov)$/i, "");
+  let stem = tpl
+    .replace(/\{name\}/g, safeTl)
+    .replace(/\{project\}/g, safeProj)
+    .replace(/\{subtitle_tag\}/g, subTag)
+    .replace(/\{index:0(\d+)d\}/g, (_m, w) => String(idx).padStart(parseInt(w, 10), "0"))
+    .replace(/\{index\}/g, String(idx));
+  if (subMode === "off" && appendSuffix && !/\{subtitle_tag\}/.test(tpl) && !stem.endsWith("_无字幕")) {
+    stem += "_无字幕";
+  }
+  const fmt = (jyRenderFmtEl && jyRenderFmtEl.value === "mov") ? "mov" : "mp4";
+  return `${stem}.${fmt}`;
+}
+
+function updateBatchRenderPreviewNow() {
+  const proj = jyRenderProjectEl ? jyRenderProjectEl.value : "";
+  jyRenderTimelines.forEach((tl) => {
+    tl.targetFilename = previewRenderFilename(tl, proj);
+  });
+  renderBatchExportList();
+}
+
+[jyRenderOutputDirEl, jyRenderNamingEl, jyRenderSubModeEl, jyRenderFmtEl, jyRenderSubSuffixEl].forEach((el) => {
+  if (!el) return;
+  el.onchange = () => {
+    persistBatchRenderSettings();
+    updateBatchRenderPreviewNow();
+    refreshBatchRenderTimelines(true);
+  };
+  if (el.tagName === "INPUT" && el.type === "text") {
+    el.oninput = updateBatchRenderPreviewNow;
+  }
+});
+[
+  jyRenderResEl, jyRenderFpsEl, jyRenderCodecEl, jyRenderBitrateEl,
+  jyRenderSubRestoreEl, jyRenderFlattenEl, jyRenderQcEl, jyRenderSkipEl, jyRenderAwakeEl, jyRenderDryRunEl
+].forEach((el) => {
+  if (!el) return;
+  el.onchange = persistBatchRenderSettings;
+});
+
+const btnRenderAll = document.getElementById("btn-jy-render-all");
+if (btnRenderAll) {
+  btnRenderAll.onclick = () => {
+    jyRenderSelectedIds = new Set(jyRenderTimelines.map((t) => t.id || t.name));
+    renderBatchExportList();
+  };
+}
+const btnRenderUnexported = document.getElementById("btn-jy-render-unexported");
+if (btnRenderUnexported) {
+  btnRenderUnexported.onclick = () => {
+    jyRenderSelectedIds = new Set(jyRenderTimelines.filter((t) => !t.alreadyExported && !t.isEmpty).map((t) => t.id || t.name));
+    renderBatchExportList();
+  };
+}
+const btnRenderNone = document.getElementById("btn-jy-render-none");
+if (btnRenderNone) {
+  btnRenderNone.onclick = () => {
+    jyRenderSelectedIds.clear();
+    renderBatchExportList();
+  };
+}
+const btnRenderRange = document.getElementById("btn-jy-render-range");
+if (btnRenderRange) {
+  btnRenderRange.onclick = () => {
+    const picked = parseRangeSelection(jyRenderRangeEl ? jyRenderRangeEl.value : "", jyRenderTimelines.length);
+    if (!picked.size) {
+      alert("请输入有效的序号范围，例如 1-20 或 1,3,5-10。");
+      return;
+    }
+    jyRenderSelectedIds = new Set(
+      jyRenderTimelines.filter((t) => picked.has(t.index)).map((t) => t.id || t.name)
+    );
+    renderBatchExportList();
+  };
+}
+
+async function runBatchRenderControl(action, label) {
+  try {
+    const res = await controlBatchExportJob(action);
+    if (res && res.job) {
+      jyRenderActiveJob = res.job;
+      syncBatchRenderControlsFromJob(res.job);
+      renderBatchExportList();
+      if (["running", "pausing"].includes(res.job.status)) startBatchRenderPolling();
+    }
+    showOsd(label);
+  } catch (err) {
+    showOsd(`⚠️ ${err.message}`);
+  }
+}
+if (btnJyRenderPause) btnJyRenderPause.onclick = () => runBatchRenderControl("pause", "已请求在当前集完成后暂停");
+if (btnJyRenderResume) btnJyRenderResume.onclick = () => runBatchRenderControl("resume", "已恢复批量导出队列");
+if (btnJyRenderCancel) btnJyRenderCancel.onclick = () => runBatchRenderControl("cancel", "已请求取消批量导出");
+if (btnJyRenderRetry) btnJyRenderRetry.onclick = () => runBatchRenderControl("retry_failed", "正在仅重试失败集数");
 if (jyBatchMapModeEl) {
   jyBatchMapModeEl.onchange = () => {
     jyBatchEpisodes.forEach((x) => { x.manualTarget = false; });
@@ -3580,6 +4138,69 @@ function bindJyReopenButton() {
 }
 
 btnJyRunExport.onclick = async () => {
+  if (jyExportMode === "render") {
+    persistBatchRenderSettings();
+    const projName = jyRenderProjectEl ? jyRenderProjectEl.value : "";
+    const outDir = jyRenderOutputDirEl ? jyRenderOutputDirEl.value.trim() : "";
+    if (!projName) {
+      alert("请先选择目标剪映草稿工程。");
+      return;
+    }
+    if (!outDir) {
+      alert("请填写输出成片目录。");
+      return;
+    }
+    const chosenTls = jyRenderTimelines
+      .filter((t) => jyRenderSelectedIds.has(t.id || t.name))
+      .map((t) => ({ id: t.id || "", name: t.name, index: t.index }));
+    if (!chosenTls.length) {
+      alert("请至少勾选 1 条时间线后再开始批量导出。");
+      return;
+    }
+    btnJyRunExport.disabled = true;
+    jyResultBoxEl.hidden = false;
+    jyResultBoxEl.className = "jy-result-box";
+    jyResultBoxEl.textContent = `⏳ 正在提交 ${chosenTls.length} 条时间线的批量导出队列...`;
+    try {
+      const res = await startBatchExportJob({
+        projectName: projName,
+        outputDir: outDir,
+        timelines: chosenTls,
+        namingTemplate: (jyRenderNamingEl && jyRenderNamingEl.value.trim()) || "{name}",
+        subtitleMode: jyRenderSubModeEl ? jyRenderSubModeEl.value : "keep",
+        appendSubtitleOffSuffix: jyRenderSubSuffixEl ? jyRenderSubSuffixEl.checked : true,
+        restoreSubtitlesAfterExport: jyRenderSubRestoreEl ? jyRenderSubRestoreEl.checked : true,
+        flattenCleanup: jyRenderFlattenEl ? jyRenderFlattenEl.checked : true,
+        qcEnabled: jyRenderQcEl ? jyRenderQcEl.checked : true,
+        skipExisting: jyRenderSkipEl ? jyRenderSkipEl.checked : true,
+        keepAwake: jyRenderAwakeEl ? jyRenderAwakeEl.checked : true,
+        dryRun: jyRenderDryRunEl ? jyRenderDryRunEl.checked : false,
+        exportParams: {
+          resolution: jyRenderResEl ? jyRenderResEl.value : "keep",
+          fps: jyRenderFpsEl ? jyRenderFpsEl.value : "keep",
+          codec: jyRenderCodecEl ? jyRenderCodecEl.value : "keep",
+          bitrate: jyRenderBitrateEl ? jyRenderBitrateEl.value : "keep",
+          format: jyRenderFmtEl ? jyRenderFmtEl.value : "mp4"
+        }
+      });
+      if (res && res.job) {
+        jyRenderActiveJob = res.job;
+        syncBatchRenderControlsFromJob(res.job);
+        renderBatchExportList();
+        startBatchRenderPolling();
+      }
+      jyResultBoxEl.className = "jy-result-box ok";
+      jyResultBoxEl.innerHTML =
+        `<div>📤 <b>已启动批量导出任务</b>：<code>${escHtml(res.jobId || "")}</code>（共 ${chosenTls.length} 条时间线）</div>` +
+        `<div>• 目标目录：<code>${escHtml(outDir)}</code>（过程中请勿最小化剪映窗口或移动鼠标）</div>`;
+    } catch (err) {
+      jyResultBoxEl.className = "jy-result-box err";
+      jyResultBoxEl.textContent = `⚠️ 启动批量导出失败：${err.message}`;
+      btnJyRunExport.disabled = false;
+    }
+    return;
+  }
+
   persistJyModalSettings();
   const effectiveProjName = getEffectiveJyProjectName();
   const autoRefreshFlag = jyAutoRefreshEl ? jyAutoRefreshEl.checked : true;
