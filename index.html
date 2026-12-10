@@ -96,6 +96,10 @@
           <button type="button" class="ep-f-btn" data-ep-filter="approved">已通过</button>
         </div>
       </div>
+      <div class="review-progress-dash" id="review-progress-dash" title="整部剧审片进度：绿=已通过 · 红=需重跑 · 黄=待解决批注 · 灰=未审">
+        <div class="rpd-bar" id="rpd-bar"></div>
+        <div class="rpd-text" id="rpd-text">进度 0% · 0/0 场</div>
+      </div>
       <div class="ep-list-wrap" id="ep-list"></div>
     </aside>
 
@@ -114,7 +118,15 @@
           <video id="player-b" playsinline muted></video>
         </div>
         <div id="subtitle-overlay">
-          <div class="sub-card" id="sub-card"></div>
+          <div class="sub-card" id="sub-card" title="可按住直接拖拽调整字幕位置"></div>
+        </div>
+        <div id="hold-speed-pill" class="hold-speed-pill notranslate" translate="no" hidden>⚡ 2.0x 临时扫片中（松手恢复）</div>
+        <div id="safe-area-overlay" class="safe-area-overlay notranslate" translate="no" hidden>
+          <div class="safe-frame">
+            <span class="safe-top-tag">TikTok / Reels 顶部安全边界</span>
+            <div class="safe-right-zone">右侧互动<br>按钮区</div>
+            <div class="safe-bottom-zone">底部文案 / 标题遮挡区（建议字幕高于此线）</div>
+          </div>
         </div>
         <div id="osd-toast" class="osd-toast notranslate" translate="no"></div>
         <div class="empty-state notranslate" translate="no" id="empty-state">
@@ -141,12 +153,17 @@
           <span class="timeline-timecode" id="timeline-timecode" title="当前时间 / 总时长 · 当前帧号">00:00.00 / 00:00.00 · F0</span>
         </div>
         <div class="timeline-track" id="timeline-track">
+          <canvas id="timeline-waveform-canvas" class="timeline-waveform"></canvas>
           <div class="timeline-trim-range" id="timeline-trim-range" hidden></div>
+          <div class="timeline-ab-range" id="timeline-ab-range" hidden></div>
           <div class="timeline-playhead" id="timeline-playhead"></div>
           <div class="timeline-hover-line" id="timeline-hover-line" hidden></div>
           <div class="timeline-pins" id="timeline-pins"></div>
           <div class="timeline-thumb" id="timeline-thumb"></div>
-          <div class="timeline-tooltip" id="timeline-tooltip" hidden></div>
+          <div class="timeline-tooltip" id="timeline-tooltip" hidden>
+            <canvas id="timeline-thumb-canvas" class="timeline-thumb-canvas" width="128" height="72" hidden></canvas>
+            <span id="timeline-tooltip-text"></span>
+          </div>
         </div>
         <div class="timeline-right-meta">
           <button type="button" id="btn-fps-cycle" class="timeline-fps-btn" title="自动侦测视频帧率，点击可手动切换 24/25/30/60fps">25fps</button>
@@ -168,6 +185,13 @@
           <label class="chk" title="播完本场自动切换下一分场"><input type="checkbox" id="auto-next" checked> 自动连播</label>
           <label class="chk" title="播完本集末场自动切到下一集"><input type="checkbox" id="cross-ep"> 跨集连播</label>
           <label class="chk" title="单场循环反复观看"><input type="checkbox" id="loop-one"> 单场循环</label>
+        </span>
+        <span class="ux-tool-group">
+          <button type="button" id="btn-loop-ab" title="设置 A-B 区间循环复听/检查穿帮 (Shift+[ / Shift+])">🔁 A-B</button>
+          <button type="button" id="btn-zoom-toggle" title="画面局部放大检视 (Z)，放大后可拖拽平移、双击复原">🔍 1x</button>
+          <button type="button" id="btn-safe-area" title="显示 TikTok / Reels 9:16 平台安全区遮挡线 (G)">📐 安全框</button>
+          <button type="button" id="btn-vocal-boost" title="压低 BGM 低频并增强人声清晰度（Web Audio）">🎙 人声增强</button>
+          <button type="button" id="btn-pip" title="弹出悬浮画中画小窗边看边记表 (P)">🗗 画中画</button>
         </span>
         <button id="btn-cinema" title="一键收起左右侧栏进入影院专注模式 (W)">🖥 专注</button>
         <button type="button" id="btn-approve-seg" title="标记本场审片通过 (A)">✅ 通过</button>
@@ -235,6 +259,8 @@
                   <option value="其他">其他</option>
                 </select>
                 <label class="chk" title="提交批注时自动截取当前画面缩略图"><input type="checkbox" id="approval-snap-chk" checked> 📷 截帧</label>
+                <button type="button" id="btn-annotate-frame" title="在当前暂停画面上画红框/箭头圈出穿帮部位再写入批注">✏️ 圈注</button>
+                <span id="annotated-thumb-badge" class="annotated-thumb-badge" hidden>已圈注</span>
               </div>
               <div class="approval-input-row">
                 <input id="approval-input" type="text" placeholder="记录第几秒哪里的问题（回车提交）...">
@@ -445,6 +471,19 @@
           <button type="button" class="sub-color-btn" data-subcolor="#67e8f9" style="color:#67e8f9">浅青</button>
           <button type="button" class="sub-color-btn" data-subcolor="#f9a8d4" style="color:#f9a8d4">柔粉</button>
         </div>
+        <div class="settings-inline-inputs">
+          <select id="sub-order-sel" title="中英文显示顺序">
+            <option value="zh-top">译文在上 / 外语在下</option>
+            <option value="orig-top">外语在上 / 译文在下</option>
+          </select>
+          <select id="sub-font-family-sel" title="字幕字体风格">
+            <option value="system">标准无衬线</option>
+            <option value="rounded">圆体字幕</option>
+            <option value="serif">影视衬线体</option>
+            <option value="mono">等宽时间轴风</option>
+          </select>
+          <button type="button" id="btn-sub-reset-pos" title="重置画面中拖拽的字幕位置">⌖ 归位</button>
+        </div>
         <label class="settings-slider">
           <span>字幕字号：<b id="sub-font-size-val">18px</b></span>
           <input type="range" id="sub-font-size" min="13" max="28" value="18">
@@ -456,6 +495,10 @@
         <label class="settings-slider">
           <span>背景底色透明度（0% 为纯描边）：<b id="sub-bg-opacity-val">84%</b></span>
           <input type="range" id="sub-bg-opacity" min="0" max="95" value="84">
+        </label>
+        <label class="settings-slider">
+          <span>描边 / 阴影强度：<b id="sub-stroke-val">标准 (1)</b></span>
+          <input type="range" id="sub-stroke-range" min="0" max="3" step="1" value="1">
         </label>
       </div>
 
@@ -476,6 +519,17 @@
         <label class="chk"><input type="checkbox" id="pref-auto-pause" checked> 打审批批注时自动暂停视频</label>
         <label class="chk"><input type="checkbox" id="pref-show-osd" checked> 操作快捷键时显示画面 OSD 提示</label>
         <label class="chk"><input type="checkbox" id="pref-auto-scroll-sub" checked> 播放时侧边台词栏自动跟随滚动</label>
+      </div>
+
+      <div class="settings-card" style="grid-column:1/-1">
+        <div class="settings-title">🧑‍💻 角色工作台一键预设</div>
+        <div class="preset-row" id="workspace-preset-row">
+          <button type="button" class="preset-btn" data-preset="director">🎬 导演审片版（审批+安全框+打点暂停）</button>
+          <button type="button" class="preset-btn" data-preset="regen">🔄 生成师改片版（重生+只看问题镜头）</button>
+          <button type="button" class="preset-btn" data-preset="sub">💬 字幕校对版（双语宽栏+影视黄字幕）</button>
+          <button type="button" id="btn-save-custom-preset">💾 存为我的方案</button>
+          <button type="button" id="btn-load-custom-preset">⭐ 恢复我的方案</button>
+        </div>
       </div>
     </div>
   </div>
@@ -792,6 +846,31 @@
   </div>
 </div>
 
+<div class="modal-mask notranslate" translate="no" id="annotate-modal" hidden>
+  <div class="modal-card annotate-modal-card">
+    <div class="modal-head">
+      <strong>✏️ 帧画笔圈注（在穿帮画面上标注红框/箭头后写入批注）</strong>
+      <button type="button" id="btn-close-annotate">关闭</button>
+    </div>
+    <div class="annotate-toolbar">
+      <button type="button" class="ann-tool-btn active" data-ann-tool="rect">▭ 红框</button>
+      <button type="button" class="ann-tool-btn" data-ann-tool="pen">✏️ 圈画</button>
+      <button type="button" class="ann-tool-btn" data-ann-tool="arrow">↗ 箭头</button>
+      <span class="ann-sep"></span>
+      <button type="button" class="ann-color-dot active" data-ann-color="#ef4444" style="background:#ef4444" title="红色"></button>
+      <button type="button" class="ann-color-dot" data-ann-color="#fde047" style="background:#fde047" title="黄色"></button>
+      <button type="button" class="ann-color-dot" data-ann-color="#38bdf8" style="background:#38bdf8" title="天蓝"></button>
+      <span class="ann-sep"></span>
+      <button type="button" id="btn-annotate-undo">↶ 撤销一笔</button>
+      <button type="button" id="btn-annotate-clear">🗑 清空</button>
+      <button type="button" id="btn-annotate-save" class="primary" style="margin-left:auto">✅ 保存圈注图</button>
+    </div>
+    <div class="annotate-canvas-wrap">
+      <canvas id="annotate-canvas"></canvas>
+    </div>
+  </div>
+</div>
+
 <div class="modal-mask notranslate" translate="no" id="help-modal" hidden>
   <div class="modal-card">
     <div class="modal-head">
@@ -808,19 +887,20 @@
 <div class="modal-mask notranslate" translate="no" id="search-modal" hidden>
   <div class="modal-card search-modal-card">
     <div class="modal-head">
-      <strong>🔍 全剧跨集搜索定位（台词 / 批注 / 备注 / 镜号）</strong>
+      <strong>🔍 快捷指令与全剧搜索（Cmd/Ctrl+K · 支持 ↑/↓ 回车直达）</strong>
       <button type="button" id="btn-close-search" class="primary">关闭 (Esc)</button>
     </div>
-    <input type="search" id="global-search-input" class="search-input" placeholder="输入关键词搜索，例如：EP28、穿帮、真相、petróleo...">
+    <input type="search" id="global-search-input" class="search-input" placeholder="输入关键词搜索台词/批注/镜号，或输入指令（如：安全框、外观、术语、画中画）...">
     <div class="search-scope-bar">
       <div class="search-scope-pills" id="search-scope-pills">
         <button type="button" class="search-scope-btn active" data-scope="all">全部</button>
+        <button type="button" class="search-scope-btn" data-scope="cmd">⚡ 快捷指令</button>
         <button type="button" class="search-scope-btn" data-scope="sub">台词/字幕</button>
         <button type="button" class="search-scope-btn" data-scope="approval">审批批注</button>
         <button type="button" class="search-scope-btn" data-scope="flag">重生备注</button>
         <button type="button" class="search-scope-btn" data-scope="title">镜号标题</button>
       </div>
-      <span id="global-search-count" class="jy-banner-sub">输入关键词开始搜索</span>
+      <span id="global-search-count" class="jy-banner-sub">输入关键词搜全剧，或直接选快捷指令执行</span>
     </div>
     <div id="global-search-results" class="search-result-list"></div>
   </div>

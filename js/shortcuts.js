@@ -18,8 +18,13 @@ export const SHORTCUT_GROUPS = [
       { id: "speedDown", label: "播放减速 (-0.25x)", desc: "最低 0.5x 慢放检查口型", defaultKey: "Comma" },
       { id: "speedUp", label: "播放加速 (+0.25x)", desc: "最高 2.5x 倍速过片", defaultKey: "Period" },
       { id: "speedReset", label: "恢复 1.0x 原速", desc: "一键重置正常倍速", defaultKey: "Digit0" },
-      { id: "frameBack", label: "逐帧后退 (-1 帧)", desc: "暂停并精细回退 0.04 秒抓穿帮", defaultKey: "Shift+Comma" },
-      { id: "frameForward", label: "逐帧前进 (+1 帧)", desc: "暂停并精细前进 0.04 秒抓穿帮", defaultKey: "Shift+Period" },
+      { id: "frameBack", label: "逐帧后退 (-1 帧)", desc: "暂停并精细回退 1 帧抓穿帮", defaultKey: "Shift+Comma" },
+      { id: "frameForward", label: "逐帧前进 (+1 帧)", desc: "暂停并精细前进 1 帧抓穿帮", defaultKey: "Shift+Period" },
+      { id: "toggleZoom", label: "画面局部放大镜", desc: "在 1x → 2x → 3x 间循环切换以检视局部细节", defaultKey: "KeyZ" },
+      { id: "toggleSafeArea", label: "竖屏安全区参考框", desc: "显示/隐藏 TikTok & Reels 平台交互遮挡安全线", defaultKey: "KeyG" },
+      { id: "setLoopA", label: "设 A-B 循环起点 A", desc: "锁定区间循环的起始时间点", defaultKey: "Shift+BracketLeft" },
+      { id: "setLoopB", label: "设 A-B 循环终点 B", desc: "锁定终点并开启区间反复循环复听", defaultKey: "Shift+BracketRight" },
+      { id: "togglePiP", label: "画中画小窗 (PiP)", desc: "弹出独立视频小窗边看边记表", defaultKey: "KeyP" },
       { id: "toggleCinema", label: "影院专注模式", desc: "一键收起左右侧栏，让视频全宽显示", defaultKey: "KeyW" }
     ]
   },
@@ -43,7 +48,9 @@ export const SHORTCUT_GROUPS = [
       { id: "setTrimIn", label: "设为剪辑入点 (In)", desc: "将当前播放秒数设为导入剪映时的起始入点", defaultKey: "KeyI" },
       { id: "setTrimOut", label: "设为剪辑出点 (Out)", desc: "将当前播放秒数设为导入剪映时的结束出点", defaultKey: "KeyO" },
       { id: "clearTrim", label: "清除本场入出点", desc: "恢复当前分场使用完整原始时长导出", defaultKey: "Shift+KeyX" },
-      { id: "openSearch", label: "全剧跨集搜索定位", desc: "搜索外语/中文台词、批注、备注与镜号（兼容 Cmd/Ctrl+K）", defaultKey: "Ctrl+KeyK" },
+      { id: "undoAction", label: "撤销审片操作", desc: "撤销最近一次批注、标红、通过、裁剪或改词", defaultKey: "Ctrl+KeyZ" },
+      { id: "redoAction", label: "重做审片操作", desc: "恢复最近一次被撤销的审片操作", defaultKey: "Ctrl+Shift+KeyZ" },
+      { id: "openSearch", label: "快捷指令与全剧搜索", desc: "搜索全剧内容或直达快捷功能指令（兼容 Cmd/Ctrl+K）", defaultKey: "Ctrl+KeyK" },
       { id: "toggleHelp", label: "快捷键教程面板", desc: "打开或关闭快捷键说明与改键面板", defaultKey: "Slash" }
     ]
   }
@@ -161,10 +168,27 @@ export function createShortcutController({
   closeBtn,
   openBtn,
   onAction,
+  onHoldSpeedStart,
+  onHoldSpeedEnd,
   onBindingsChange
 }) {
   let bindings = loadBindings();
   let recordingActionId = "";
+  let holdTimer = null;
+  let holdActive = false;
+  let holdKeyCode = "";
+
+  function cancelHoldSpeed() {
+    if (holdTimer) {
+      clearTimeout(holdTimer);
+      holdTimer = null;
+    }
+    holdKeyCode = "";
+    if (holdActive) {
+      holdActive = false;
+      if (onHoldSpeedEnd) onHoldSpeedEnd();
+    }
+  }
 
   function setNotice(text, isWarn = false) {
     if (!noticeEl) return;
@@ -317,10 +341,14 @@ export function createShortcutController({
       const combo = eventToCombo(e);
       if (!combo) return;
 
-      // Support '?' (Shift+Slash) toggling help even when help is bound to Slash.
+      // Support '?' (Shift+Slash) and macOS Cmd (Meta) aliases for Ctrl shortcuts.
       let matchedId = Object.keys(bindings).find((id) => bindings[id] === combo) || "";
       if (!matchedId && combo === "Shift+Slash" && bindings.toggleHelp === "Slash") {
         matchedId = "toggleHelp";
+      }
+      if (!matchedId && combo.startsWith("Meta+")) {
+        const ctrlAlias = "Ctrl+" + combo.slice(5);
+        matchedId = Object.keys(bindings).find((id) => bindings[id] === ctrlAlias) || "";
       }
       if (!matchedId) return;
 
@@ -329,14 +357,48 @@ export function createShortcutController({
       e.preventDefault();
       e.stopPropagation();
       if (matchedId === "toggleHelp") {
+        cancelHoldSpeed();
         if (isModalOpen()) closeModal();
         else openModal();
+        return;
+      }
+      if (matchedId === "playPause" && onHoldSpeedStart) {
+        if (e.repeat) return;
+        if (!holdKeyCode) {
+          holdKeyCode = e.code;
+          holdTimer = setTimeout(() => {
+            holdTimer = null;
+            holdActive = true;
+            onHoldSpeedStart();
+          }, 260);
+        }
         return;
       }
       if (onAction) onAction(matchedId);
     },
     true
   );
+
+  document.addEventListener(
+    "keyup",
+    (e) => {
+      if (!holdKeyCode || e.code !== holdKeyCode) return;
+      e.preventDefault();
+      e.stopPropagation();
+      holdKeyCode = "";
+      if (holdTimer) {
+        clearTimeout(holdTimer);
+        holdTimer = null;
+        if (onAction) onAction("playPause");
+      } else if (holdActive) {
+        holdActive = false;
+        if (onHoldSpeedEnd) onHoldSpeedEnd();
+      }
+    },
+    true
+  );
+
+  window.addEventListener("blur", cancelHoldSpeed);
 
   return {
     getBindings: () => ({ ...bindings }),

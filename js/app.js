@@ -1,5 +1,6 @@
 import { extractMono16kAudio } from "./audio-extractor.js";
 import { translateOne, translateTexts } from "./translator.js";
+import { createUxStudio } from "./ux-studio.js";
 import {
   JY_BRIDGE_START_CMD,
   buildOfflineBatchExportBundle,
@@ -59,6 +60,7 @@ import {
   idbPutTranscript,
   importFullSiteBackup,
   loadAsrEngineConfig,
+  loadCustomWorkspacePreset,
   loadLlmTranslateConfig,
   loadPrefs,
   loadProjectApprovals,
@@ -71,6 +73,7 @@ import {
   parseCollabJson,
   parseGlossaryText,
   saveAsrEngineConfig,
+  saveCustomWorkspacePreset,
   saveLlmTranslateConfig,
   savePrefs,
   saveProjectApprovals,
@@ -116,6 +119,11 @@ let glossaryEntries = loadProjectGlossary(currentDramaName);
 let llmTranslateCfg = loadLlmTranslateConfig();
 let asrEngineCfg = loadAsrEngineConfig();
 let jyHealthData = null;
+let uxStudio = null;
+let pendingAnnotatedThumb = "";
+const undoStack = [];
+const redoStack = [];
+const MAX_UNDO_STEPS = 30;
 const localPrefetchInFlight = new Set();
 let epFilterMode = "all";
 let editingCueKey = null;
@@ -726,6 +734,41 @@ function getEpisodeReviewState(ep) {
   return "pending";
 }
 
+function renderReviewProgressDash() {
+  const barEl = document.getElementById("rpd-bar");
+  const textEl = document.getElementById("rpd-text");
+  if (!barEl || !textEl) return;
+  const segs = [];
+  DATA.forEach((ep) => (ep.segments || []).forEach((s) => { if (s && s.available) segs.push(s); }));
+  const total = segs.length;
+  if (!total) {
+    barEl.innerHTML = "";
+    textEl.textContent = "进度 0% · 0/0 场";
+    return;
+  }
+  let okCnt = 0;
+  let flagCnt = 0;
+  let warnCnt = 0;
+  const openApSegIds = new Set(approvals.filter((a) => !a.resolved).map((a) => a.segmentId));
+  segs.forEach((s) => {
+    if (flags[s.segment_id]) flagCnt++;
+    else if (openApSegIds.has(s.segment_id)) warnCnt++;
+    else if (reviews[s.segment_id] === "approved") okCnt++;
+  });
+  const pendCnt = Math.max(0, total - okCnt - flagCnt - warnCnt);
+  const pctOk = (okCnt / total) * 100;
+  const pctBad = (flagCnt / total) * 100;
+  const pctWarn = (warnCnt / total) * 100;
+  const pctPend = (pendCnt / total) * 100;
+  barEl.innerHTML =
+    (okCnt ? `<span class="rpd-seg-ok" style="width:${pctOk.toFixed(1)}%"></span>` : "") +
+    (flagCnt ? `<span class="rpd-seg-bad" style="width:${pctBad.toFixed(1)}%"></span>` : "") +
+    (warnCnt ? `<span class="rpd-seg-warn" style="width:${pctWarn.toFixed(1)}%"></span>` : "") +
+    (pendCnt ? `<span class="rpd-seg-pending" style="width:${pctPend.toFixed(1)}%"></span>` : "");
+  const issueTotal = flagCnt + warnCnt;
+  textEl.innerHTML = `<span>通过 ${Math.round(pctOk)}% (${okCnt}/${total})</span><span>${issueTotal ? `待修 ${issueTotal}` : "全部正常"}</span>`;
+}
+
 function renderSidebar() {
   epListEl.innerHTML = "";
   let approvedEpCount = 0;
@@ -736,6 +779,7 @@ function renderSidebar() {
   if (statEl) {
     statEl.textContent = DATA.length ? `通过 ${approvedEpCount}/${DATA.length} 集` : "通过 0/0";
   }
+  renderReviewProgressDash();
 
   let shown = 0;
   DATA.forEach((ep, idx) => {
@@ -1331,6 +1375,16 @@ function updateActiveDialogue({ forceScroll = false, instantScroll = false, time
     return;
   }
 
+  const buildSubCardHtml = (mainText, origText, spkHtml = "") => {
+    const origTop = prefs && prefs.subOrder === "orig-top";
+    if (mode !== "bilingual" || !origText || mainText === origText) {
+      return `<div class="sub-zh notranslate" translate="no">${spkHtml}${escHtml(mainText)}</div>`;
+    }
+    const origEl = `<div class="sub-es${origTop ? " top-line" : ""}" translate="yes">${escHtml(origText)}</div>`;
+    const mainEl = `<div class="sub-zh notranslate" translate="no">${spkHtml}${escHtml(mainText)}</div>`;
+    return origTop ? `${origEl}${mainEl}` : `${mainEl}${origEl}`;
+  };
+
   if (useLive) {
     if (activeIdx >= 0) {
       const it = items[activeIdx];
@@ -1339,10 +1393,7 @@ function updateActiveDialogue({ forceScroll = false, instantScroll = false, time
         subCard.innerHTML = `<div class="sub-zh" translate="yes">${escHtml(it.text)}</div>`;
       } else {
         const mainText = tr || it.text;
-        const origHtml = (mode === "bilingual" && it.text && mainText !== it.text)
-          ? `<div class="sub-es" translate="yes">${escHtml(it.text)}</div>`
-          : "";
-        subCard.innerHTML = `<div class="sub-zh notranslate" translate="no"><span class="sub-spk">🎧</span>${escHtml(mainText)}</div>${origHtml}`;
+        subCard.innerHTML = buildSubCardHtml(mainText, it.text, `<span class="sub-spk">🎧</span>`);
       }
       subOverlay.style.display = "flex";
       return;
@@ -1366,10 +1417,7 @@ function updateActiveDialogue({ forceScroll = false, instantScroll = false, time
   const tr = resolveScriptTranslation(d);
   const spkHtml = d.speaker ? `<span class="sub-spk">${escHtml(d.speaker)}：</span>` : "";
   const main = tr || d.es;
-  const origHtml = (mode === "bilingual" && d.es && main !== d.es)
-    ? `<div class="sub-es" translate="yes">${escHtml(d.es)}</div>`
-    : "";
-  subCard.innerHTML = `<div class="sub-zh notranslate" translate="no">${spkHtml}${escHtml(main)}</div>${origHtml}`;
+  subCard.innerHTML = buildSubCardHtml(main, d.es, spkHtml);
   subOverlay.style.display = "flex";
 }
 
@@ -1419,6 +1467,10 @@ function loadCurrent(keepVideo = false) {
   renderDialogues();
 
   if (!keepVideo) {
+    if (uxStudio) {
+      uxStudio.resetZoom(true);
+      uxStudio.clearAbLoop(true);
+    }
     const activeSrc = getActiveSrc(seg);
     if (seg.available && activeSrc) {
       emptyState.style.display = "none";
@@ -1432,7 +1484,12 @@ function loadCurrent(keepVideo = false) {
       player.play().catch(() => {});
       const liveEntry = getLiveEntry(seg);
       syncVideoVttTrack(liveEntry ? liveEntry.items : [], subSourceSel.value);
+      const actVer = getActiveVersion(seg);
+      if (uxStudio && actVer && actVer.file) {
+        uxStudio.loadWaveformForFile(actVer.file, activeSrc);
+      }
     } else {
+      if (uxStudio) uxStudio.clearWaveform();
       player.pause();
       player.removeAttribute("src");
       player.dataset.activeSrc = "";
@@ -1936,6 +1993,7 @@ function syncAbPlayer(forceTime = false) {
 }
 
 player.addEventListener("timeupdate", () => {
+  if (uxStudio) uxStudio.checkAbLoopTick();
   if (!isScrubbing) {
     updateActiveDialogue();
     if (typeof updateTimelinePlayhead === "function") updateTimelinePlayhead();
@@ -2191,10 +2249,92 @@ function setNoteMode(mode) {
   }
 }
 
+function clonePlain(obj) {
+  return JSON.parse(JSON.stringify(obj || {}));
+}
+
+function captureReviewSnapshot(label) {
+  const scriptBySeg = {};
+  DATA.forEach((ep) => {
+    (ep.segments || []).forEach((seg) => {
+      if (seg && Array.isArray(seg.dialogues)) {
+        scriptBySeg[seg.segment_id] = clonePlain(seg.dialogues);
+      }
+    });
+  });
+  return {
+    label: String(label || "审片操作"),
+    dramaName: currentDramaName,
+    flags: clonePlain(flags),
+    approvals: clonePlain(approvals),
+    trims: clonePlain(trims),
+    reviews: clonePlain(reviews),
+    scriptEdits: clonePlain(scriptEdits),
+    scriptBySeg
+  };
+}
+
+function applyReviewSnapshot(snap) {
+  if (!snap || snap.dramaName !== currentDramaName) return false;
+  flags = clonePlain(snap.flags);
+  approvals = Array.isArray(snap.approvals) ? clonePlain(snap.approvals) : [];
+  trims = clonePlain(snap.trims);
+  reviews = clonePlain(snap.reviews);
+  scriptEdits = clonePlain(snap.scriptEdits);
+  DATA.forEach((ep) => {
+    (ep.segments || []).forEach((seg) => {
+      if (snap.scriptBySeg && Array.isArray(snap.scriptBySeg[seg.segment_id])) {
+        seg.dialogues = clonePlain(snap.scriptBySeg[seg.segment_id]);
+      }
+    });
+  });
+  saveFlags();
+  saveApprovals();
+  saveProjectTrims(currentDramaName, trims);
+  saveProjectReviews(currentDramaName, reviews);
+  saveProjectScriptEdits(currentDramaName, scriptEdits);
+  loadCurrent(true);
+  if (typeof updateTrimUI === "function") updateTrimUI();
+  return true;
+}
+
+function pushUndoSnapshot(label) {
+  undoStack.push(captureReviewSnapshot(label));
+  if (undoStack.length > MAX_UNDO_STEPS) undoStack.shift();
+  redoStack.length = 0;
+}
+
+function performUndo() {
+  if (!undoStack.length) {
+    showOsd("ℹ️ 没有可撤销的审片操作");
+    return false;
+  }
+  const snap = undoStack.pop();
+  redoStack.push(captureReviewSnapshot(snap.label));
+  if (redoStack.length > MAX_UNDO_STEPS) redoStack.shift();
+  applyReviewSnapshot(snap);
+  showOsd(`↶ 已撤销：${snap.label}`);
+  return true;
+}
+
+function performRedo() {
+  if (!redoStack.length) {
+    showOsd("ℹ️ 没有可重做的审片操作");
+    return false;
+  }
+  const snap = redoStack.pop();
+  undoStack.push(captureReviewSnapshot(snap.label));
+  if (undoStack.length > MAX_UNDO_STEPS) undoStack.shift();
+  applyReviewSnapshot(snap);
+  showOsd(`↷ 已重做：${snap.label}`);
+  return true;
+}
+
 function toggleApproveCurrentSegment() {
   const ep = DATA[curEpIdx];
   const seg = ep && ep.segments ? ep.segments[curSegIdx] : null;
   if (!seg) return;
+  pushUndoSnapshot(`审片通过状态 (${seg.segment_id})`);
   if (reviews[seg.segment_id] === "approved") {
     reviews[seg.segment_id] = "seen";
     showOsd("↩️ 已取消本场审片通过标记");
@@ -2213,6 +2353,7 @@ function toggleFlag() {
   const ep = DATA[curEpIdx];
   const seg = ep && ep.segments ? ep.segments[curSegIdx] : null;
   if (!seg) return;
+  pushUndoSnapshot(`重跑标记 (${seg.segment_id})`);
   if (flags[seg.segment_id]) delete flags[seg.segment_id];
   else flags[seg.segment_id] = { note: flagNoteEl.value.trim(), title: seg.title };
   saveFlags();
@@ -2653,6 +2794,7 @@ function setSegmentTrimIn() {
   const ep = DATA[curEpIdx];
   const seg = ep && ep.segments ? ep.segments[curSegIdx] : null;
   if (!seg || player.style.display === "none") return;
+  pushUndoSnapshot(`设入点 (${seg.segment_id})`);
   const dur = getCurrentSegDuration(seg);
   const cur = Math.max(0, Math.min(dur - 0.2, Number((player.currentTime || 0).toFixed(2))));
   const prev = getSegTrim(seg.segment_id) || { inSec: 0, outSec: null };
@@ -2668,6 +2810,7 @@ function setSegmentTrimOut() {
   const ep = DATA[curEpIdx];
   const seg = ep && ep.segments ? ep.segments[curSegIdx] : null;
   if (!seg || player.style.display === "none") return;
+  pushUndoSnapshot(`设出点 (${seg.segment_id})`);
   const cur = Math.max(0.2, Number((player.currentTime || 0).toFixed(2)));
   const prev = getSegTrim(seg.segment_id) || { inSec: 0, outSec: null };
   let nextIn = prev.inSec || 0;
@@ -2685,6 +2828,7 @@ function clearSegmentTrim() {
   const ep = DATA[curEpIdx];
   const seg = ep && ep.segments ? ep.segments[curSegIdx] : null;
   if (!seg) return;
+  pushUndoSnapshot(`清除裁剪 (${seg.segment_id})`);
   delete trims[seg.segment_id];
   saveProjectTrims(currentDramaName, trims);
   updateTrimUI();
@@ -2694,6 +2838,21 @@ function clearSegmentTrim() {
 if (btnTrimIn) btnTrimIn.onclick = setSegmentTrimIn;
 if (btnTrimOut) btnTrimOut.onclick = setSegmentTrimOut;
 if (btnTrimClear) btnTrimClear.onclick = clearSegmentTrim;
+
+function setPendingAnnotatedThumb(dataUrl) {
+  pendingAnnotatedThumb = dataUrl || "";
+  const badge = document.getElementById("annotated-thumb-badge");
+  if (badge) badge.hidden = !pendingAnnotatedThumb;
+}
+
+const btnAnnotateFrameEl = document.getElementById("btn-annotate-frame");
+if (btnAnnotateFrameEl) {
+  btnAnnotateFrameEl.onclick = () => {
+    setNoteMode("approval");
+    captureCurrentTime(Boolean(prefs.autoPauseOnApproval));
+    if (uxStudio) uxStudio.openAnnotateModal();
+  };
+}
 
 function addApprovalItem() {
   const ep = DATA[curEpIdx];
@@ -2707,9 +2866,11 @@ function addApprovalItem() {
     approvalInput.focus();
     return;
   }
+  pushUndoSnapshot(`添加审批批注 (${seg.segment_id})`);
   const timeSec = parseClockTime(approvalTimeInput.value);
   const snapChk = document.getElementById("approval-snap-chk");
-  const thumb = (snapChk && snapChk.checked) ? captureVideoFrameThumb() : "";
+  const thumb = pendingAnnotatedThumb || ((snapChk && snapChk.checked) ? captureVideoFrameThumb() : "");
+  setPendingAnnotatedThumb("");
   const item = {
     id: `ap_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
     epCode: ep.ep_code,
@@ -2805,6 +2966,7 @@ function renderApprovalList() {
     btn.onclick = () => {
       const item = approvals.find((x) => x.id === btn.dataset.apToggle);
       if (!item) return;
+      pushUndoSnapshot(`批注处理状态 (${item.segmentId})`);
       item.resolved = !item.resolved;
       saveApprovals();
       renderApprovalList();
@@ -2821,6 +2983,7 @@ function renderApprovalList() {
   });
   approvalListEl.querySelectorAll("[data-ap-del]").forEach((btn) => {
     btn.onclick = () => {
+      pushUndoSnapshot("删除审批批注");
       approvals = approvals.filter((x) => x.id !== btn.dataset.apDel);
       saveApprovals();
       renderApprovalList();
@@ -2887,6 +3050,7 @@ const timelineBarEl = document.getElementById("timeline-bar");
 const timelineTrackEl = document.getElementById("timeline-track");
 const timelineHoverLineEl = document.getElementById("timeline-hover-line");
 const timelineTooltipEl = document.getElementById("timeline-tooltip");
+const timelineTooltipTextEl = document.getElementById("timeline-tooltip-text");
 
 function clearScrubWatchdog() {
   if (scrubWatchdogTimer) {
@@ -2944,24 +3108,34 @@ function dispatchScrubSeek(targetTime) {
   }
 }
 
-function updateTimelinePreviewOverlay(pct, timeSec, frame, isFineMode) {
-  const clampedPct = Math.max(2, Math.min(98, pct));
+function updateTimelinePreviewOverlay(pct, timeSec, frame, isFineMode, showThumb = false) {
+  const clampedPct = Math.max(4, Math.min(96, pct));
   if (timelineHoverLineEl) {
     timelineHoverLineEl.hidden = false;
     timelineHoverLineEl.style.left = `${pct.toFixed(3)}%`;
   }
+  const msg = isFineMode
+    ? `${fmtTimeWithCentis(timeSec)} · 第 ${frame} 帧 · Shift 10x精调中`
+    : `${fmtTimeWithCentis(timeSec)} · 第 ${frame} 帧`;
   if (timelineTooltipEl) {
     timelineTooltipEl.hidden = false;
     timelineTooltipEl.style.left = `${clampedPct.toFixed(2)}%`;
-    timelineTooltipEl.textContent = isFineMode
-      ? `${fmtTimeWithCentis(timeSec)} · 第 ${frame} 帧 · Shift 10x精调中`
-      : `${fmtTimeWithCentis(timeSec)} · 第 ${frame} 帧`;
+    if (timelineTooltipTextEl) timelineTooltipTextEl.textContent = msg;
+    else timelineTooltipEl.textContent = msg;
+  }
+  if (uxStudio) {
+    const ep = DATA[curEpIdx];
+    const seg = ep && ep.segments ? ep.segments[curSegIdx] : null;
+    const src = seg ? getActiveSrc(seg) : "";
+    if (showThumb && !isScrubbing && src) uxStudio.requestHoverThumb(src, timeSec);
+    else uxStudio.hideHoverThumb();
   }
 }
 
 function hideTimelinePreviewOverlay() {
   if (timelineHoverLineEl) timelineHoverLineEl.hidden = true;
   if (timelineTooltipEl) timelineTooltipEl.hidden = true;
+  if (uxStudio) uxStudio.hideHoverThumb();
 }
 
 if (timelineTrackEl) {
@@ -3023,11 +3197,11 @@ if (timelineTrackEl) {
     if (!dur) return;
     if (isScrubbing) {
       const target = computeTargetFromEvent(e, dur, true);
-      updateTimelinePreviewOverlay(target.pct, target.time, target.frame, scrubShiftHeld);
+      updateTimelinePreviewOverlay(target.pct, target.time, target.frame, scrubShiftHeld, false);
       dispatchScrubSeek(target.time);
     } else {
       const target = computeTargetFromEvent(e, dur, false);
-      updateTimelinePreviewOverlay(target.pct, target.time, target.frame, Boolean(e.shiftKey));
+      updateTimelinePreviewOverlay(target.pct, target.time, target.frame, Boolean(e.shiftKey), true);
     }
   });
 
@@ -3149,11 +3323,30 @@ function applyPrefs(nextPrefs) {
   const bgOp = Math.max(0, Math.min(0.95, Number(prefs.subBgOpacity ?? 0.84)));
   const rw = Math.max(320, Math.min(520, Number(prefs.rightPaneWidth || 390)));
   const subCol = prefs.subColor || "#ffffff";
+  const fontMap = {
+    system: '-apple-system, BlinkMacSystemFont, "PingFang SC", "Segoe UI", sans-serif',
+    rounded: '"PingFang SC", "Hiragino Maru Gothic ProN", "Microsoft YaHei Rounded", sans-serif',
+    serif: '"Songti SC", "STSong", "Noto Serif SC", Georgia, serif',
+    mono: 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace'
+  };
+  const strokeLevel = Math.max(0, Math.min(3, Number(prefs.subStroke ?? 1)));
+  const strokeShadows = [
+    "none",
+    "0 1px 4px rgba(0, 0, 0, 0.88), 0 0 2px rgba(0, 0, 0, 0.9)",
+    "0 0 3px #000, 0 0 6px #000, 0 2px 6px rgba(0, 0, 0, 0.95)",
+    "-1px -1px 0 #000, 1px -1px 0 #000, -1px 1px 0 #000, 1px 1px 0 #000, 0 3px 10px rgba(0, 0, 0, 0.98)"
+  ];
+  const offX = Number(prefs.subDragOffsetX || 0);
+  const offY = Number(prefs.subDragOffsetY || 0);
 
   rootStyle.setProperty("--sub-size", `${fs}px`);
   rootStyle.setProperty("--sub-bottom", `${bo}px`);
   rootStyle.setProperty("--sub-color", subCol);
   rootStyle.setProperty("--sub-bg", `rgba(8, 10, 14, ${bgOp.toFixed(2)})`);
+  rootStyle.setProperty("--sub-font", fontMap[prefs.subFontFamily] || fontMap.system);
+  rootStyle.setProperty("--sub-stroke", strokeShadows[strokeLevel] || strokeShadows[1]);
+  rootStyle.setProperty("--sub-offset-x", `${offX}px`);
+  rootStyle.setProperty("--sub-offset-y", `${offY}px`);
   rootStyle.setProperty("--right-pane-w", `${rw}px`);
 
   subFontSizeEl.value = String(fs);
@@ -3164,6 +3357,25 @@ function applyPrefs(nextPrefs) {
   document.getElementById("sub-bottom-val").textContent = `${bo}px`;
   document.getElementById("sub-bg-opacity-val").textContent = `${Math.round(bgOp * 100)}%`;
   document.getElementById("right-pane-width-val").textContent = `${rw}px`;
+
+  const subOrderSelEl = document.getElementById("sub-order-sel");
+  const subFontFamilyEl = document.getElementById("sub-font-family-sel");
+  const subStrokeEl = document.getElementById("sub-stroke-range");
+  const subStrokeValEl = document.getElementById("sub-stroke-val");
+  if (subOrderSelEl) subOrderSelEl.value = prefs.subOrder === "orig-top" ? "orig-top" : "zh-top";
+  if (subFontFamilyEl) subFontFamilyEl.value = prefs.subFontFamily || "system";
+  if (subStrokeEl) subStrokeEl.value = String(strokeLevel);
+  if (subStrokeValEl) {
+    const lvlNames = ["极简 (0)", "标准 (1)", "加粗 (2)", "硬核描边 (3)"];
+    subStrokeValEl.textContent = lvlNames[strokeLevel] || "标准 (1)";
+  }
+  if (uxStudio) {
+    uxStudio.setSafeArea(Boolean(prefs.safeAreaGuide));
+    uxStudio.setVocalBoost(Boolean(prefs.vocalBoost));
+  }
+  document.querySelectorAll("#workspace-preset-row .preset-btn").forEach((btn) => {
+    btn.classList.toggle("active", btn.dataset.preset === (prefs.workspacePreset || ""));
+  });
 
   document.querySelectorAll("#theme-grid .theme-card").forEach((btn) => {
     btn.classList.toggle("active", btn.dataset.theme === prefs.theme);
@@ -3234,8 +3446,110 @@ if (prefAutoScrollSubEl) prefAutoScrollSubEl.onchange = () => setAutoScrollSubti
 
 document.getElementById("btn-reset-appearance").onclick = () => {
   updatePrefs({ ...DEFAULT_PREFS, customChips: [...DEFAULT_PREFS.customChips] });
+  updateActiveDialogue();
   showOsd("↺ 已恢复默认外观与偏好");
 };
+
+const subOrderSelEl = document.getElementById("sub-order-sel");
+const subFontFamilySelEl = document.getElementById("sub-font-family-sel");
+const subStrokeRangeEl = document.getElementById("sub-stroke-range");
+const btnSubResetPosEl = document.getElementById("btn-sub-reset-pos");
+if (subOrderSelEl) {
+  subOrderSelEl.onchange = () => {
+    updatePrefs({ subOrder: subOrderSelEl.value === "orig-top" ? "orig-top" : "zh-top" });
+    updateActiveDialogue();
+    showOsd(subOrderSelEl.value === "orig-top" ? "💬 字幕顺序：外语在上 / 译文在下" : "💬 字幕顺序：译文在上 / 外语在下");
+  };
+}
+if (subFontFamilySelEl) {
+  subFontFamilySelEl.onchange = () => updatePrefs({ subFontFamily: subFontFamilySelEl.value || "system" });
+}
+if (subStrokeRangeEl) {
+  subStrokeRangeEl.oninput = () => updatePrefs({ subStroke: parseInt(subStrokeRangeEl.value, 10) });
+}
+if (btnSubResetPosEl) {
+  btnSubResetPosEl.onclick = () => {
+    updatePrefs({ subDragOffsetX: 0, subDragOffsetY: 0 });
+    showOsd("⌖ 字幕位置已重置归中");
+  };
+}
+
+function applyWorkspacePreset(presetName) {
+  const chkIssues = document.getElementById("filter-issues-only");
+  if (presetName === "director") {
+    setNoteMode("approval");
+    if (chkIssues) { chkIssues.checked = false; renderSegList(); }
+    updatePrefs({
+      workspacePreset: "director",
+      autoPauseOnApproval: true,
+      safeAreaGuide: true,
+      rightPaneWidth: 400
+    });
+    showOsd("🎬 已切换「导演审片版」工作台");
+  } else if (presetName === "regen") {
+    setNoteMode("regen");
+    if (chkIssues) { chkIssues.checked = true; renderSegList(); }
+    updatePrefs({
+      workspacePreset: "regen",
+      safeAreaGuide: false,
+      rightPaneWidth: 410
+    });
+    showOsd("🔄 已切换「生成师改片版」工作台（已筛选待修镜头）");
+  } else if (presetName === "sub") {
+    subSourceSel.value = "compare";
+    subModeSel.value = "bilingual";
+    if (chkIssues) { chkIssues.checked = false; renderSegList(); }
+    updatePrefs({
+      workspacePreset: "sub",
+      subFontSize: 20,
+      subColor: "#fde047",
+      rightPaneWidth: 460,
+      autoScrollSubtitles: true
+    });
+    updateActiveDialogue();
+    renderDialogues();
+    showOsd("💬 已切换「字幕校对版」工作台");
+  }
+}
+
+document.querySelectorAll("#workspace-preset-row .preset-btn").forEach((btn) => {
+  btn.onclick = () => applyWorkspacePreset(btn.dataset.preset || "");
+});
+const btnSaveCustomPresetEl = document.getElementById("btn-save-custom-preset");
+const btnLoadCustomPresetEl = document.getElementById("btn-load-custom-preset");
+if (btnSaveCustomPresetEl) {
+  btnSaveCustomPresetEl.onclick = () => {
+    saveCustomWorkspacePreset({
+      prefs: { ...prefs, workspacePreset: "user-custom" },
+      noteMode,
+      subSource: subSourceSel.value,
+      subMode: subModeSel.value,
+      issuesOnly: Boolean(document.getElementById("filter-issues-only")?.checked)
+    });
+    updatePrefs({ workspacePreset: "user-custom" });
+    showOsd("💾 已保存当前工作台布局与习惯为「我的方案」");
+  };
+}
+if (btnLoadCustomPresetEl) {
+  btnLoadCustomPresetEl.onclick = () => {
+    const saved = loadCustomWorkspacePreset();
+    if (!saved || !saved.prefs) {
+      showOsd("ℹ️ 尚未保存过自定义方案，先点击「存为我的方案」");
+      return;
+    }
+    if (saved.noteMode) setNoteMode(saved.noteMode);
+    if (saved.subSource) subSourceSel.value = saved.subSource;
+    if (saved.subMode) subModeSel.value = saved.subMode;
+    const chkIssues = document.getElementById("filter-issues-only");
+    if (chkIssues) {
+      chkIssues.checked = Boolean(saved.issuesOnly);
+      renderSegList();
+    }
+    updatePrefs(saved.prefs);
+    updateActiveDialogue();
+    showOsd("⭐ 已恢复你的自定义工作台方案");
+  };
+}
 
 document.getElementById("btn-clear-asr-cache").onclick = async () => {
   liveCache = {};
@@ -3324,6 +3638,7 @@ if (btnDramaReplaceEl) {
       showOsd("⚠️ 请输入要查找的词");
       return;
     }
+    pushUndoSnapshot(`全剧替换 (${findStr}→${withStr})`);
     let count = 0;
     for (const segKey of Object.keys(liveCache)) {
       const entry = liveCache[segKey];
@@ -3816,11 +4131,52 @@ function runShortcutAction(actionId) {
     case "clearTrim":
       clearSegmentTrim();
       break;
+    case "toggleZoom":
+      if (uxStudio) uxStudio.cycleZoom();
+      break;
+    case "toggleSafeArea":
+      if (uxStudio) {
+        const nextSafe = !uxStudio.isSafeAreaVisible();
+        updatePrefs({ safeAreaGuide: nextSafe });
+        showOsd(nextSafe ? "📐 已开启 9:16 平台安全区参考框" : "📐 已隐藏安全区参考框");
+      }
+      break;
+    case "setLoopA":
+      if (uxStudio) uxStudio.setLoopPointA();
+      break;
+    case "setLoopB":
+      if (uxStudio) uxStudio.setLoopPointB();
+      break;
+    case "togglePiP":
+      if (uxStudio) uxStudio.togglePiP();
+      break;
+    case "undoAction":
+      performUndo();
+      break;
+    case "redoAction":
+      performRedo();
+      break;
     case "openSearch":
       if (typeof openGlobalSearch === "function") openGlobalSearch();
       break;
   }
 }
+
+const QUICK_COMMANDS = [
+  { key: "cmd_safe", title: "📐 切换 TikTok/Reels 9:16 安全区框", desc: "预览平台右侧按钮与底部字幕遮挡区", run: () => runShortcutAction("toggleSafeArea") },
+  { key: "cmd_zoom", title: "🔍 切换画面局部放大镜 (1x/2x/3x)", desc: "放大检视手部、脸部、道具细节", run: () => runShortcutAction("toggleZoom") },
+  { key: "cmd_vocal", title: "🎙 切换 Web Audio 人声清晰增强", desc: "压低 BGM 低频并提亮外语人声频段", run: () => document.getElementById("btn-vocal-boost")?.click() },
+  { key: "cmd_pip", title: "🗗 开启/退出画中画小窗 (PiP)", desc: "悬浮视频窗口边看边对台词表", run: () => runShortcutAction("togglePiP") },
+  { key: "cmd_annotate", title: "✏️ 打开帧画笔圈注（红框/箭头批注）", desc: "在当前帧画红框圈出穿帮部位再写入批注", run: () => document.getElementById("btn-annotate-frame")?.click() },
+  { key: "cmd_preset_dir", title: "🧑‍💻 切至「导演审片版」工作台", desc: "审批模式 + 打点暂停 + 开启安全框", run: () => applyWorkspacePreset("director") },
+  { key: "cmd_preset_regen", title: "🧑‍💻 切至「生成师改片版」工作台", desc: "重生模式 + 仅显示待修镜头", run: () => applyWorkspacePreset("regen") },
+  { key: "cmd_preset_sub", title: "🧑‍💻 切至「字幕校对版」工作台", desc: "双语对照 + 宽台词栏 + 影视黄字幕", run: () => applyWorkspacePreset("sub") },
+  { key: "cmd_appearance", title: "🎨 打开主题皮肤与个性化工作台", desc: "切换 5 套皮肤、字幕字体/顺序与描边", run: () => document.getElementById("btn-appearance")?.click() },
+  { key: "cmd_settings", title: "⚙️ 打开设置、术语表与 AI 翻译配置", desc: "配置 faster-whisper、剧集术语锁、AI 润色", run: () => document.getElementById("btn-settings")?.click() },
+  { key: "cmd_srt", title: "📄 导出当前集 .srt 字幕文件", desc: "下载当前激活分集的整合字幕", run: () => document.getElementById("btn-export-srt")?.click() },
+  { key: "cmd_undo", title: "↶ 撤销最近一次审片操作 (Ctrl/Cmd+Z)", desc: "恢复批注/标红/通过/裁剪/全剧替换", run: () => performUndo() }
+];
+let searchKbdIdx = 0;
 
 const searchModalEl = document.getElementById("search-modal");
 const searchInputEl = document.getElementById("global-search-input");
@@ -3929,48 +4285,84 @@ function collectGlobalSearchHits(query, scope) {
 function renderGlobalSearchResults() {
   if (!searchResultsEl || !searchCountEl || !searchInputEl) return;
   const q = searchInputEl.value.trim();
-  if (!q) {
-    searchCountEl.textContent = DATA.length ? "输入关键词开始跨集定位" : "请先加载剧集后再搜索";
-    searchResultsEl.innerHTML = "";
+  const qLower = q.toLowerCase();
+  const matchedCmds = (searchScope === "cmd" || searchScope === "all")
+    ? QUICK_COMMANDS
+        .filter((c) => !qLower || `${c.title} ${c.desc}`.toLowerCase().includes(qLower))
+        .map((c) => ({
+          isCmd: true,
+          cmd: c,
+          tag: "⚡ 快捷指令",
+          loc: "工作台命令",
+          body: `${c.title} — ${c.desc}`
+        }))
+    : [];
+
+  let hits = [];
+  if (searchScope === "cmd") {
+    hits = matchedCmds;
+  } else if (!q) {
+    hits = matchedCmds;
+  } else {
+    const contentHits = collectGlobalSearchHits(q, searchScope);
+    hits = [...matchedCmds.slice(0, 5), ...contentHits];
+  }
+
+  if (!hits.length) {
+    searchCountEl.textContent = q ? "未命中匹配结果" : "请先加载剧集后再搜索";
+    searchResultsEl.innerHTML = '<div style="font-size:12px;color:var(--muted);padding:12px">未找到匹配内容或指令，可尝试更短关键词或切换筛选范围。</div>';
     return;
   }
-  const hits = collectGlobalSearchHits(q, searchScope);
-  searchCountEl.textContent = hits.length >= 80 ? "找到 80+ 条（仅展示前 80 条）" : `共命中 ${hits.length} 条结果`;
-  if (!hits.length) {
-    searchResultsEl.innerHTML = '<div style="font-size:12px;color:var(--muted);padding:12px">未找到匹配内容，可尝试更短关键词或切换筛选范围。</div>';
-    return;
+  searchKbdIdx = Math.max(0, Math.min(searchKbdIdx, hits.length - 1));
+  if (!q && searchScope !== "cmd") {
+    searchCountEl.textContent = `展示 ${hits.length} 条快捷指令（输入关键词可同步搜全剧台词/批注）`;
+  } else {
+    searchCountEl.textContent = hits.length >= 80 ? "找到 80+ 条（仅展示前 80 条）" : `共 ${hits.length} 条结果（↑/↓ 选择 · Enter 直达）`;
   }
   searchResultsEl.innerHTML = hits.map((h, i) =>
-    `<div class="search-hit" data-idx="${i}">` +
+    `<div class="search-hit${i === searchKbdIdx ? " kbd-focus" : ""}" data-idx="${i}">` +
     `<div class="search-hit-head"><span>${escHtml(h.loc)}</span><span>${escHtml(h.tag)}</span></div>` +
     `<div class="search-hit-body">${highlightSearchText(h.body, q)}</div></div>`
   ).join("");
-  searchResultsEl.querySelectorAll(".search-hit").forEach((el) => {
-    el.onclick = () => {
-      const h = hits[parseInt(el.dataset.idx, 10)];
-      if (!h) return;
-      closeGlobalSearch();
-      const targetTime = h.timeSec;
-      const sameEp = curEpIdx === h.epIdx;
-      const sameSeg = sameEp && curSegIdx === h.segIdx;
-      if (sameSeg && targetTime != null) {
-        player.currentTime = Math.max(0, targetTime);
-        player.play().catch(() => {});
-      } else {
-        selectEpisode(h.epIdx, h.segIdx);
-        if (targetTime != null) {
-          player.addEventListener("loadedmetadata", () => {
-            player.currentTime = Math.min(Math.max(0, targetTime), Math.max(0, (player.duration || 1) - 0.1));
-            player.play().catch(() => {});
-          }, { once: true });
-        }
+
+  const executeHit = (h) => {
+    if (!h) return;
+    closeGlobalSearch();
+    if (h.isCmd && h.cmd && typeof h.cmd.run === "function") {
+      h.cmd.run();
+      return;
+    }
+    const targetTime = h.timeSec;
+    const sameEp = curEpIdx === h.epIdx;
+    const sameSeg = sameEp && curSegIdx === h.segIdx;
+    if (sameSeg && targetTime != null) {
+      player.currentTime = Math.max(0, targetTime);
+      player.play().catch(() => {});
+    } else {
+      selectEpisode(h.epIdx, h.segIdx);
+      if (targetTime != null) {
+        player.addEventListener("loadedmetadata", () => {
+          player.currentTime = Math.min(Math.max(0, targetTime), Math.max(0, (player.duration || 1) - 0.1));
+          player.play().catch(() => {});
+        }, { once: true });
       }
-    };
+    }
+  };
+
+  searchResultsEl._execHitByIdx = (idx) => executeHit(hits[idx]);
+  searchResultsEl._hitsCount = hits.length;
+  searchResultsEl.querySelectorAll(".search-hit").forEach((el) => {
+    el.onclick = () => executeHit(hits[parseInt(el.dataset.idx, 10)]);
   });
 }
 
-function openGlobalSearch() {
+function openGlobalSearch(defaultScope = null) {
   if (!searchModalEl) return;
+  searchKbdIdx = 0;
+  if (defaultScope) {
+    searchScope = defaultScope;
+    document.querySelectorAll("#search-scope-pills .search-scope-btn").forEach((b) => b.classList.toggle("active", b.dataset.scope === searchScope));
+  }
   searchModalEl.hidden = false;
   if (searchInputEl) {
     searchInputEl.focus();
@@ -3983,13 +4375,41 @@ function closeGlobalSearch() {
   if (searchModalEl) searchModalEl.hidden = true;
 }
 
-if (btnGlobalSearch) btnGlobalSearch.onclick = openGlobalSearch;
+if (btnGlobalSearch) btnGlobalSearch.onclick = () => openGlobalSearch();
 if (btnCloseSearch) btnCloseSearch.onclick = closeGlobalSearch;
 if (searchModalEl) searchModalEl.onclick = (e) => { if (e.target === searchModalEl) closeGlobalSearch(); };
-if (searchInputEl) searchInputEl.oninput = renderGlobalSearchResults;
+if (searchInputEl) {
+  searchInputEl.oninput = () => {
+    searchKbdIdx = 0;
+    renderGlobalSearchResults();
+  };
+  searchInputEl.addEventListener("keydown", (e) => {
+    const cnt = (searchResultsEl && searchResultsEl._hitsCount) || 0;
+    if (!cnt) return;
+    if (e.key === "ArrowDown") {
+      e.preventDefault();
+      searchKbdIdx = (searchKbdIdx + 1) % cnt;
+      renderGlobalSearchResults();
+      const act = searchResultsEl.querySelector(".search-hit.kbd-focus");
+      if (act) act.scrollIntoView({ block: "nearest" });
+    } else if (e.key === "ArrowUp") {
+      e.preventDefault();
+      searchKbdIdx = (searchKbdIdx - 1 + cnt) % cnt;
+      renderGlobalSearchResults();
+      const act = searchResultsEl.querySelector(".search-hit.kbd-focus");
+      if (act) act.scrollIntoView({ block: "nearest" });
+    } else if (e.key === "Enter") {
+      e.preventDefault();
+      if (typeof searchResultsEl._execHitByIdx === "function") {
+        searchResultsEl._execHitByIdx(searchKbdIdx);
+      }
+    }
+  });
+}
 document.querySelectorAll("#search-scope-pills .search-scope-btn").forEach((btn) => {
   btn.onclick = () => {
     searchScope = btn.dataset.scope || "all";
+    searchKbdIdx = 0;
     document.querySelectorAll("#search-scope-pills .search-scope-btn").forEach((b) => b.classList.toggle("active", b === btn));
     renderGlobalSearchResults();
   };
@@ -4004,6 +4424,53 @@ window.addEventListener("keydown", (e) => {
   }
 });
 
+uxStudio = createUxStudio({
+  player,
+  videoWrapEl,
+  subCardEl: subCard,
+  speedSel,
+  showOsd,
+  onPrefsPatch: (patch, silent = false) => {
+    if (silent) {
+      prefs = { ...prefs, ...patch };
+      savePrefs(prefs);
+    } else {
+      updatePrefs(patch);
+    }
+  },
+  onAnnotatedThumb: (dataUrl) => {
+    setPendingAnnotatedThumb(dataUrl);
+    showOsd("✏️ 已保存红框圈注图，填写批注后点击添加即可附带");
+    if (approvalInput) approvalInput.focus();
+  },
+  getSegDuration: () => {
+    const ep = DATA[curEpIdx];
+    const seg = ep && ep.segments ? ep.segments[curSegIdx] : null;
+    return getCurrentSegDuration(seg);
+  }
+});
+uxStudio.initAudioMemory(prefs);
+uxStudio.setSafeArea(Boolean(prefs.safeAreaGuide));
+uxStudio.setVocalBoost(Boolean(prefs.vocalBoost));
+uxStudio.initSubtitleDrag(() => ({ x: prefs.subDragOffsetX || 0, y: prefs.subDragOffsetY || 0 }));
+
+const btnLoopAbEl = document.getElementById("btn-loop-ab");
+const btnZoomToggleEl = document.getElementById("btn-zoom-toggle");
+const btnSafeAreaEl = document.getElementById("btn-safe-area");
+const btnVocalBoostEl = document.getElementById("btn-vocal-boost");
+const btnPipEl = document.getElementById("btn-pip");
+if (btnLoopAbEl) btnLoopAbEl.onclick = () => uxStudio.handleAbLoopClick();
+if (btnZoomToggleEl) btnZoomToggleEl.onclick = () => uxStudio.cycleZoom();
+if (btnSafeAreaEl) btnSafeAreaEl.onclick = () => runShortcutAction("toggleSafeArea");
+if (btnVocalBoostEl) {
+  btnVocalBoostEl.onclick = () => {
+    const nextBoost = !uxStudio.isVocalBoostEnabled();
+    updatePrefs({ vocalBoost: nextBoost });
+    showOsd(nextBoost ? "🎙 已开启人声清晰增强模式（压低 BGM 低频）" : "🎙 已关闭人声增强");
+  };
+}
+if (btnPipEl) btnPipEl.onclick = () => uxStudio.togglePiP();
+
 var shortcutCtrl = createShortcutController({
   modalEl: document.getElementById("shortcuts-modal"),
   listEl: document.getElementById("shortcuts-list"),
@@ -4012,6 +4479,8 @@ var shortcutCtrl = createShortcutController({
   closeBtn: document.getElementById("btn-close-shortcuts"),
   openBtn: document.getElementById("btn-shortcuts"),
   onAction: runShortcutAction,
+  onHoldSpeedStart: () => uxStudio.startHold2x(),
+  onHoldSpeedEnd: () => uxStudio.endHold2x(),
   onBindingsChange: refreshShortcutHints
 });
 refreshShortcutHints(shortcutCtrl.getBindings());

@@ -11,6 +11,7 @@ const SUB_STYLE_KEY = "drama_web_sub_style_v1";
 const PREFS_KEY = "drama_web_prefs_v1";
 const LLM_CFG_KEY = "drama_web_llm_translate_v1";
 const ASR_CFG_KEY = "drama_web_asr_cfg_v1";
+const CUSTOM_PRESET_KEY = "drama_web_custom_preset_v1";
 
 export const DEFAULT_PREFS = {
   theme: "midnight",
@@ -19,12 +20,22 @@ export const DEFAULT_PREFS = {
   subBottomOffset: 54,
   subColor: "#ffffff",
   subBgOpacity: 0.84,
+  subFontFamily: "system",
+  subStroke: 1,
+  subOrder: "zh-top",
+  subDragOffsetX: 0,
+  subDragOffsetY: 0,
   rightPaneWidth: 390,
   reviewerName: "",
   customChips: ["人物穿帮", "嘴型不对", "配音异常", "眼神看镜头", "画面畸变"],
   autoPauseOnApproval: true,
   showOsd: true,
-  autoScrollSubtitles: true
+  autoScrollSubtitles: true,
+  workspacePreset: "custom",
+  safeAreaGuide: false,
+  vocalBoost: false,
+  volume: 1,
+  muted: false
 };
 
 const DB_NAME = "drama_review_asr_db";
@@ -506,4 +517,19 @@ ul{padding-left:20px} li{margin-bottom:5px;font-size:13px}
 ${epBlocks || "<p>暂无逐秒审批批注。</p>"}
 ${regenHtml}
 </body></html>`;
+}
+
+export function loadCustomWorkspacePreset() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(CUSTOM_PRESET_KEY) || "null");
+    return (raw && typeof raw === "object" && !Array.isArray(raw)) ? raw : null;
+  } catch (_e) {
+    return null;
+  }
+}
+
+export function saveCustomWorkspacePreset(cfg) {
+  try {
+    localStorage.setItem(CUSTOM_PRESET_KEY, JSON.stringify(cfg || {}));
+  } catch (_e) {}
 }
