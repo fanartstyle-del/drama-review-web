@@ -1210,6 +1210,7 @@ kbd.sc-kbd {
   gap: 8px;
   text-align: left;
 }
+.welcome-resume[hidden] { display: none; }
 .welcome-resume-row {
   display: flex;
   align-items: center;
@@ -1306,6 +1307,6 @@ kbd.sc-kbd {
   .detail-pane { border-left: none; border-top: 1px solid var(--border); }
   .dlg-box { max-height: 280px; }
   .jy-grid, .jy-two-col { grid-template-columns: 1fr; }
-  .empty-state { overflow-y: auto; align-items: center; padding: 12px; }
-  .welcome-card { padding: 16px; }
+  .empty-state { overflow-y: auto; align-items: flex-start; padding: 12px; }
+  .welcome-card { padding: 16px; margin: auto; }
 }
