@@ -1,4 +1,4 @@
-// ES Module Web Worker running Whisper via @huggingface/transformers@3.8.1 (WebGPU + WASM fallback).
+// ES Module Web Worker running Whisper via @huggingface/transformers@3.8.1 (WebGPU + WASM auto-heal fallback).
 import { pipeline, env } from "https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.8.1";
 
 env.allowLocalModels = false;
@@ -8,6 +8,7 @@ let transcriber = null;
 let currentModelId = "";
 let currentDevice = "";
 let currentMirror = false;
+let webgpuForcedOff = false;
 let initPromise = null;
 
 async function hasWebGpu() {
@@ -34,14 +35,23 @@ function postProgress(info) {
 async function createPipeline(modelId, useMirror, preferDevice) {
   env.remoteHost = useMirror ? "https://hf-mirror.com/" : "https://huggingface.co/";
 
-  const canGpu = preferDevice !== "wasm" && (await hasWebGpu());
+  const canGpu = !webgpuForcedOff && preferDevice !== "wasm" && (await hasWebGpu());
   if (canGpu) {
     try {
+      const decoderDtype = modelId.includes("small") ? "q8" : "fp32";
       const pipe = await pipeline("automatic-speech-recognition", modelId, {
         device: "webgpu",
-        dtype: { encoder_model: "fp32", decoder_model_merged: "q4" },
+        dtype: { encoder_model: "fp32", decoder_model_merged: decoderDtype },
         progress_callback: postProgress
       });
+      // Silent 1s warmup to initialize WebGPU shaders/KV-cache before first real clip.
+      try {
+        await pipe(new Float32Array(16000), {
+          return_timestamps: false,
+          task: "transcribe",
+          condition_on_previous_text: false
+        });
+      } catch (_warmErr) {}
       return { pipe, device: "webgpu" };
     } catch (_gpuErr) {
       postProgress({ status: "fallback", file: "WebGPU 不可用，自动切换 WASM 模式" });
@@ -61,7 +71,7 @@ async function ensureReady(modelId, useMirror, preferDevice) {
     transcriber &&
     currentModelId === modelId &&
     currentMirror === Boolean(useMirror) &&
-    (!preferDevice || currentDevice === preferDevice)
+    (!preferDevice || preferDevice === "auto" || currentDevice === preferDevice)
   ) {
     return { modelId: currentModelId, device: currentDevice };
   }
@@ -94,29 +104,89 @@ function normalizeLanguage(langRaw) {
   return s.split(/[-_]/)[0];
 }
 
+const HALLUCINATION_RE = /^(\[[^\]]{1,24}\]|\([^)]{1,24}\)|♪+|…+|\.+|-+)$/i;
+
+function cleanText(raw) {
+  return String(raw || "")
+    .replace(/<\|[^|>]+\|>/g, " ")
+    .replace(/\uFFFD/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
 function cleanChunks(output, duration) {
   const rawChunks = Array.isArray(output && output.chunks) ? output.chunks : [];
   if (!rawChunks.length && output && output.text) {
-    const t = String(output.text).trim();
-    return t ? [{ start: 0, end: Math.max(1.5, duration || 3), text: t }] : [];
+    const t = cleanText(output.text);
+    return t && !HALLUCINATION_RE.test(t) ? [{ start: 0, end: Math.max(1.5, duration || 3), text: t }] : [];
   }
   const items = [];
+  let prevEnd = 0;
   for (const c of rawChunks) {
-    const text = String((c && c.text) || "").trim();
-    if (!text) continue;
-    const ts = Array.isArray(c.timestamp) ? c.timestamp : [0, null];
-    const start = Math.max(0, Number(ts[0] || 0));
+    const text = cleanText(c && c.text);
+    if (!text || HALLUCINATION_RE.test(text)) continue;
+
+    const ts = Array.isArray(c.timestamp) ? c.timestamp : [prevEnd, null];
+    let start = Math.max(0, Number(ts[0] ?? prevEnd));
+    if (start < prevEnd) start = prevEnd;
     const rawEnd = ts[1];
-    const end = (typeof rawEnd === "number" && Number.isFinite(rawEnd))
+    let end = (typeof rawEnd === "number" && Number.isFinite(rawEnd))
       ? Math.max(start + 0.25, rawEnd)
       : Math.max(start + 1.2, duration || start + 2.0);
-    items.push({
+    if (duration > 0) {
+      end = Math.min(duration + 0.2, end);
+      if (end <= start) end = start + 0.25;
+    }
+
+    const norm = text.toLowerCase();
+    const prev = items[items.length - 1];
+    if (prev && prev.text.toLowerCase() === norm) {
+      prev.end = Number(Math.max(prev.end, end).toFixed(3));
+      prevEnd = prev.end;
+      continue;
+    }
+
+    const row = {
       start: Number(start.toFixed(3)),
       end: Number(end.toFixed(3)),
       text
-    });
+    };
+    items.push(row);
+    prevEnd = row.end;
   }
   return items;
+}
+
+function countDistinctScripts(text) {
+  let scripts = 0;
+  if (/[A-Za-zÀ-ÖØ-öø-ÿ]/.test(text)) scripts++;
+  if (/[\u4e00-\u9fff]/.test(text)) scripts++;
+  if (/[\u3040-\u30ff]/.test(text)) scripts++;
+  if (/[\uac00-\ud7af]/.test(text)) scripts++;
+  if (/[\u0400-\u04ff]/.test(text)) scripts++;
+  if (/[\u0600-\u06ff]/.test(text)) scripts++;
+  if (/[\u0e00-\u0e7f]/.test(text)) scripts++;
+  if (/[\u0900-\u097f]/.test(text)) scripts++;
+  return scripts;
+}
+
+function isGarbledOutput(items, duration, rawOutputText) {
+  if (/\uFFFD|[\x00-\x08\x0B\x0C\x0E-\x1F]/.test(String(rawOutputText || ""))) return true;
+  if (!items.length) return false;
+  if (items.length > Math.max(14, Math.ceil((duration || 10) * 1.4))) return true;
+
+  let streak = 1;
+  for (let i = 0; i < items.length; i++) {
+    const t = items[i].text;
+    if (countDistinctScripts(t) >= 3) return true;
+    if (i > 0 && t.toLowerCase() === items[i - 1].text.toLowerCase()) {
+      streak++;
+      if (streak >= 3) return true;
+    } else {
+      streak = 1;
+    }
+  }
+  return false;
 }
 
 self.addEventListener("message", async (event) => {
@@ -150,29 +220,39 @@ self.addEventListener("message", async (event) => {
         "auto"
       );
       const lang = normalizeLanguage(language);
+      const useChunking = Number(duration || 0) > 28;
       const opts = {
         return_timestamps: true,
-        chunk_length_s: 30,
-        stride_length_s: 5,
         task: "transcribe",
+        condition_on_previous_text: false,
+        no_repeat_ngram_size: 3,
+        repetition_penalty: 1.1,
+        ...(useChunking ? { chunk_length_s: 30, stride_length_s: 5 } : {}),
         ...(lang ? { language: lang } : {})
       };
 
       const t0 = performance.now();
       let output;
+      let items;
       try {
         output = await transcriber(audio, opts);
+        items = cleanChunks(output, duration || 0);
+        if (currentDevice === "webgpu" && isGarbledOutput(items, duration || 0, output && output.text)) {
+          throw new Error("WebGPU garbled output detected");
+        }
       } catch (inferErr) {
         if (currentDevice === "webgpu") {
+          webgpuForcedOff = true;
+          postProgress({ status: "fallback", file: "检测到 WebGPU 首帧异常，自动切至 WASM 稳定重译" });
           await ensureReady(currentModelId, currentMirror, "wasm");
           output = await transcriber(audio, opts);
+          items = cleanChunks(output, duration || 0);
         } else {
           throw inferErr;
         }
       }
 
       const elapsed = Number(((performance.now() - t0) / 1000).toFixed(2));
-      const items = cleanChunks(output, duration || 0);
       self.postMessage({
         type: "result",
         reqId,

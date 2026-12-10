@@ -70,6 +70,7 @@
       <button id="btn-preload-model" title="立即预加载/切换 Whisper 模型到浏览器缓存">⚡ 预载模型</button>
       <button id="btn-retranscribe" title="强制重新从当前视频真实音轨听译">🎧 重听本场</button>
       <button id="btn-export-srt" title="导出当前集带时间轴的 .srt 字幕">导出.srt</button>
+      <button id="btn-shortcuts" title="查看通用视频快捷键教程与自定义按键绑定 (?)">⌨️ 快捷键</button>
       <button id="btn-help" title="查看使用与部署说明">?</button>
 
       <label class="chk"><input type="checkbox" id="auto-next" checked> 连播</label>
@@ -102,6 +103,7 @@
         <div id="subtitle-overlay">
           <div class="sub-card" id="sub-card"></div>
         </div>
+        <div id="osd-toast" class="osd-toast notranslate" translate="no"></div>
         <div class="empty-state notranslate" translate="no" id="empty-state">
           <div class="welcome-card">
             <div class="welcome-title" id="empty-title">把短剧文件夹或 MP4 视频直接拖进来，立即实时听译</div>
@@ -121,7 +123,7 @@
         <button id="btn-prev">← 上一分场</button>
         <button id="btn-next">下一分场 →</button>
         <span id="version-bar"></span>
-        <button id="btn-flag">⚑ 标记此场需重跑 (F)</button>
+        <button id="btn-flag">⚑ 标记此场需重跑 (R)</button>
       </div>
     </section>
 
@@ -137,7 +139,7 @@
         <div class="dlg-box" id="cur-dialogues"></div>
         <div class="notranslate flag-label" translate="no">重跑备注（本地自动保存）</div>
         <textarea class="notranslate" translate="no" id="flag-note" placeholder="例：人物穿帮 / 嘴型不对 / AI念错词..."></textarea>
-        <div class="shortcuts notranslate" translate="no">快捷键：Space 播放暂停 · ←/→ 切场 · ↑/↓ 切集 · C 切字幕 · T 重译 · F 标重跑</div>
+        <div class="shortcuts notranslate" translate="no" id="shortcuts-hint">快捷键：空格 播放/暂停 · ←/→ 快退快进5s · ↑/↓ 音量 · F 全屏 · C 字幕 · R 标重跑 · / 更多</div>
       </div>
     </aside>
   </main>
@@ -145,6 +147,20 @@
 
 <div class="drop-overlay notranslate" translate="no" id="drop-overlay" hidden>
   <div class="drop-box">松开即可导入文件夹或视频文件开始实时听译</div>
+</div>
+
+<div class="modal-mask notranslate" translate="no" id="shortcuts-modal" hidden>
+  <div class="modal-card shortcuts-modal-card">
+    <div class="modal-head">
+      <strong>⌨️ 通用视频快捷键教程 &amp; 自定义按键绑定</strong>
+      <div style="display:flex;gap:6px">
+        <button id="btn-reset-all-shortcuts">↺ 恢复全部默认</button>
+        <button id="btn-close-shortcuts" class="primary">关闭</button>
+      </div>
+    </div>
+    <div id="shortcuts-notice" class="sc-notice">点击任意功能右侧的「绑定按键」，再按下想用的键盘键（支持组合键）即可自定义。</div>
+    <div id="shortcuts-list" class="sc-list"></div>
+  </div>
 </div>
 
 <div class="modal-mask notranslate" translate="no" id="help-modal" hidden>

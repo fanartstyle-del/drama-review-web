@@ -11,6 +11,35 @@ try {
   transCache = JSON.parse(localStorage.getItem(TRANS_CACHE_KEY) || "{}");
 } catch (_e) {}
 
+function isSuspiciousTranslation(orig, tr, tl) {
+  const o = String(orig || "").trim();
+  const t = String(tr || "").trim();
+  if (!t) return true;
+  if (/\uFFFD|<html|<body/i.test(t)) return true;
+  if (String(tl || "").startsWith("zh")) {
+    const isLatinMultiWord = /^[A-Za-zÀ-ÖØ-öø-ÿ0-9\s.,!?'"¿¡:;()-]+$/.test(o) && o.length >= 12 && o.includes(" ");
+    if (isLatinMultiWord && t.toLowerCase() === o.toLowerCase()) return true;
+  }
+  return false;
+}
+
+export function clearBadCacheEntries() {
+  let changed = false;
+  for (const key of Object.keys(transCache)) {
+    const idx = key.indexOf("::");
+    if (idx < 0) continue;
+    const tl = key.slice(0, idx);
+    const orig = key.slice(idx + 2);
+    const val = transCache[key];
+    if (!val || isSuspiciousTranslation(orig, val.text, tl)) {
+      delete transCache[key];
+      changed = true;
+    }
+  }
+  if (changed) saveCache();
+}
+clearBadCacheEntries();
+
 let proxyState = null; // null = untested, true = works, false = unavailable
 
 function saveCache() {
@@ -182,12 +211,14 @@ export async function translateTexts(texts, sl = "auto", tl = "zh-CN", opts = {}
 
   const proxyRes = await translateBatchViaProxy(missing, sl, tl);
   if (proxyRes) {
-    detectedLang = proxyRes.detectedLang || detectClientLang(missing[0]) || "";
+    detectedLang = proxyRes.detectedLang || "";
     engine = proxyRes.engine;
     missing.forEach((orig, idx) => {
       const tr = (proxyRes.translations && proxyRes.translations[idx]) || orig;
       map[orig] = { text: tr, lang: detectedLang };
-      transCache[`${tl}::${orig}`] = map[orig];
+      if (!isSuspiciousTranslation(orig, tr, tl)) {
+        transCache[`${tl}::${orig}`] = map[orig];
+      }
     });
     saveCache();
     return { ok: true, detectedLang, map, engine };
@@ -204,7 +235,9 @@ export async function translateTexts(texts, sl = "auto", tl = "zh-CN", opts = {}
         if (!detectedLang && res.lang) detectedLang = res.lang;
         if (res.engine) engine = res.engine;
         map[orig] = { text: res.text, lang: res.lang || detectedLang };
-        transCache[`${tl}::${orig}`] = map[orig];
+        if (!isSuspiciousTranslation(orig, res.text, tl)) {
+          transCache[`${tl}::${orig}`] = map[orig];
+        }
       } catch (err) {
         lastError = String(err && err.message ? err.message : err);
       }

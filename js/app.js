@@ -1,11 +1,12 @@
 import { extractMono16kAudio } from "./audio-extractor.js";
-import { detectClientLang, translateTexts } from "./translator.js";
+import { translateTexts } from "./translator.js";
 import {
   parseFileEntries,
   readEntriesFromDataTransfer,
   readEntriesFromDirectoryHandle,
   readEntriesFromFileList
 } from "./folder-parser.js";
+import { createShortcutController, formatBinding } from "./shortcuts.js";
 
 const KEYS = {
   subSource: "drama_web_sub_source_v1",
@@ -24,10 +25,14 @@ let selectedVersions = {};
 let activeObjectUrls = [];
 let activeVttUrl = "";
 let liveCache = {};
+let liveTaskSeq = 1;
+const liveTaskTokens = {};
 let flags = {};
 try { flags = JSON.parse(localStorage.getItem(KEYS.flags) || "{}"); } catch (_e) {}
 
 const player = document.getElementById("player");
+const videoWrapEl = document.querySelector(".video-wrap");
+const osdToastEl = document.getElementById("osd-toast");
 const epListEl = document.getElementById("ep-list");
 const segListEl = document.getElementById("seg-list");
 const emptyState = document.getElementById("empty-state");
@@ -221,19 +226,23 @@ function syncVideoVttTrack(items, subSource) {
     activeVttUrl = "";
   }
   const list = Array.isArray(items) ? items : [];
-  if (!list.length) {
+  if (subSource !== "ext_raw" || !list.length) {
     trackEl.removeAttribute("src");
+    try {
+      if (player.textTracks) {
+        for (let i = 0; i < player.textTracks.length; i++) {
+          player.textTracks[i].mode = "disabled";
+        }
+      }
+    } catch (_e) {}
     return;
   }
-  const tl = targetLangSel.value || "zh-CN";
   const lines = ["WEBVTT", ""];
   list.forEach((it, idx) => {
     const t0 = fmtSrtTime(it.start || 0).replace(",", ".");
     const t1 = fmtSrtTime(Math.max((it.start || 0) + 0.25, it.end || 0.25)).replace(",", ".");
-    const tr = getLiveItemTranslation(it, tl);
     const orig = it.text || "";
-    const body = (subSource === "ext_raw" || !tr || tr === orig) ? orig : `${tr}\n${orig}`;
-    lines.push(String(idx + 1), `${t0} --> ${t1}`, body, "");
+    lines.push(String(idx + 1), `${t0} --> ${t1}`, orig, "");
   });
   const blob = new Blob([lines.join("\n")], { type: "text/vtt;charset=utf-8" });
   activeVttUrl = URL.createObjectURL(blob);
@@ -246,18 +255,19 @@ function syncVideoVttTrack(items, subSource) {
 }
 
 // ===== Live Transcription + Translation Pipeline =====
-async function translateLiveEntry(entry, tl) {
+async function translateLiveEntry(entry, tl, opts = {}) {
   if (!entry || !entry.items || !entry.items.length) return;
   const target = tl || targetLangSel.value || "zh-CN";
+  const force = Boolean(opts.force);
   const missing = [];
   for (const it of entry.items) {
-    if (it.text && (!it.trMap || !it.trMap[target]) && !missing.includes(it.text)) {
+    if (it.text && (force || !it.trMap || !it.trMap[target]) && !missing.includes(it.text)) {
       missing.push(it.text);
     }
   }
   if (!missing.length) return;
-  const sl = asrLangSel.value === "auto" ? (detectClientLang(missing[0]) || "auto") : asrLangSel.value;
-  const res = await translateTexts(missing, sl, target);
+  const sl = asrLangSel.value === "auto" ? "auto" : asrLangSel.value;
+  const res = await translateTexts(missing, sl, target, { force });
   if (res && res.ok && res.map) {
     entry.items.forEach((it) => {
       const hit = res.map[it.text];
@@ -289,9 +299,12 @@ async function runLiveTranscribe(seg, { force = false, prefetch = false } = {}) 
     return;
   }
 
+  const taskToken = ++liveTaskSeq;
+  liveTaskTokens[key] = taskToken;
   const entry = { status: "loading", items: [], elapsed: 0, device: "", lang: "", error: "", engine: "" };
   liveCache[key] = entry;
 
+  const isStale = () => liveTaskTokens[key] !== taskToken;
   const isCur = () => {
     const ce = DATA[curEpIdx];
     const cs = ce && ce.segments ? ce.segments[curSegIdx] : null;
@@ -306,6 +319,7 @@ async function runLiveTranscribe(seg, { force = false, prefetch = false } = {}) 
 
   try {
     const extracted = await extractMono16kAudio(v.file);
+    if (isStale()) return;
     if (extracted.noAudio || !extracted.audio) {
       entry.status = "done";
       entry.items = [];
@@ -322,6 +336,8 @@ async function runLiveTranscribe(seg, { force = false, prefetch = false } = {}) 
     }
 
     const res = await enqueueTranscribe(extracted.audio, extracted.duration, asrLangSel.value || "auto");
+    if (isStale()) return;
+
     entry.items = (res.items || []).map((it) => ({ ...it, trMap: {} }));
     entry.elapsed = res.elapsed || 0;
     entry.device = res.device || "";
@@ -333,7 +349,8 @@ async function runLiveTranscribe(seg, { force = false, prefetch = false } = {}) 
         renderDialogues();
         updateActiveDialogue();
       }
-      await translateLiveEntry(entry, targetLangSel.value);
+      await translateLiveEntry(entry, targetLangSel.value, { force });
+      if (isStale()) return;
     }
 
     if (isCur()) {
@@ -345,6 +362,7 @@ async function runLiveTranscribe(seg, { force = false, prefetch = false } = {}) 
       prefetchNextSegment();
     }
   } catch (err) {
+    if (isStale()) return;
     entry.status = "error";
     entry.error = String(err && err.message ? err.message : err);
     if (isCur()) {
@@ -680,8 +698,9 @@ function loadCurrent(keepVideo = false) {
   }
 
   const flagged = flags[seg.segment_id];
+  const flagKeyLabel = shortcutCtrl ? formatBinding(shortcutCtrl.getBindings().toggleFlag) : "R";
   btnFlag.className = flagged ? "flag-active" : "";
-  btnFlag.textContent = flagged ? "⚑ 已标记重跑（点击取消）" : "⚑ 标记此场需重跑 (F)";
+  btnFlag.textContent = flagged ? "⚑ 已标记重跑（点击取消）" : `⚑ 标记此场需重跑 (${flagKeyLabel})`;
   flagNoteEl.value = flagged ? (flagged.note || "") : "";
 
   renderVersionBar(seg);
@@ -1020,32 +1039,152 @@ document.getElementById("help-modal").onclick = (e) => {
   if (e.target.id === "help-modal") document.getElementById("help-modal").hidden = true;
 };
 
-document.addEventListener("keydown", (e) => {
-  if (document.activeElement === flagNoteEl) return;
-  if (e.code === "Space") {
-    e.preventDefault();
-    player.paused ? player.play().catch(() => {}) : player.pause();
-  } else if (e.code === "ArrowRight") stepSegment(1);
-  else if (e.code === "ArrowLeft") stepSegment(-1);
-  else if (e.code === "ArrowDown") {
-    e.preventDefault();
-    selectEpisode(curEpIdx + 1, 0);
-  } else if (e.code === "ArrowUp") {
-    e.preventDefault();
-    selectEpisode(curEpIdx - 1, 0);
-  } else if (e.key.toLowerCase() === "c") {
-    const order = ["bilingual", "zh", "off"];
-    subModeSel.value = order[(order.indexOf(subModeSel.value) + 1) % order.length];
-    try { localStorage.setItem(KEYS.subMode, subModeSel.value); } catch (_e) {}
-    updateActiveDialogue();
-  } else if (e.key.toLowerCase() === "t") {
-    const ep = DATA[curEpIdx];
-    const seg = ep && ep.segments ? ep.segments[curSegIdx] : null;
-    if (seg) runLiveTranscribe(seg, { force: true, prefetch: false });
-  } else if (e.key.toLowerCase() === "f") {
-    toggleFlag();
+let osdTimer = null;
+function showOsd(text) {
+  if (!osdToastEl) return;
+  osdToastEl.textContent = text;
+  osdToastEl.classList.add("show");
+  if (osdTimer) clearTimeout(osdTimer);
+  osdTimer = setTimeout(() => osdToastEl.classList.remove("show"), 900);
+}
+
+function seekBy(deltaSec) {
+  if (player.style.display === "none") return;
+  const dur = Number.isFinite(player.duration) && player.duration > 0 ? player.duration : Infinity;
+  const next = Math.max(0, Math.min(dur, (player.currentTime || 0) + deltaSec));
+  player.currentTime = next;
+  showOsd(`${deltaSec > 0 ? "⏩ 快进" : "⏪ 快退"} ${Math.abs(deltaSec)} 秒 (${next.toFixed(1)}s)`);
+}
+
+function adjustVolume(delta) {
+  player.muted = false;
+  player.volume = Math.max(0, Math.min(1, Number((player.volume + delta).toFixed(2))));
+  showOsd(`🔊 音量 ${Math.round(player.volume * 100)}%`);
+}
+
+function toggleMute() {
+  player.muted = !player.muted;
+  showOsd(player.muted ? "🔇 已静音" : `🔊 恢复音量 (${Math.round(player.volume * 100)}%)`);
+}
+
+function toggleFullscreen() {
+  const target = videoWrapEl || player;
+  if (document.fullscreenElement || document.webkitFullscreenElement) {
+    const exitFn = document.exitFullscreen || document.webkitExitFullscreen;
+    if (exitFn) exitFn.call(document).catch(() => {});
+    showOsd("⛶ 退出全屏");
+  } else {
+    const reqFn = target.requestFullscreen || target.webkitRequestFullscreen;
+    if (reqFn) reqFn.call(target).catch(() => {});
+    showOsd("⛶ 进入全屏（保留双语字幕）");
   }
+}
+
+function adjustSpeed(deltaOrReset) {
+  const next = deltaOrReset === 0
+    ? 1
+    : Math.max(0.5, Math.min(2.5, Number(((player.playbackRate || 1) + deltaOrReset).toFixed(2))));
+  player.playbackRate = next;
+  const strVal = String(next);
+  if (!Array.from(speedSel.options).some((o) => Number(o.value) === next)) {
+    const opt = document.createElement("option");
+    opt.value = strVal;
+    opt.textContent = `${next}x`;
+    speedSel.appendChild(opt);
+  }
+  speedSel.value = strVal;
+  showOsd(`⚡ 倍速 ${next}x`);
+}
+
+function refreshShortcutHints(bindings) {
+  const b = bindings || {};
+  const k = (id) => formatBinding(b[id]);
+  const hintEl = document.getElementById("shortcuts-hint");
+  if (hintEl) {
+    hintEl.textContent =
+      `快捷键：${k("playPause")} 播放/暂停 · ${k("seekBack5")}/${k("seekForward5")} 快退快进5s · ` +
+      `${k("volUp")}/${k("volDown")} 音量 · ${k("toggleFullscreen")} 全屏 · ${k("cycleSub")} 字幕 · ` +
+      `${k("toggleFlag")} 标重跑 · ${k("toggleHelp")} 更多`;
+  }
+  const ep = DATA[curEpIdx];
+  const seg = ep && ep.segments ? ep.segments[curSegIdx] : null;
+  if (!seg || !flags[seg.segment_id]) {
+    btnFlag.textContent = `⚑ 标记此场需重跑 (${k("toggleFlag")})`;
+  }
+}
+
+function runShortcutAction(actionId) {
+  switch (actionId) {
+    case "playPause":
+      if (player.style.display === "none") return;
+      if (player.paused) {
+        player.play().catch(() => {});
+        showOsd("▶ 播放");
+      } else {
+        player.pause();
+        showOsd("⏸ 暂停");
+      }
+      break;
+    case "seekBack5": seekBy(-5); break;
+    case "seekForward5": seekBy(5); break;
+    case "seekBack10": seekBy(-10); break;
+    case "seekForward10": seekBy(10); break;
+    case "volUp": adjustVolume(0.1); break;
+    case "volDown": adjustVolume(-0.1); break;
+    case "toggleMute": toggleMute(); break;
+    case "toggleFullscreen": toggleFullscreen(); break;
+    case "speedDown": adjustSpeed(-0.25); break;
+    case "speedUp": adjustSpeed(0.25); break;
+    case "speedReset": adjustSpeed(0); break;
+    case "prevSeg": stepSegment(-1); showOsd("⏮ 上一分场"); break;
+    case "nextSeg": stepSegment(1); showOsd("⏭ 下一分场"); break;
+    case "prevEp":
+      if (DATA.length && curEpIdx > 0) {
+        selectEpisode(curEpIdx - 1, 0);
+        showOsd(`📺 ${DATA[curEpIdx].ep_code}`);
+      }
+      break;
+    case "nextEp":
+      if (DATA.length && curEpIdx + 1 < DATA.length) {
+        selectEpisode(curEpIdx + 1, 0);
+        showOsd(`📺 ${DATA[curEpIdx].ep_code}`);
+      }
+      break;
+    case "cycleSub": {
+      const order = ["bilingual", "zh", "off"];
+      const labels = { bilingual: "双语字幕", zh: "仅译文", off: "关闭字幕" };
+      subModeSel.value = order[(order.indexOf(subModeSel.value) + 1) % order.length];
+      try { localStorage.setItem(KEYS.subMode, subModeSel.value); } catch (_e) {}
+      updateActiveDialogue();
+      showOsd(`💬 ${labels[subModeSel.value]}`);
+      break;
+    }
+    case "retranscribe": {
+      const ep = DATA[curEpIdx];
+      const seg = ep && ep.segments ? ep.segments[curSegIdx] : null;
+      if (seg) {
+        runLiveTranscribe(seg, { force: true, prefetch: false });
+        showOsd("🎧 重新听译当前场");
+      }
+      break;
+    }
+    case "toggleFlag":
+      toggleFlag();
+      break;
+  }
+}
+
+var shortcutCtrl = createShortcutController({
+  modalEl: document.getElementById("shortcuts-modal"),
+  listEl: document.getElementById("shortcuts-list"),
+  noticeEl: document.getElementById("shortcuts-notice"),
+  resetAllBtn: document.getElementById("btn-reset-all-shortcuts"),
+  closeBtn: document.getElementById("btn-close-shortcuts"),
+  openBtn: document.getElementById("btn-shortcuts"),
+  onAction: runShortcutAction,
+  onBindingsChange: refreshShortcutHints
 });
+refreshShortcutHints(shortcutCtrl.getBindings());
 
 updateStats();
 loadCurrent();
