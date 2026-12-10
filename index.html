@@ -115,6 +115,7 @@
 
       <div class="timeline-bar notranslate" translate="no" id="timeline-bar" title="本场审批打点时间轴（点击彩色标记点可直接跳秒）">
         <div class="timeline-track" id="timeline-track">
+          <div class="timeline-trim-range" id="timeline-trim-range" hidden></div>
           <div class="timeline-playhead" id="timeline-playhead"></div>
           <div class="timeline-pins" id="timeline-pins"></div>
         </div>
@@ -125,6 +126,12 @@
         <button id="btn-prev">← 上一分场</button>
         <button id="btn-next">下一分场 →</button>
         <span id="version-bar"></span>
+        <span class="trim-controls">
+          <button type="button" id="btn-trim-in" title="将当前播放秒数设为导剪映入点 (I)">[ 入点</button>
+          <button type="button" id="btn-trim-out" title="将当前播放秒数设为导剪映出点 (O)">出点 ]</button>
+          <span id="trim-badge" class="trim-badge" hidden></span>
+          <button type="button" id="btn-trim-clear" hidden title="清除本场入出点裁剪 (Shift+X)">✕</button>
+        </span>
         <span class="playback-toggles">
           <label class="chk" title="播完本场自动切换下一分场"><input type="checkbox" id="auto-next" checked> 自动连播</label>
           <label class="chk" title="播完本集末场自动切到下一集"><input type="checkbox" id="cross-ep"> 跨集连播</label>
@@ -409,6 +416,7 @@
     <div class="modal-head">
       <strong>🎬 导入剪映专业版 12.0（多时间线工程）</strong>
       <div style="display:flex;gap:6px">
+        <button type="button" id="btn-jy-backups" title="查看并一键还原该剪映工程的历史备份快照">⏪ 恢复备份</button>
         <button type="button" id="btn-jy-refresh">🔄 检测桥接</button>
         <button type="button" id="btn-close-jianying" class="primary">关闭</button>
       </div>
@@ -430,6 +438,9 @@
       <span id="jy-mode-desc" class="jy-banner-sub">一次导入多集可按集号自动填入对应空白时间线</span>
     </div>
 
+    <div id="jy-backups-panel" class="jy-backups-panel" hidden></div>
+
+    <div class="jy-modal-body">
     <div class="jy-grid">
       <div class="settings-card">
         <div class="settings-title">📁 剪映工程、多时间线与字幕轨</div>
@@ -524,15 +535,23 @@
         <div class="settings-title">📚 勾选要批量导入的分集与目标时间线</div>
         <div class="jy-batch-actions">
           <button type="button" id="btn-jy-batch-all">全选</button>
+          <button type="button" id="btn-jy-batch-empty" title="仅勾选剪映中对应时间线目前为空白的分集">✨ 仅选空白槽</button>
           <button type="button" id="btn-jy-batch-from-cur">当前集及之后</button>
           <button type="button" id="btn-jy-batch-none">清空</button>
+          <button type="button" id="btn-jy-batch-transcribe" title="后台静默补听译所选分集中尚未完成实听的镜头">🎧 补齐缺失听译</button>
         </div>
         <div id="jy-batch-summary" class="jy-summary-bar">-</div>
         <div id="jy-batch-ep-list" class="jy-clip-list"></div>
       </div>
     </div>
 
+    <div id="jy-progress-wrap" class="jy-progress-wrap" hidden>
+      <div class="jy-progress-bar"><div id="jy-progress-fill" class="jy-progress-fill" style="width:0%"></div></div>
+      <div id="jy-progress-text" class="jy-progress-text">准备中...</div>
+    </div>
+
     <div id="jy-result-box" class="jy-result-box" hidden></div>
+    </div>
 
     <div class="jy-modal-footer">
       <button type="button" id="btn-jy-offline-zip" title="无需本地桥接，在浏览器端重算双语 SRT 偏移并打包下载">📦 导出离线交接包 (.zip)</button>

@@ -2,6 +2,7 @@
 
 const FLAGS_PREFIX = "drama_web_flags_v2::";
 const APPROVALS_PREFIX = "drama_web_approvals_v2::";
+const TRIMS_PREFIX = "drama_web_trims_v1::";
 const POS_PREFIX = "drama_web_pos_v2::";
 const SUB_STYLE_KEY = "drama_web_sub_style_v1";
 const PREFS_KEY = "drama_web_prefs_v1";
@@ -85,6 +86,21 @@ export function loadProjectPosition(dramaName) {
     }
   } catch (_e) {}
   return null;
+}
+
+export function loadProjectTrims(dramaName) {
+  try {
+    const raw = JSON.parse(localStorage.getItem(dramaKey(TRIMS_PREFIX, dramaName)) || "{}");
+    return (raw && typeof raw === "object" && !Array.isArray(raw)) ? raw : {};
+  } catch (_e) {
+    return {};
+  }
+}
+
+export function saveProjectTrims(dramaName, trims) {
+  try {
+    localStorage.setItem(dramaKey(TRIMS_PREFIX, dramaName), JSON.stringify(trims || {}));
+  } catch (_e) {}
 }
 
 export function saveProjectPosition(dramaName, ep, seg) {

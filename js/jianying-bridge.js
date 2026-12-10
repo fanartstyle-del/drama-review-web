@@ -109,6 +109,51 @@ export async function reopenJianyingViaBridge({ restart = false, target = "jiany
   return data;
 }
 
+export async function getExportProgress(jobId) {
+  if (!jobId) return null;
+  try {
+    const resp = await fetch(`${JY_BRIDGE_URL}/api/export-progress?jobId=${encodeURIComponent(jobId)}`, {
+      method: "GET",
+      mode: "cors",
+      cache: "no-store"
+    });
+    if (!resp.ok) return null;
+    return await resp.json().catch(() => null);
+  } catch (_e) {
+    return null;
+  }
+}
+
+export async function listJianyingBackups(projectName, draftRoot = "") {
+  const qs = new URLSearchParams({ projectName: String(projectName || "") });
+  if (draftRoot) qs.set("draftRoot", draftRoot);
+  const resp = await fetch(`${JY_BRIDGE_URL}/api/backups?${qs.toString()}`, {
+    method: "GET",
+    mode: "cors",
+    cache: "no-store"
+  });
+  const data = await resp.json().catch(() => null);
+  if (!resp.ok || !data || !data.ok) {
+    throw new Error((data && data.error) || `读取备份列表返回 HTTP ${resp.status}`);
+  }
+  return data;
+}
+
+export async function restoreJianyingBackup(payload) {
+  const resp = await fetch(`${JY_BRIDGE_URL}/api/restore-backup`, {
+    method: "POST",
+    mode: "cors",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload)
+  });
+  const data = await resp.json().catch(() => null);
+  if (!resp.ok || !data || !data.ok) {
+    throw new Error((data && data.error) || `恢复备份返回 HTTP ${resp.status}`);
+  }
+  markBridgeSeen(true);
+  return data;
+}
+
 export async function measureFileDurationSec(file, fallbackSec = 0) {
   if (!file) return Math.max(0.5, Number(fallbackSec || 0));
   return new Promise((resolve) => {
@@ -241,14 +286,21 @@ function computeEpisodeOfflineData({ clipsWithDuration, stripTrailingPeriod = tr
   const cutSheetClips = [];
 
   (clipsWithDuration || []).forEach((clip, idx) => {
-    const dur = Math.max(0.5, Number(clip.durationSec || 0));
+    const rawDur = Math.max(0.5, Number(clip.durationSec || 0));
+    const inSec = Math.max(0, Math.min(rawDur - 0.1, Number(clip.inSec || 0)));
+    const outSec = (clip.outSec != null && Number(clip.outSec) > inSec + 0.1)
+      ? Math.min(rawDur, Number(clip.outSec))
+      : rawDur;
+    const dur = Math.max(0.1, outSec - inSec);
     const shiftedCues = [];
 
     (clip.cues || []).forEach((cue) => {
-      let localStart = cue.startSec != null ? Number(cue.startSec) : Number(cue.startRatio || 0) * dur;
-      let localEnd = cue.endSec != null ? Number(cue.endSec) : Number(cue.endRatio || 0) * dur;
-      localStart = Math.max(0, Math.min(dur - 0.1, localStart));
-      localEnd = Math.max(localStart + 0.15, Math.min(dur, localEnd));
+      let localStart = cue.startSec != null ? Number(cue.startSec) : Number(cue.startRatio || 0) * rawDur;
+      let localEnd = cue.endSec != null ? Number(cue.endSec) : Number(cue.endRatio || 0) * rawDur;
+      if (localEnd <= inSec + 0.05 || localStart >= outSec - 0.05) return;
+      localStart = Math.max(0, localStart - inSec);
+      localEnd = Math.min(dur, localEnd - inSec);
+      if (localEnd <= localStart + 0.08) localEnd = Math.min(dur, localStart + 0.25);
       const tlStart = Number((cursor + localStart).toFixed(3));
       const tlEnd = Number((cursor + localEnd).toFixed(3));
 
@@ -266,6 +318,8 @@ function computeEpisodeOfflineData({ clipsWithDuration, stripTrailingPeriod = tr
       segmentId: clip.segmentId,
       fileName: clip.fileName,
       relPath: clip.relPath,
+      inSec: Number(inSec.toFixed(3)),
+      outSec: Number(outSec.toFixed(3)),
       timelineStartSec: Number(cursor.toFixed(3)),
       durationSec: Number(dur.toFixed(3)),
       cueCount: shiftedCues.length,
