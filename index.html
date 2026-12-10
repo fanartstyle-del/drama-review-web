@@ -65,6 +65,7 @@
         <option value="1.5">1.5x</option>
         <option value="2">2.0x</option>
       </select>
+      <button id="btn-global-search" title="全剧跨集搜索台词、批注、备注与镜号 (Cmd/Ctrl+K)">🔍 搜索</button>
       <button id="btn-shortcuts" title="查看通用视频快捷键教程与自定义按键绑定 (/)">⌨️ 快捷键</button>
       <button id="btn-appearance" title="切换主题皮肤、强调色与个性化工作台">🎨 外观</button>
       <button id="btn-export-jianying" title="对接本机剪映 12.0 多时间线工程或导出离线交接包"><span id="jy-dot" class="jy-dot offline"></span>🎬 导入剪映</button>
@@ -86,6 +87,15 @@
       </div>
       <div class="lib-sidebar-list" id="lib-sidebar-list"></div>
       <div class="ep-sidebar-head">📺 分集目录</div>
+      <div class="ep-review-bar" id="ep-review-bar">
+        <span id="ep-approved-stat" class="ep-approved-stat">通过 0/0</span>
+        <div class="ep-filter-pills" id="ep-filter-pills">
+          <button type="button" class="ep-f-btn active" data-ep-filter="all">全部</button>
+          <button type="button" class="ep-f-btn" data-ep-filter="pending">未审</button>
+          <button type="button" class="ep-f-btn" data-ep-filter="issue">待修</button>
+          <button type="button" class="ep-f-btn" data-ep-filter="approved">已通过</button>
+        </div>
+      </div>
       <div class="ep-list-wrap" id="ep-list"></div>
     </aside>
 
@@ -94,6 +104,15 @@
         <video id="player" controls playsinline>
           <track id="live-vtt-track" kind="subtitles" srclang="auto" label="实时字幕">
         </video>
+        <div id="ab-compare-pane" class="ab-compare-pane" hidden>
+          <div class="ab-bar notranslate" translate="no">
+            <span class="ab-label">🆚 B: <select id="ab-ver-b-sel"></select></span>
+            <button type="button" id="btn-ab-audio" title="切换试听 A 或 B 版本的原声音轨">🎧 听 A 轨</button>
+            <button type="button" id="btn-ab-use-b" class="primary" title="选 B 作为当前主导出版本并关闭对比">✅ 选 B 为主版</button>
+            <button type="button" id="btn-ab-close" title="退出 A/B 对比">✕</button>
+          </div>
+          <video id="player-b" playsinline muted></video>
+        </div>
         <div id="subtitle-overlay">
           <div class="sub-card" id="sub-card"></div>
         </div>
@@ -140,6 +159,7 @@
           <label class="chk" title="单场循环反复观看"><input type="checkbox" id="loop-one"> 单场循环</label>
         </span>
         <button id="btn-cinema" title="一键收起左右侧栏进入影院专注模式 (W)">🖥 专注</button>
+        <button type="button" id="btn-approve-seg" title="标记本场审片通过 (A)">✅ 通过</button>
         <button id="btn-flag">⚑ 标记此场需重跑 (R)</button>
       </div>
     </section>
@@ -297,6 +317,16 @@
         </div>
         <div class="settings-row">
           <button id="btn-clear-project-notes" type="button">🗑 清空当前剧备注与批注</button>
+        </div>
+      </div>
+
+      <div class="settings-card" style="grid-column:1/-1">
+        <div class="settings-title">🧳 全站数据搬家与完整备份（跨域名 / 换电脑迁移）</div>
+        <div style="font-size:12px;color:var(--muted)">一键打包本浏览器全部剧集的审片通过状态、重生备注、审批批注、入出点裁剪、台词修订、快捷键与外观设置。</div>
+        <div class="settings-row">
+          <button id="btn-export-site-backup" type="button" class="primary">📤 导出全站数据 (.json)</button>
+          <button id="btn-import-site-backup" type="button">📥 导入全站数据 (.json)</button>
+          <input type="file" id="site-backup-file-input" accept=".json,application/json" hidden>
         </div>
       </div>
     </div>
@@ -521,6 +551,11 @@
           <input type="checkbox" id="jy-auto-refresh" checked>
           <span>⚡ 自动托管剪映（必要时安全关闭 → 写入 → 自动重开）</span>
         </label>
+        <label class="chk" title="使用本机商用音频库自动铺设连续情绪 BGM 与关键音效轨">
+          <input type="checkbox" id="jy-auto-audio">
+          <span>🎵 自动铺设商用 BGM 配乐 + 关键音效轨</span>
+          <span id="jy-audio-lib-badge" class="jy-badge info" hidden></span>
+        </label>
 
         <label class="settings-slider">
           <span>本地素材根目录（可选，默认自动检索桌面/影片）</span>
@@ -539,6 +574,7 @@
         <div class="jy-batch-actions">
           <button type="button" id="btn-jy-batch-all">全选</button>
           <button type="button" id="btn-jy-batch-empty" title="仅勾选剪映中对应时间线目前为空白的分集">✨ 仅选空白槽</button>
+          <button type="button" id="btn-jy-batch-approved" title="仅勾选全部镜头已标记审片通过且无待修问题的分集">✅ 仅选已通过</button>
           <button type="button" id="btn-jy-batch-from-cur">当前集及之后</button>
           <button type="button" id="btn-jy-batch-none">清空</button>
           <button type="button" id="btn-jy-batch-transcribe" title="后台静默补听译所选分集中尚未完成实听的镜头">🎧 补齐缺失听译</button>
@@ -713,6 +749,27 @@
     <p>2. <b>多通道实时翻译</b>：识别出每段话后立即通过同源代理 / 谷歌翻译 / MyMemory 自动翻译为目标语言并缓存，连播时自动静默预听下一场。</p>
     <p>3. <b>支持纯裸视频与完整工程目录</b>：可直接选单个/多个 MP4，或整套包含 <code>05素材/</code>、<code>03分镜/</code>（.md/.docx）、<code>01剧本/</code>（.docx）、<code>_v2</code> 多版本与 <code>.srt/.vtt</code> 的短剧工程目录。</p>
     <p>4. <b>一键安装为桌面谷歌应用</b>：在 Chrome 地址栏右侧点击「安装」图标，即可变成独立无地址栏的桌面审片窗口。</p>
+  </div>
+</div>
+
+<div class="modal-mask notranslate" translate="no" id="search-modal" hidden>
+  <div class="modal-card search-modal-card">
+    <div class="modal-head">
+      <strong>🔍 全剧跨集搜索定位（台词 / 批注 / 备注 / 镜号）</strong>
+      <button type="button" id="btn-close-search" class="primary">关闭 (Esc)</button>
+    </div>
+    <input type="search" id="global-search-input" class="search-input" placeholder="输入关键词搜索，例如：EP28、穿帮、真相、petróleo...">
+    <div class="search-scope-bar">
+      <div class="search-scope-pills" id="search-scope-pills">
+        <button type="button" class="search-scope-btn active" data-scope="all">全部</button>
+        <button type="button" class="search-scope-btn" data-scope="sub">台词/字幕</button>
+        <button type="button" class="search-scope-btn" data-scope="approval">审批批注</button>
+        <button type="button" class="search-scope-btn" data-scope="flag">重生备注</button>
+        <button type="button" class="search-scope-btn" data-scope="title">镜号标题</button>
+      </div>
+      <span id="global-search-count" class="jy-banner-sub">输入关键词开始搜索</span>
+    </div>
+    <div id="global-search-results" class="search-result-list"></div>
   </div>
 </div>
 

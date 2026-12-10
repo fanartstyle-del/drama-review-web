@@ -51,19 +51,25 @@ import {
   buildHtmlApprovalReport,
   buildTranscriptCacheKey,
   clearProjectNotes,
+  exportFullSiteBackup,
   idbClearTranscripts,
   idbGetTranscript,
   idbPutTranscript,
+  importFullSiteBackup,
   loadPrefs,
   loadProjectApprovals,
   loadProjectFlags,
   loadProjectPosition,
+  loadProjectReviews,
+  loadProjectScriptEdits,
   loadProjectTrims,
   parseCollabJson,
   savePrefs,
   saveProjectApprovals,
   saveProjectFlags,
   saveProjectPosition,
+  saveProjectReviews,
+  saveProjectScriptEdits,
   saveProjectTrims
 } from "./storage.js";
 
@@ -95,6 +101,12 @@ let manualScrollPauseUntil = 0;
 let flags = loadProjectFlags(currentDramaName);
 let approvals = loadProjectApprovals(currentDramaName);
 let trims = loadProjectTrims(currentDramaName);
+let reviews = loadProjectReviews(currentDramaName);
+let scriptEdits = loadProjectScriptEdits(currentDramaName);
+let epFilterMode = "all";
+let editingCueKey = null;
+let abCompareActive = false;
+let abAudioTrack = "A";
 let prefs = loadPrefs();
 let noteMode = "regen";
 try {
@@ -541,21 +553,59 @@ function updateStats() {
   if (typeof updateNoteCounts === "function") updateNoteCounts();
 }
 
+function getEpisodeReviewState(ep) {
+  if (!ep || !Array.isArray(ep.segments)) return "pending";
+  const hasFlag = ep.segments.some((s) => flags[s.segment_id]);
+  const openAp = approvals.some(
+    (a) => !a.resolved && (a.epCode === ep.ep_code || ep.segments.some((s) => s.segment_id === a.segmentId))
+  );
+  if (hasFlag || openAp) return "issue";
+  const avail = ep.segments.filter((s) => s.available);
+  if (avail.length > 0 && avail.every((s) => reviews[s.segment_id] === "approved")) return "approved";
+  return "pending";
+}
+
 function renderSidebar() {
   epListEl.innerHTML = "";
+  let approvedEpCount = 0;
+  DATA.forEach((ep) => {
+    if (getEpisodeReviewState(ep) === "approved") approvedEpCount++;
+  });
+  const statEl = document.getElementById("ep-approved-stat");
+  if (statEl) {
+    statEl.textContent = DATA.length ? `通过 ${approvedEpCount}/${DATA.length} 集` : "通过 0/0";
+  }
+
+  let shown = 0;
   DATA.forEach((ep, idx) => {
+    const revState = getEpisodeReviewState(ep);
+    if (epFilterMode !== "all" && revState !== epFilterMode) return;
+    shown++;
     const div = document.createElement("div");
     div.className = "ep-item" + (idx === curEpIdx ? " active" : "");
     const hasFlag = ep.segments.some((s) => flags[s.segment_id]);
     const openApCount = approvals.filter((a) => !a.resolved && (a.epCode === ep.ep_code || ep.segments.some((s) => s.segment_id === a.segmentId))).length;
     const badgeCls = ep.ready_segments === ep.total_segments ? "full" : (ep.ready_segments > 0 ? "partial" : "");
     div.innerHTML =
-      `<span>${escHtml(ep.ep_code)}${hasFlag ? '<span class="ep-flag-dot"></span>' : ""}${openApCount ? `<span class="ep-ap-dot">💬${openApCount}</span>` : ""}</span>` +
+      `<span><span class="ep-status-dot ${revState}" title="${revState === "approved" ? "已审通过" : (revState === "issue" ? "有待修问题" : "待审中")}"></span>${escHtml(ep.ep_code)}${hasFlag ? '<span class="ep-flag-dot"></span>' : ""}${openApCount ? `<span class="ep-ap-dot">💬${openApCount}</span>` : ""}</span>` +
       `<span class="ep-badge ${badgeCls}">${ep.ready_segments}/${ep.total_segments}</span>`;
     div.onclick = () => selectEpisode(idx, 0);
     epListEl.appendChild(div);
   });
+  if (DATA.length && shown === 0) {
+    epListEl.innerHTML = '<div style="font-size:11.5px;color:var(--muted);padding:8px">当前筛选条件下暂无分集。</div>';
+  }
 }
+
+document.querySelectorAll("#ep-filter-pills .ep-f-btn").forEach((btn) => {
+  btn.onclick = () => {
+    epFilterMode = btn.dataset.epFilter || "all";
+    document.querySelectorAll("#ep-filter-pills .ep-f-btn").forEach((b) => {
+      b.classList.toggle("active", b === btn);
+    });
+    renderSidebar();
+  };
+});
 
 function renderSegList() {
   segListEl.innerHTML = "";
@@ -573,6 +623,7 @@ function renderSegList() {
   ep.segments.forEach((seg, idx) => {
     const segApCount = approvals.filter((a) => !a.resolved && a.segmentId === seg.segment_id).length;
     const hasIssue = Boolean(flags[seg.segment_id]) || segApCount > 0;
+    const isApproved = !hasIssue && reviews[seg.segment_id] === "approved";
     if (hasIssue) issueSegCount++;
     if (issuesOnly && !hasIssue) return;
 
@@ -581,13 +632,17 @@ function renderSegList() {
     div.className =
       "seg-item" +
       (idx === curSegIdx ? " active" : "") +
-      (flags[seg.segment_id] ? " flagged" : "");
+      (flags[seg.segment_id] ? " flagged" : "") +
+      (isApproved ? " approved" : "");
     const verBadge = (seg.versions && seg.versions.length > 1) ? ` · ${seg.versions.length}版` : "";
     const durLbl = seg.duration ? `${seg.duration}s` : "";
     const apBadge = segApCount ? `<span class="seg-ap-badge">💬${segApCount}</span>` : "";
+    const statusText = seg.available
+      ? (flags[seg.segment_id] ? "⚑ 重跑" : (isApproved ? "✅" : "✓"))
+      : "缺失";
     div.innerHTML =
       `<div class="seg-head"><span>${escHtml(seg.segment_id)}${durLbl ? ` (${durLbl}${verBadge})` : (verBadge ? ` (${verBadge.slice(3)})` : "")}${apBadge}</span>` +
-      `<span>${seg.available ? (flags[seg.segment_id] ? "⚑ 重跑" : "✓") : "缺失"}</span></div>` +
+      `<span>${statusText}</span></div>` +
       `<div style="color:var(--muted)">${escHtml(seg.title)}</div>`;
     div.onclick = () => selectSegment(idx);
     segListEl.appendChild(div);
@@ -597,6 +652,103 @@ function renderSegList() {
   if (issuesOnly && rendered === 0) {
     segListEl.innerHTML = '<div style="color:var(--muted);font-size:12px;padding:8px">本集暂无重跑或未解决批注镜头。</div>';
   }
+}
+
+const abPaneEl = document.getElementById("ab-compare-pane");
+const playerB = document.getElementById("player-b");
+const abVerBSel = document.getElementById("ab-ver-b-sel");
+const btnAbAudio = document.getElementById("btn-ab-audio");
+const btnAbUseB = document.getElementById("btn-ab-use-b");
+const btnAbClose = document.getElementById("btn-ab-close");
+
+function applyAbAudioRouting() {
+  if (!abCompareActive) {
+    player.muted = false;
+    if (playerB) playerB.muted = true;
+    return;
+  }
+  const listenB = abAudioTrack === "B";
+  player.muted = listenB;
+  if (playerB) playerB.muted = !listenB;
+  if (btnAbAudio) btnAbAudio.textContent = listenB ? "🎧 听 B 轨" : "🎧 听 A 轨";
+}
+
+function exitAbCompare() {
+  abCompareActive = false;
+  if (videoWrapEl) videoWrapEl.classList.remove("ab-active");
+  if (abPaneEl) abPaneEl.hidden = true;
+  if (playerB) {
+    playerB.pause();
+    playerB.removeAttribute("src");
+  }
+  applyAbAudioRouting();
+  const ep = DATA[curEpIdx];
+  const seg = ep && ep.segments ? ep.segments[curSegIdx] : null;
+  if (seg) renderVersionBar(seg);
+}
+
+function loadAbVersionB(seg, bIdx) {
+  if (!seg || !seg.versions || !seg.versions[bIdx] || !playerB) return;
+  const vb = seg.versions[bIdx];
+  playerB.src = vb.src;
+  playerB.playbackRate = parseFloat(speedSel.value);
+  playerB.addEventListener("loadedmetadata", () => {
+    const targetT = Math.min(Math.max(0, player.currentTime || 0), Math.max(0, (playerB.duration || 1) - 0.05));
+    playerB.currentTime = targetT;
+    if (!player.paused) playerB.play().catch(() => {});
+  }, { once: true });
+}
+
+function enterAbCompare(seg) {
+  if (!seg || !seg.versions || seg.versions.length <= 1 || !abPaneEl || !playerB) return;
+  let aIdx = selectedVersions[seg.segment_id];
+  if (typeof aIdx !== "number" || aIdx < 0 || aIdx >= seg.versions.length) {
+    aIdx = seg.default_version_idx || 0;
+  }
+  let bIdx = abVerBSel && abVerBSel.value !== "" ? parseInt(abVerBSel.value, 10) : -1;
+  if (Number.isNaN(bIdx) || bIdx < 0 || bIdx >= seg.versions.length || bIdx === aIdx) {
+    bIdx = seg.versions.findIndex((_, i) => i !== aIdx);
+    if (bIdx < 0) bIdx = 0;
+  }
+  if (abVerBSel) {
+    abVerBSel.innerHTML = seg.versions.map((v, i) => `<option value="${i}" ${i === bIdx ? "selected" : ""}>${escHtml(v.label)}</option>`).join("");
+  }
+  abCompareActive = true;
+  if (videoWrapEl) videoWrapEl.classList.add("ab-active");
+  abPaneEl.hidden = false;
+  applyAbAudioRouting();
+  loadAbVersionB(seg, bIdx);
+  renderVersionBar(seg);
+  showOsd("⚖️ 已开启 A/B 分屏对比（同步播放/暂停/进度）");
+}
+
+if (abVerBSel) {
+  abVerBSel.onchange = () => {
+    const ep = DATA[curEpIdx];
+    const seg = ep && ep.segments ? ep.segments[curSegIdx] : null;
+    if (seg && abCompareActive) loadAbVersionB(seg, parseInt(abVerBSel.value, 10));
+  };
+}
+if (btnAbAudio) {
+  btnAbAudio.onclick = () => {
+    abAudioTrack = abAudioTrack === "A" ? "B" : "A";
+    applyAbAudioRouting();
+  };
+}
+if (btnAbClose) btnAbClose.onclick = exitAbCompare;
+if (btnAbUseB) {
+  btnAbUseB.onclick = () => {
+    const ep = DATA[curEpIdx];
+    const seg = ep && ep.segments ? ep.segments[curSegIdx] : null;
+    if (!seg || !abVerBSel) return;
+    const bIdx = parseInt(abVerBSel.value, 10);
+    if (!Number.isNaN(bIdx) && seg.versions && seg.versions[bIdx]) {
+      selectedVersions[seg.segment_id] = bIdx;
+      exitAbCompare();
+      loadCurrent();
+      showOsd(`✅ 已切换主导出版本为 ${seg.versions[bIdx].label}`);
+    }
+  };
 }
 
 function renderVersionBar(seg) {
@@ -629,6 +781,39 @@ function renderVersionBar(seg) {
     };
     versionBar.appendChild(btn);
   });
+  const abBtn = document.createElement("button");
+  abBtn.type = "button";
+  abBtn.className = "ver-btn" + (abCompareActive ? " active" : "");
+  abBtn.textContent = "⚖️ A/B 对比";
+  abBtn.title = "同屏左右同步播放两个版本以对比生成效果";
+  abBtn.onclick = () => {
+    if (abCompareActive) exitAbCompare();
+    else enterAbCompare(seg);
+  };
+  versionBar.appendChild(abBtn);
+}
+
+async function persistEditedLiveEntry(seg, liveEntry) {
+  const v = getActiveVersion(seg);
+  if (!v || !v.file || !liveEntry) return;
+  const idbKey = buildTranscriptCacheKey(v.file, asrLangSel.value || "auto", modelSel.value);
+  if (idbKey) await idbPutTranscript(idbKey, liveEntry);
+}
+
+function renderCueActionBtns(kind, idx) {
+  return `<span class="dlg-actions">` +
+    `<button type="button" class="dlg-act-btn dlg-edit-btn" data-kind="${kind}" data-idx="${idx}" title="修改此句台词或译文 (双击也可)">✏️</button>` +
+    `<button type="button" class="dlg-act-btn dlg-retrans-btn" data-kind="${kind}" data-idx="${idx}" title="按当前外语重新翻译这一句">🌐</button>` +
+    `<button type="button" class="dlg-act-btn dlg-del-btn" data-kind="${kind}" data-idx="${idx}" title="删除这一句">🗑</button>` +
+    `</span>`;
+}
+
+function renderCueInlineForm(kind, idx, foreignVal, zhVal) {
+  return `<div class="dlg-edit-form notranslate" translate="no" data-kind="${kind}" data-idx="${idx}">` +
+    `<input type="text" class="dlg-edit-input dlg-edit-zh" value="${escHtml(zhVal)}" placeholder="中文/目标译文...">` +
+    `<input type="text" class="dlg-edit-input dlg-edit-es" value="${escHtml(foreignVal)}" placeholder="外语原文...">` +
+    `<div class="dlg-edit-btns"><button type="button" class="dlg-save-edit primary">💾 保存</button><button type="button" class="dlg-cancel-edit">取消</button></div>` +
+    `</div>`;
 }
 
 function renderDialogues() {
@@ -656,18 +841,21 @@ function renderDialogues() {
     const items = (liveEntry && liveEntry.items) || [];
     const title = subSource === "ext_raw"
       ? "🔌 原声识别结果（已开放 translate=yes 给浏览器右键/扩展翻译）"
-      : `🎧 浏览器 Whisper 实听实译（点击跳播对应时间戳）`;
+      : `🎧 浏览器 Whisper 实听实译（点击跳播 · 双击改字并同步剪映）`;
     html += `<div class="notranslate" translate="no" style="font-size:11px;color:#93c5fd;margin-bottom:4px;font-weight:600">${escHtml(title)}</div>`;
     if (items.length) {
       html += items.map((it, i) => {
         const t0 = Number(it.start || 0).toFixed(2);
         const t1 = Number(it.end || 0).toFixed(2);
         const tr = getLiveItemTranslation(it, tl);
-        const body = subSource === "ext_raw"
-          ? `<div class="dlg-zh" translate="yes">${i + 1}. ${escHtml(it.text)}</div>`
-          : `${tr ? `<div class="dlg-zh notranslate" translate="no">${i + 1}. ${escHtml(tr)}</div>` : `<div class="dlg-zh notranslate" translate="no" style="color:var(--muted)">${i + 1}. [翻译中...]</div>`}<div class="dlg-es" translate="yes">${escHtml(it.text)}</div>`;
-        return `<div class="dlg-line live-dlg-line" data-start="${it.start}">` +
-          `<div class="dlg-meta notranslate" translate="no"><span>🎧 句 ${i + 1}</span><span>${t0}s - ${t1}s</span></div>${body}</div>`;
+        const isEditing = editingCueKey === `live:${i}`;
+        const body = isEditing
+          ? renderCueInlineForm("live", i, it.text || "", tr || "")
+          : (subSource === "ext_raw"
+            ? `<div class="dlg-zh" translate="yes">${i + 1}. ${escHtml(it.text)}</div>`
+            : `${tr ? `<div class="dlg-zh notranslate" translate="no">${i + 1}. ${escHtml(tr)}</div>` : `<div class="dlg-zh notranslate" translate="no" style="color:var(--muted)">${i + 1}. [翻译中...]</div>`}<div class="dlg-es" translate="yes">${escHtml(it.text)}</div>`);
+        return `<div class="dlg-line live-dlg-line" data-start="${it.start}" data-idx="${i}">` +
+          `<div class="dlg-meta notranslate" translate="no"><span>🎧 句 ${i + 1}</span><span class="dlg-meta-right"><span>${t0}s - ${t1}s</span>${renderCueActionBtns("live", i)}</span></div>${body}</div>`;
       }).join("");
     } else if (liveEntry && liveEntry.status === "error") {
       html += `<div class="notranslate" translate="no" style="color:var(--danger);font-size:12px;margin-bottom:8px">听译失败：${escHtml(liveEntry.error)}</div>`;
@@ -681,20 +869,22 @@ function renderDialogues() {
   if (subSource === "script" || subSource === "compare") {
     if (seg.dialogues && seg.dialogues.length) {
       const dur = seg.duration || player.duration || 10;
-      const head = subSource === "compare" ? "📄 剧本 / 外挂台词对照：" : "📄 剧本 / 外挂台词（点击跳播）：";
+      const head = subSource === "compare" ? "📄 剧本 / 外挂台词对照：" : "📄 剧本 / 外挂台词（点击跳播 · 双击改字）：";
       html += `<div class="notranslate" translate="no" style="font-size:11px;color:var(--muted);margin:${showLive ? "10px" : "0"} 0 4px">${head}</div>`;
       html += seg.dialogues.map((d, i) => {
         const spk = d.speaker ? `${d.speaker}${d.note ? `（${d.note}）` : ""}` : `台词 ${i + 1}`;
         const t0 = (d.start_ratio * dur).toFixed(1);
         const t1 = (d.end_ratio * dur).toFixed(1);
         const tr = resolveScriptTranslation(d);
-        const trHtml = subSource === "ext_raw"
-          ? `<div class="dlg-zh" translate="yes">${i + 1}. ${escHtml(d.es)}</div>`
-          : (tr ? `<div class="dlg-zh notranslate" translate="no">${i + 1}. ${escHtml(tr)}</div>` : `<div class="dlg-zh notranslate" translate="no" style="color:var(--warn)">${i + 1}. [点击右上角「🌐」或按 T 翻译]</div>`);
+        const isEditing = editingCueKey === `script:${i}`;
+        const body = isEditing
+          ? renderCueInlineForm("script", i, d.es || "", tr || "")
+          : (subSource === "ext_raw"
+            ? `<div class="dlg-zh" translate="yes">${i + 1}. ${escHtml(d.es)}</div>`
+            : `${tr ? `<div class="dlg-zh notranslate" translate="no">${i + 1}. ${escHtml(tr)}</div>` : `<div class="dlg-zh notranslate" translate="no" style="color:var(--warn)">${i + 1}. [点击右上角「🌐」或按 T 翻译]</div>`}<div class="dlg-es" translate="yes">${escHtml(d.es)}</div>`);
         return `<div class="dlg-line script-dlg-line" data-idx="${i}">` +
-          `<div class="dlg-meta notranslate" translate="no"><span>${escHtml(spk)}</span><span>${t0}s-${t1}s</span></div>` +
-          trHtml +
-          (subSource === "ext_raw" ? "" : `<div class="dlg-es" translate="yes">${escHtml(d.es)}</div>`) +
+          `<div class="dlg-meta notranslate" translate="no"><span>${escHtml(spk)}</span><span class="dlg-meta-right"><span>${t0}s-${t1}s</span>${renderCueActionBtns("script", i)}</span></div>` +
+          body +
           `</div>`;
       }).join("");
     } else if (!showLive) {
@@ -712,15 +902,21 @@ function renderDialogues() {
 
   dlgBox.querySelectorAll(".live-dlg-line").forEach((el) => {
     el.onclick = () => {
-      if (!seg.available) return;
+      if (!seg.available || editingCueKey) return;
       player.currentTime = Math.max(0, parseFloat(el.dataset.start || "0"));
       if (player.paused) player.play().catch(() => {});
       manualScrollPauseUntil = 0;
       updateActiveDialogue({ forceScroll: true });
     };
+    el.ondblclick = (e) => {
+      e.stopPropagation();
+      editingCueKey = `live:${el.dataset.idx}`;
+      renderDialogues();
+    };
   });
   dlgBox.querySelectorAll(".script-dlg-line").forEach((el) => {
     el.onclick = () => {
+      if (editingCueKey) return;
       const idx = parseInt(el.dataset.idx, 10);
       const d = seg.dialogues[idx];
       if (!d || !seg.available) return;
@@ -730,6 +926,119 @@ function renderDialogues() {
       manualScrollPauseUntil = 0;
       updateActiveDialogue({ forceScroll: true });
     };
+    el.ondblclick = (e) => {
+      e.stopPropagation();
+      editingCueKey = `script:${el.dataset.idx}`;
+      renderDialogues();
+    };
+  });
+
+  dlgBox.querySelectorAll(".dlg-edit-btn").forEach((btn) => {
+    btn.onclick = (e) => {
+      e.stopPropagation();
+      editingCueKey = `${btn.dataset.kind}:${btn.dataset.idx}`;
+      renderDialogues();
+    };
+  });
+  dlgBox.querySelectorAll(".dlg-retrans-btn").forEach((btn) => {
+    btn.onclick = async (e) => {
+      e.stopPropagation();
+      const kind = btn.dataset.kind;
+      const i = parseInt(btn.dataset.idx, 10);
+      btn.disabled = true;
+      try {
+        if (kind === "live" && liveEntry && liveEntry.items && liveEntry.items[i]) {
+          const it = liveEntry.items[i];
+          const trRes = await translateTexts([it.text || ""], "auto", tl);
+          if (trRes && trRes[0]) {
+            if (!it.trMap) it.trMap = {};
+            it.trMap[tl] = trRes[0];
+            await persistEditedLiveEntry(seg, liveEntry);
+            syncVideoVttTrack(liveEntry.items, subSourceSel.value);
+          }
+        } else if (kind === "script" && seg.dialogues && seg.dialogues[i]) {
+          const d = seg.dialogues[i];
+          const trRes = await translateTexts([d.es || ""], "auto", tl);
+          if (trRes && trRes[0]) {
+            if (!d.trMap) d.trMap = {};
+            d.trMap[tl] = trRes[0];
+            if (tl === "zh-CN") d.zh = trRes[0];
+            scriptEdits[seg.segment_id] = seg.dialogues;
+            saveProjectScriptEdits(currentDramaName, scriptEdits);
+          }
+        }
+        renderDialogues();
+        updateActiveDialogue();
+        showOsd("🌐 已重新翻译该句字幕");
+      } catch (err) {
+        showOsd(`⚠️ 单句重译失败：${err.message}`);
+      } finally {
+        btn.disabled = false;
+      }
+    };
+  });
+  dlgBox.querySelectorAll(".dlg-del-btn").forEach((btn) => {
+    btn.onclick = async (e) => {
+      e.stopPropagation();
+      const kind = btn.dataset.kind;
+      const i = parseInt(btn.dataset.idx, 10);
+      if (kind === "live" && liveEntry && liveEntry.items && liveEntry.items[i]) {
+        liveEntry.items.splice(i, 1);
+        await persistEditedLiveEntry(seg, liveEntry);
+        syncVideoVttTrack(liveEntry.items, subSourceSel.value);
+      } else if (kind === "script" && seg.dialogues && seg.dialogues[i]) {
+        seg.dialogues.splice(i, 1);
+        scriptEdits[seg.segment_id] = seg.dialogues;
+        saveProjectScriptEdits(currentDramaName, scriptEdits);
+      }
+      editingCueKey = null;
+      renderDialogues();
+      updateActiveDialogue();
+      showOsd("🗑 已删除该句台词");
+    };
+  });
+
+  dlgBox.querySelectorAll(".dlg-edit-form").forEach((form) => {
+    form.onclick = (e) => e.stopPropagation();
+    const kind = form.dataset.kind;
+    const i = parseInt(form.dataset.idx, 10);
+    const zhIn = form.querySelector(".dlg-edit-zh");
+    const esIn = form.querySelector(".dlg-edit-es");
+    const saveBtn = form.querySelector(".dlg-save-edit");
+    const cancelBtn = form.querySelector(".dlg-cancel-edit");
+    if (zhIn) { zhIn.focus(); zhIn.select(); }
+    if (cancelBtn) {
+      cancelBtn.onclick = (e) => {
+        e.stopPropagation();
+        editingCueKey = null;
+        renderDialogues();
+      };
+    }
+    if (saveBtn) {
+      saveBtn.onclick = async (e) => {
+        e.stopPropagation();
+        const newZh = (zhIn ? zhIn.value : "").trim();
+        const newEs = (esIn ? esIn.value : "").trim();
+        if (kind === "live" && liveEntry && liveEntry.items && liveEntry.items[i]) {
+          liveEntry.items[i].text = newEs;
+          if (!liveEntry.items[i].trMap) liveEntry.items[i].trMap = {};
+          liveEntry.items[i].trMap[tl] = newZh;
+          await persistEditedLiveEntry(seg, liveEntry);
+          syncVideoVttTrack(liveEntry.items, subSourceSel.value);
+        } else if (kind === "script" && seg.dialogues && seg.dialogues[i]) {
+          seg.dialogues[i].es = newEs;
+          if (!seg.dialogues[i].trMap) seg.dialogues[i].trMap = {};
+          seg.dialogues[i].trMap[tl] = newZh;
+          if (tl === "zh-CN") seg.dialogues[i].zh = newZh;
+          scriptEdits[seg.segment_id] = seg.dialogues;
+          saveProjectScriptEdits(currentDramaName, scriptEdits);
+        }
+        editingCueKey = null;
+        renderDialogues();
+        updateActiveDialogue();
+        showOsd("💾 台词修改已保存并同步剪映导出");
+      };
+    }
   });
 }
 
@@ -932,6 +1241,18 @@ function loadCurrent(keepVideo = false) {
   btnFlag.textContent = flagged ? "⚑ 已标记重跑（点击取消）" : `⚑ 标记此场需重跑 (${flagKeyLabel})`;
   flagNoteEl.value = flagged ? (flagged.note || "") : "";
 
+  const btnApprove = document.getElementById("btn-approve-seg");
+  if (btnApprove) {
+    const isAppr = reviews[seg.segment_id] === "approved";
+    const apKeyLbl = shortcutCtrl ? formatBinding(shortcutCtrl.getBindings().toggleApprove) : "A";
+    btnApprove.classList.toggle("approved", isAppr);
+    btnApprove.textContent = isAppr ? "✅ 已通过" : `✅ 通过 (${apKeyLbl})`;
+  }
+  if (abCompareActive && !keepVideo) {
+    if (!seg.versions || seg.versions.length <= 1) exitAbCompare();
+    else enterAbCompare(seg);
+  }
+
   renderVersionBar(seg);
   renderDialogues();
 
@@ -990,7 +1311,13 @@ function selectSegment(segIdx) {
   if (!DATA.length || !DATA[curEpIdx]) return;
   const len = DATA[curEpIdx].segments.length;
   curSegIdx = len ? Math.max(0, Math.min(len - 1, segIdx)) : 0;
+  editingCueKey = null;
   saveProjectPosition(currentDramaName, curEpIdx, curSegIdx);
+  const preSeg = DATA[curEpIdx].segments[curSegIdx];
+  if (preSeg && preSeg.available && !reviews[preSeg.segment_id]) {
+    reviews[preSeg.segment_id] = "seen";
+    saveProjectReviews(currentDramaName, reviews);
+  }
   loadCurrent();
   const seg = DATA[curEpIdx].segments[curSegIdx];
   if (seg && seg.available && ["live", "compare", "ext_raw"].includes(subSourceSel.value)) {
@@ -1260,6 +1587,17 @@ async function loadEntries(entries, rootLabel = "", { persistSource = null, exis
   flags = loadProjectFlags(currentDramaName);
   approvals = loadProjectApprovals(currentDramaName);
   trims = loadProjectTrims(currentDramaName);
+  reviews = loadProjectReviews(currentDramaName);
+  scriptEdits = loadProjectScriptEdits(currentDramaName);
+  editingCueKey = null;
+  if (typeof exitAbCompare === "function") exitAbCompare();
+  DATA.forEach((ep) => {
+    (ep.segments || []).forEach((seg) => {
+      if (Array.isArray(scriptEdits[seg.segment_id])) {
+        seg.dialogues = scriptEdits[seg.segment_id];
+      }
+    });
+  });
   updateNoteCounts();
   document.getElementById("app-title").textContent = `《${currentDramaName}》实时听译审片`;
   document.title = `《${currentDramaName}》实时听译审片`;
@@ -1422,9 +1760,21 @@ document.addEventListener("drop", async (e) => {
 });
 
 // ===== Controls & Events =====
+function syncAbPlayer(forceTime = false) {
+  if (!abCompareActive || !playerB || !playerB.src) return;
+  if (Math.abs(playerB.playbackRate - player.playbackRate) > 0.01) {
+    playerB.playbackRate = player.playbackRate;
+  }
+  const t = Math.min(Math.max(0, player.currentTime || 0), Math.max(0, (playerB.duration || 9999) - 0.05));
+  if (forceTime || Math.abs((playerB.currentTime || 0) - t) > 0.22) {
+    try { playerB.currentTime = t; } catch (_e) {}
+  }
+}
+
 player.addEventListener("timeupdate", () => {
   updateActiveDialogue();
   if (typeof updateTimelinePlayhead === "function") updateTimelinePlayhead();
+  syncAbPlayer(false);
 });
 player.addEventListener("loadedmetadata", () => {
   updateActiveDialogue();
@@ -1433,6 +1783,19 @@ player.addEventListener("loadedmetadata", () => {
 player.addEventListener("seeked", () => {
   updateActiveDialogue({ forceScroll: true });
   if (typeof updateTimelinePlayhead === "function") updateTimelinePlayhead();
+  syncAbPlayer(true);
+});
+player.addEventListener("play", () => {
+  if (abCompareActive && playerB && playerB.src) {
+    syncAbPlayer(true);
+    playerB.play().catch(() => {});
+  }
+});
+player.addEventListener("pause", () => {
+  if (abCompareActive && playerB) playerB.pause();
+});
+player.addEventListener("ratechange", () => {
+  if (abCompareActive && playerB) playerB.playbackRate = player.playbackRate;
 });
 
 function pauseAutoScrollByUser() {
@@ -1654,6 +2017,24 @@ function setNoteMode(mode) {
     renderApprovalList();
   }
 }
+
+function toggleApproveCurrentSegment() {
+  const ep = DATA[curEpIdx];
+  const seg = ep && ep.segments ? ep.segments[curSegIdx] : null;
+  if (!seg) return;
+  if (reviews[seg.segment_id] === "approved") {
+    reviews[seg.segment_id] = "seen";
+    showOsd("↩️ 已取消本场审片通过标记");
+  } else {
+    reviews[seg.segment_id] = "approved";
+    showOsd(`✅ ${seg.segment_id} 已标记审片通过`);
+  }
+  saveProjectReviews(currentDramaName, reviews);
+  loadCurrent(true);
+}
+
+const btnApproveSeg = document.getElementById("btn-approve-seg");
+if (btnApproveSeg) btnApproveSeg.onclick = toggleApproveCurrentSegment;
 
 function toggleFlag() {
   const ep = DATA[curEpIdx];
@@ -2415,6 +2796,49 @@ document.getElementById("btn-clear-project-notes").onclick = () => {
   showOsd("🗑 已清空当前剧集备注");
 };
 
+const siteBackupInputEl = document.getElementById("site-backup-file-input");
+const btnExportSiteBackup = document.getElementById("btn-export-site-backup");
+const btnImportSiteBackup = document.getElementById("btn-import-site-backup");
+if (btnExportSiteBackup) {
+  btnExportSiteBackup.onclick = () => {
+    const pkg = exportFullSiteBackup();
+    const blob = new Blob([JSON.stringify(pkg, null, 2)], { type: "application/json;charset=utf-8" });
+    const ts = new Date().toISOString().replace(/[-:T]/g, "").slice(0, 14);
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = `drama-review-site-backup-${ts}.json`;
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500);
+    showOsd(`📤 已导出全站数据备份（共 ${pkg.keyCount} 项）`);
+  };
+}
+if (btnImportSiteBackup && siteBackupInputEl) {
+  btnImportSiteBackup.onclick = () => siteBackupInputEl.click();
+  siteBackupInputEl.onchange = async (e) => {
+    const file = e.target.files && e.target.files[0];
+    e.target.value = "";
+    if (!file) return;
+    try {
+      const raw = JSON.parse(await file.text());
+      const res = importFullSiteBackup(raw);
+      flags = loadProjectFlags(currentDramaName);
+      approvals = loadProjectApprovals(currentDramaName);
+      trims = loadProjectTrims(currentDramaName);
+      reviews = loadProjectReviews(currentDramaName);
+      scriptEdits = loadProjectScriptEdits(currentDramaName);
+      prefs = loadPrefs();
+      applyAppearance(prefs);
+      renderRegenChips();
+      loadCurrent(true);
+      settingsModalEl.hidden = true;
+      showOsd(`📥 全站数据搬家完成：已恢复 ${res.restoredKeysCount} 项配置与批注`);
+    } catch (err) {
+      alert(`导入全站数据失败：${err.message}`);
+    }
+  };
+}
+
 btnExportFlags.onclick = () => {
   if (noteMode === "approval") copyApprovalList();
   else copyRegenList();
@@ -2588,6 +3012,9 @@ function runShortcutAction(actionId) {
     case "toggleFlag":
       toggleFlag();
       break;
+    case "toggleApprove":
+      toggleApproveCurrentSegment();
+      break;
     case "addApprovalNote":
       setNoteMode("approval");
       captureCurrentTime(Boolean(prefs.autoPauseOnApproval));
@@ -2603,8 +3030,193 @@ function runShortcutAction(actionId) {
     case "clearTrim":
       clearSegmentTrim();
       break;
+    case "openSearch":
+      if (typeof openGlobalSearch === "function") openGlobalSearch();
+      break;
   }
 }
+
+const searchModalEl = document.getElementById("search-modal");
+const searchInputEl = document.getElementById("global-search-input");
+const searchCountEl = document.getElementById("global-search-count");
+const searchResultsEl = document.getElementById("global-search-results");
+const btnGlobalSearch = document.getElementById("btn-global-search");
+const btnCloseSearch = document.getElementById("btn-close-search");
+let searchScope = "all";
+
+function highlightSearchText(text, query) {
+  const safe = escHtml(String(text || ""));
+  if (!query) return safe;
+  const escaped = query.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  try {
+    return safe.replace(new RegExp(`(${escaped})`, "ig"), '<mark class="search-mark">$1</mark>');
+  } catch (_e) {
+    return safe;
+  }
+}
+
+function collectGlobalSearchHits(query, scope) {
+  const q = String(query || "").trim().toLowerCase();
+  if (!q || !DATA.length) return [];
+  const tl = targetLangSel.value || "zh-CN";
+  const hits = [];
+  const epIdxByCode = new Map(DATA.map((e, i) => [e.ep_code, i]));
+
+  DATA.forEach((ep, epIdx) => {
+    const epCode = ep.ep_code || `EP${epIdx + 1}`;
+    (ep.segments || []).forEach((seg, segIdx) => {
+      if (scope === "all" || scope === "title") {
+        const titleBlob = `${epCode} ${seg.segment_id} ${seg.title || ""} ${seg.summary || ""}`;
+        if (titleBlob.toLowerCase().includes(q)) {
+          hits.push({
+            epIdx, segIdx, timeSec: null,
+            tag: "🎬 镜号/摘要",
+            loc: `${epCode} · ${seg.segment_id}`,
+            body: `${seg.title || ""}${seg.summary ? " — " + seg.summary : ""}`
+          });
+        }
+      }
+      if (scope === "all" || scope === "sub") {
+        const le = getLiveEntry(seg);
+        if (le && Array.isArray(le.items)) {
+          le.items.forEach((it) => {
+            const tr = getLiveItemTranslation(it, tl) || "";
+            const txt = `${tr} ${it.text || ""}`;
+            if (txt.toLowerCase().includes(q)) {
+              const t0 = Number(it.start || 0);
+              hits.push({
+                epIdx, segIdx, timeSec: t0,
+                tag: `🎧 实听 ${fmtClockTime(t0)}`,
+                loc: `${epCode} · ${seg.segment_id}`,
+                body: tr ? `${tr} / ${it.text || ""}` : (it.text || "")
+              });
+            }
+          });
+        }
+        (seg.dialogues || []).forEach((d) => {
+          const tr = resolveScriptTranslation(d) || d.zh || "";
+          const txt = `${tr} ${d.es || ""} ${d.speaker || ""}`;
+          if (txt.toLowerCase().includes(q)) {
+            const dur = seg.duration || 5;
+            const t0 = Math.max(0, Number(d.start_ratio || 0) * dur);
+            hits.push({
+              epIdx, segIdx, timeSec: t0,
+              tag: `📄 剧本 ${fmtClockTime(t0)}`,
+              loc: `${epCode} · ${seg.segment_id}`,
+              body: tr ? `${tr} / ${d.es || ""}` : (d.es || "")
+            });
+          }
+        });
+      }
+      if (scope === "all" || scope === "flag") {
+        const fl = flags[seg.segment_id];
+        if (fl && `${seg.segment_id} ${fl.note || ""}`.toLowerCase().includes(q)) {
+          hits.push({
+            epIdx, segIdx, timeSec: null,
+            tag: "⚑ 重生备注",
+            loc: `${epCode} · ${seg.segment_id}`,
+            body: fl.note || "（仅标红未填具体文字）"
+          });
+        }
+      }
+    });
+  });
+
+  if (scope === "all" || scope === "approval") {
+    approvals.forEach((ap) => {
+      const blob = `${ap.epCode || ""} ${ap.segmentId || ""} ${ap.category || ""} ${ap.comment || ""} ${ap.author || ""}`;
+      if (!blob.toLowerCase().includes(q)) return;
+      const epIdx = epIdxByCode.has(ap.epCode) ? epIdxByCode.get(ap.epCode) : 0;
+      const ep = DATA[epIdx];
+      const segIdx = ep && ep.segments ? Math.max(0, ep.segments.findIndex((s) => s.segment_id === ap.segmentId)) : 0;
+      hits.push({
+        epIdx, segIdx, timeSec: Number(ap.timeSec || 0),
+        tag: `📋 审批 ${fmtClockTime(ap.timeSec || 0)}`,
+        loc: `${ap.epCode || ""} · ${ap.segmentId || ""}`,
+        body: `[${ap.category || "批注"}] ${ap.comment || ""}`
+      });
+    });
+  }
+  return hits.slice(0, 80);
+}
+
+function renderGlobalSearchResults() {
+  if (!searchResultsEl || !searchCountEl || !searchInputEl) return;
+  const q = searchInputEl.value.trim();
+  if (!q) {
+    searchCountEl.textContent = DATA.length ? "输入关键词开始跨集定位" : "请先加载剧集后再搜索";
+    searchResultsEl.innerHTML = "";
+    return;
+  }
+  const hits = collectGlobalSearchHits(q, searchScope);
+  searchCountEl.textContent = hits.length >= 80 ? "找到 80+ 条（仅展示前 80 条）" : `共命中 ${hits.length} 条结果`;
+  if (!hits.length) {
+    searchResultsEl.innerHTML = '<div style="font-size:12px;color:var(--muted);padding:12px">未找到匹配内容，可尝试更短关键词或切换筛选范围。</div>';
+    return;
+  }
+  searchResultsEl.innerHTML = hits.map((h, i) =>
+    `<div class="search-hit" data-idx="${i}">` +
+    `<div class="search-hit-head"><span>${escHtml(h.loc)}</span><span>${escHtml(h.tag)}</span></div>` +
+    `<div class="search-hit-body">${highlightSearchText(h.body, q)}</div></div>`
+  ).join("");
+  searchResultsEl.querySelectorAll(".search-hit").forEach((el) => {
+    el.onclick = () => {
+      const h = hits[parseInt(el.dataset.idx, 10)];
+      if (!h) return;
+      closeGlobalSearch();
+      const targetTime = h.timeSec;
+      const sameEp = curEpIdx === h.epIdx;
+      const sameSeg = sameEp && curSegIdx === h.segIdx;
+      if (sameSeg && targetTime != null) {
+        player.currentTime = Math.max(0, targetTime);
+        player.play().catch(() => {});
+      } else {
+        selectEpisode(h.epIdx, h.segIdx);
+        if (targetTime != null) {
+          player.addEventListener("loadedmetadata", () => {
+            player.currentTime = Math.min(Math.max(0, targetTime), Math.max(0, (player.duration || 1) - 0.1));
+            player.play().catch(() => {});
+          }, { once: true });
+        }
+      }
+    };
+  });
+}
+
+function openGlobalSearch() {
+  if (!searchModalEl) return;
+  searchModalEl.hidden = false;
+  if (searchInputEl) {
+    searchInputEl.focus();
+    searchInputEl.select();
+  }
+  renderGlobalSearchResults();
+}
+
+function closeGlobalSearch() {
+  if (searchModalEl) searchModalEl.hidden = true;
+}
+
+if (btnGlobalSearch) btnGlobalSearch.onclick = openGlobalSearch;
+if (btnCloseSearch) btnCloseSearch.onclick = closeGlobalSearch;
+if (searchModalEl) searchModalEl.onclick = (e) => { if (e.target === searchModalEl) closeGlobalSearch(); };
+if (searchInputEl) searchInputEl.oninput = renderGlobalSearchResults;
+document.querySelectorAll("#search-scope-pills .search-scope-btn").forEach((btn) => {
+  btn.onclick = () => {
+    searchScope = btn.dataset.scope || "all";
+    document.querySelectorAll("#search-scope-pills .search-scope-btn").forEach((b) => b.classList.toggle("active", b === btn));
+    renderGlobalSearchResults();
+  };
+});
+window.addEventListener("keydown", (e) => {
+  if ((e.metaKey || e.ctrlKey) && e.code === "KeyK") {
+    e.preventDefault();
+    if (searchModalEl && searchModalEl.hidden) openGlobalSearch();
+    else closeGlobalSearch();
+  } else if (e.key === "Escape" && searchModalEl && !searchModalEl.hidden) {
+    closeGlobalSearch();
+  }
+});
 
 var shortcutCtrl = createShortcutController({
   modalEl: document.getElementById("shortcuts-modal"),
@@ -2642,6 +3254,8 @@ const jyStripPeriodEl = document.getElementById("jy-strip-period");
 const jyExcludeFlaggedEl = document.getElementById("jy-exclude-flagged");
 const jyExcludeUnresolvedEl = document.getElementById("jy-exclude-unresolved");
 const jyAutoRefreshEl = document.getElementById("jy-auto-refresh");
+const jyAutoAudioEl = document.getElementById("jy-auto-audio");
+const jyAudioLibBadgeEl = document.getElementById("jy-audio-lib-badge");
 const jyMediaRootEl = document.getElementById("jy-media-root");
 const jyClipSummaryEl = document.getElementById("jy-clip-summary");
 const jyClipListEl = document.getElementById("jy-clip-list");
@@ -2664,6 +3278,7 @@ const jyBatchEpListEl = document.getElementById("jy-batch-ep-list");
 const btnJyBackups = document.getElementById("btn-jy-backups");
 const jyBackupsPanelEl = document.getElementById("jy-backups-panel");
 const btnJyBatchEmpty = document.getElementById("btn-jy-batch-empty");
+const btnJyBatchApproved = document.getElementById("btn-jy-batch-approved");
 const btnJyBatchTranscribe = document.getElementById("btn-jy-batch-transcribe");
 const jyProgressWrapEl = document.getElementById("jy-progress-wrap");
 const jyProgressFillEl = document.getElementById("jy-progress-fill");
@@ -2884,9 +3499,18 @@ async function refreshJianyingHealth(preferredProj = "") {
     const ffpState = res.ffprobe ? "ffprobe 就绪" : "未检测到 ffprobe";
     jyConnTextEl.textContent = `🟢 已连接本机剪映 12.0 引擎（127.0.0.1:18765）`;
     jyConnSubEl.textContent = `${ffpState} · ${jyState} · 草稿目录：${res.defaultDraftRoot || ""}`;
+    if (jyAudioLibBadgeEl) {
+      if (res.audioLibReady) {
+        jyAudioLibBadgeEl.hidden = false;
+        jyAudioLibBadgeEl.textContent = "音频库就绪";
+      } else {
+        jyAudioLibBadgeEl.hidden = true;
+      }
+    }
   } else {
     jyConnTextEl.textContent = `⚪ 未检测到本机剪映桥接服务（127.0.0.1:18765）`;
     jyConnSubEl.textContent = `可点击右侧复制终端启动命令，或直接使用左下角「导出离线交接包 (.zip)」。`;
+    if (jyAudioLibBadgeEl) jyAudioLibBadgeEl.hidden = true;
   }
   populateJyProjectSelect(preferredProj);
   updateJyProjectAndDupHints();
@@ -3157,6 +3781,7 @@ function persistJyModalSettings() {
     excludeFlagged: jyExcludeFlaggedEl.checked,
     excludeUnresolved: jyExcludeUnresolvedEl.checked,
     autoRefreshJianying: jyAutoRefreshEl ? jyAutoRefreshEl.checked : true,
+    autoAudio: jyAutoAudioEl ? jyAutoAudioEl.checked : false,
     mediaRoot: jyMediaRootEl.value.trim()
   });
 }
@@ -3316,6 +3941,7 @@ function openJianyingModal() {
   jyExcludeFlaggedEl.checked = saved.excludeFlagged !== false;
   jyExcludeUnresolvedEl.checked = Boolean(saved.excludeUnresolved);
   if (jyAutoRefreshEl) jyAutoRefreshEl.checked = saved.autoRefreshJianying !== false;
+  if (jyAutoAudioEl) jyAutoAudioEl.checked = Boolean(saved.autoAudio);
   jyMediaRootEl.value = saved.mediaRoot || "";
   jyResultBoxEl.hidden = true;
   jyResultBoxEl.innerHTML = "";
@@ -3922,6 +4548,23 @@ if (btnJyBatchEmpty) {
   };
 }
 
+if (btnJyBatchApproved) {
+  btnJyBatchApproved.onclick = () => {
+    let picked = 0;
+    jyBatchEpisodes.forEach((x) => {
+      const ep = DATA[x.epIdx];
+      const ok = ep && getEpisodeReviewState(ep) === "approved";
+      x.selected = Boolean(ok);
+      x.manualTarget = false;
+      if (x.selected) picked++;
+    });
+    computeBatchTimelineAssignments();
+    renderJyBatchEpList();
+    showOsd(picked ? `✅ 已仅选 ${picked} 集「已审过通过」分集` : "ℹ️ 目前还没有整集标为✅通过的分集");
+  };
+}
+if (jyAutoAudioEl) jyAutoAudioEl.onchange = persistJyModalSettings;
+
 if (btnJyBatchTranscribe) {
   btnJyBatchTranscribe.onclick = async () => {
     if (jyBatchTranscribeJob && jyBatchTranscribeJob.running) {
@@ -4253,6 +4896,7 @@ btnJyRunExport.onclick = async () => {
         aspectRatio: jyAspectEl.value,
         stripTrailingPeriod: jyStripPeriodEl.checked,
         autoRefreshJianying: autoRefreshFlag,
+        autoAudio: Boolean(jyAutoAudioEl && jyAutoAudioEl.checked),
         mediaRoot: jyMediaRootEl.value.trim(),
         asrLang: asrLangSel.value === "auto" ? "es" : asrLangSel.value,
         targetLang: targetLangSel.value || "zh-CN",
@@ -4263,14 +4907,18 @@ btnJyRunExport.onclick = async () => {
       if (jyProgressTextEl) jyProgressTextEl.textContent = `✅ 批量写入完成：${res.succeededCount}/${res.totalEpisodes} 集`;
       jyResultBoxEl.className = "jy-result-box ok";
       const rowsHtml = (res.results || [])
-        .map((r) => `<li><b>${escHtml(r.epCode)}</b> → 页签 <code>${escHtml(r.actualTimelineName)}</code>（${r.clipCount} 镜 · ${r.durationSec}s · 外语 ${r.foreignSubCount} / 中文 ${r.zhSubCount}）</li>`)
+        .map((r) => `<li><b>${escHtml(r.epCode)}</b> → 页签 <code>${escHtml(r.actualTimelineName)}</code>（${r.clipCount} 镜 · ${r.durationSec}s · 外语 ${r.foreignSubCount} / 中文 ${r.zhSubCount}${(r.bgmCount || r.sfxCount) ? ` · 🎵 BGM ${r.bgmCount || 0} / SFX ${r.sfxCount || 0}` : ""}）</li>`)
         .join("");
+      const audioSummaryHtml = (res.totalBgmCues || res.totalSfxCues)
+        ? `<div>• 🎵 自动配乐：全批共铺设 BGM <b>${res.totalBgmCues || 0}</b> 段 · 关键音效 <b>${res.totalSfxCues || 0}</b> 个</div>`
+        : "";
       const errHtml = (res.errors || []).length
         ? `<div style="color:var(--danger);margin-top:4px">失败 ${res.failedCount} 集：${res.errors.map((e) => `${escHtml(e.epCode)}(${escHtml(e.error)})`).join("；")}</div>`
         : "";
       jyResultBoxEl.innerHTML =
         `<div>✅ <b>批量导入完成：成功 ${res.succeededCount}/${res.totalEpisodes} 集</b>（共 ${res.totalClips} 镜 · ${res.totalDurationSec}s · 工程内现共 ${res.timelineCount} 条时间线）</div>` +
         `<div>• 工程目录：<code>${escHtml(res.projectDir)}</code></div>` +
+        audioSummaryHtml +
         `<ul style="margin:4px 0 4px 18px;padding:0">${rowsHtml}</ul>` +
         errHtml +
         renderJyAutoRefreshHtml(res);
@@ -4321,6 +4969,7 @@ btnJyRunExport.onclick = async () => {
       aspectRatio: jyAspectEl.value,
       stripTrailingPeriod: jyStripPeriodEl.checked,
       autoRefreshJianying: autoRefreshFlag,
+      autoAudio: Boolean(jyAutoAudioEl && jyAutoAudioEl.checked),
       mediaRoot: jyMediaRootEl.value.trim(),
       asrLang: asrLangSel.value === "auto" ? "es" : asrLangSel.value,
       targetLang: targetLangSel.value || "zh-CN",
@@ -4337,11 +4986,15 @@ btnJyRunExport.onclick = async () => {
     const modeTitle = res.mode === "created"
       ? "已新建剪映 12.0 多时间线工程"
       : (res.mode === "updated_timeline" ? `已写入选定时间线「${escHtml(res.actualTimelineName)}」` : "已成功追加新时间线");
+    const singleAudioLine = (res.bgmCount || res.sfxCount)
+      ? `<div>• 🎵 音频轨道：情绪 BGM <b>${res.bgmCount || 0}</b> 段 · 关键音效 <b>${res.sfxCount || 0}</b> 个</div>`
+      : "";
     jyResultBoxEl.innerHTML =
       `<div>✅ <b>${modeTitle}</b></div>` +
       `<div>• 工程目录：<code>${escHtml(res.projectDir)}</code></div>` +
       `<div>• 时间线页签：<b>${escHtml(res.actualTimelineName)}</b>${dupText}（共 ${res.timelineCount} 条时间线 · ${res.clipCount} 镜 · ${res.durationSec}s）</div>` +
       `<div>• 字幕轨道：外语主轨 <b>${res.foreignSubCount}</b> 条 · 中文参考副轨 <b>${res.zhSubCount}</b> 条</div>` +
+      singleAudioLine +
       renderJyAutoRefreshHtml(res);
     bindJyReopenButton();
     showOsd(`🎬 已写入剪映：${res.projectName} · ${res.actualTimelineName}`);

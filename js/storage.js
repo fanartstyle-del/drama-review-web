@@ -3,6 +3,8 @@
 const FLAGS_PREFIX = "drama_web_flags_v2::";
 const APPROVALS_PREFIX = "drama_web_approvals_v2::";
 const TRIMS_PREFIX = "drama_web_trims_v1::";
+const REVIEWS_PREFIX = "drama_web_reviews_v1::";
+const SCRIPT_EDITS_PREFIX = "drama_web_script_edits_v1::";
 const POS_PREFIX = "drama_web_pos_v2::";
 const SUB_STYLE_KEY = "drama_web_sub_style_v1";
 const PREFS_KEY = "drama_web_prefs_v1";
@@ -101,6 +103,73 @@ export function saveProjectTrims(dramaName, trims) {
   try {
     localStorage.setItem(dramaKey(TRIMS_PREFIX, dramaName), JSON.stringify(trims || {}));
   } catch (_e) {}
+}
+
+export function loadProjectReviews(dramaName) {
+  try {
+    const raw = JSON.parse(localStorage.getItem(dramaKey(REVIEWS_PREFIX, dramaName)) || "{}");
+    return (raw && typeof raw === "object" && !Array.isArray(raw)) ? raw : {};
+  } catch (_e) {
+    return {};
+  }
+}
+
+export function saveProjectReviews(dramaName, reviews) {
+  try {
+    localStorage.setItem(dramaKey(REVIEWS_PREFIX, dramaName), JSON.stringify(reviews || {}));
+  } catch (_e) {}
+}
+
+export function loadProjectScriptEdits(dramaName) {
+  try {
+    const raw = JSON.parse(localStorage.getItem(dramaKey(SCRIPT_EDITS_PREFIX, dramaName)) || "{}");
+    return (raw && typeof raw === "object" && !Array.isArray(raw)) ? raw : {};
+  } catch (_e) {
+    return {};
+  }
+}
+
+export function saveProjectScriptEdits(dramaName, edits) {
+  try {
+    localStorage.setItem(dramaKey(SCRIPT_EDITS_PREFIX, dramaName), JSON.stringify(edits || {}));
+  } catch (_e) {}
+}
+
+export function exportFullSiteBackup() {
+  const keys = {};
+  try {
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (!k || !k.startsWith("drama_web_")) continue;
+      keys[k] = localStorage.getItem(k);
+    }
+  } catch (_e) {}
+  return {
+    schema: "drama-review-site-backup-v1",
+    exportedAt: new Date().toISOString(),
+    origin: typeof location !== "undefined" ? location.origin : "",
+    keyCount: Object.keys(keys).length,
+    keys
+  };
+}
+
+export function importFullSiteBackup(rawObj) {
+  if (!rawObj || typeof rawObj !== "object" || rawObj.schema !== "drama-review-site-backup-v1") {
+    throw new Error("无效的全站搬家备份文件（缺少 drama-review-site-backup-v1 标识）");
+  }
+  const srcKeys = rawObj.keys;
+  if (!srcKeys || typeof srcKeys !== "object" || Array.isArray(srcKeys)) {
+    throw new Error("备份文件缺少有效 keys 数据");
+  }
+  let restoredKeysCount = 0;
+  Object.keys(srcKeys).forEach((k) => {
+    if (!k.startsWith("drama_web_")) return;
+    const val = srcKeys[k];
+    if (typeof val !== "string") return;
+    localStorage.setItem(k, val);
+    restoredKeysCount++;
+  });
+  return { ok: true, restoredKeysCount };
 }
 
 export function saveProjectPosition(dramaName, ep, seg) {
