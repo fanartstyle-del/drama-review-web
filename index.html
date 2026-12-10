@@ -115,6 +115,11 @@
         <button id="btn-prev">← 上一分场</button>
         <button id="btn-next">下一分场 →</button>
         <span id="version-bar"></span>
+        <span class="playback-toggles">
+          <label class="chk" title="播完本场自动切换下一分场"><input type="checkbox" id="auto-next" checked> 自动连播</label>
+          <label class="chk" title="播完本集末场自动切到下一集"><input type="checkbox" id="cross-ep"> 跨集连播</label>
+          <label class="chk" title="单场循环反复观看"><input type="checkbox" id="loop-one"> 单场循环</label>
+        </span>
         <button id="btn-cinema" title="一键收起左右侧栏进入影院专注模式 (W)">🖥 专注</button>
         <button id="btn-flag">⚑ 标记此场需重跑 (R)</button>
       </div>
@@ -256,12 +261,8 @@
       </div>
 
       <div class="settings-card">
-        <div class="settings-title">▶ 连播控制与字幕导出</div>
-        <div class="settings-row">
-          <label class="chk"><input type="checkbox" id="auto-next" checked> 自动连播</label>
-          <label class="chk"><input type="checkbox" id="cross-ep"> 跨集连播</label>
-          <label class="chk"><input type="checkbox" id="loop-one"> 单场循环</label>
-        </div>
+        <div class="settings-title">📄 字幕导出与使用说明</div>
+        <div style="font-size:12px;color:var(--muted)">连播、跨集、循环开关已直接放在视频下方控制栏。</div>
         <div class="settings-row">
           <button id="btn-export-srt" type="button">📄 导出当前集 .srt</button>
           <button id="btn-help" type="button">❓ 使用与原理说明</button>
