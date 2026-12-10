@@ -47,6 +47,9 @@ let activeVttUrl = "";
 let liveCache = {};
 let liveTaskSeq = 1;
 const liveTaskTokens = {};
+let lastActiveCueKey = "";
+let lastRenderedDlgSegKey = "";
+let manualScrollPauseUntil = 0;
 let flags = loadProjectFlags(currentDramaName);
 let approvals = loadProjectApprovals(currentDramaName);
 let prefs = loadPrefs();
@@ -74,6 +77,9 @@ const mirrorEl = document.getElementById("use-mirror");
 const speedSel = document.getElementById("speed-sel");
 const whisperStatusEl = document.getElementById("whisper-status");
 const transStatusEl = document.getElementById("trans-status-text");
+const dlgBoxEl = document.getElementById("cur-dialogues");
+const chkAutoScrollSubEl = document.getElementById("chk-auto-scroll-sub");
+const btnJumpActiveCueEl = document.getElementById("btn-jump-active-cue");
 const progressWrap = document.getElementById("model-progress-wrap");
 const progressBar = document.getElementById("model-progress-bar");
 const progressText = document.getElementById("model-progress-text");
@@ -583,15 +589,22 @@ function renderVersionBar(seg) {
 }
 
 function renderDialogues() {
-  const dlgBox = document.getElementById("cur-dialogues");
+  const dlgBox = dlgBoxEl || document.getElementById("cur-dialogues");
   const ep = DATA[curEpIdx];
   const seg = ep && ep.segments ? ep.segments[curSegIdx] : null;
   if (!seg) {
     dlgBox.innerHTML = "";
+    lastRenderedDlgSegKey = "";
+    lastActiveCueKey = "";
+    manualScrollPauseUntil = 0;
+    if (btnJumpActiveCueEl) btnJumpActiveCueEl.hidden = true;
     return;
   }
   const subSource = subSourceSel.value;
   const tl = targetLangSel.value || "zh-CN";
+  const segKey = `${seg.segment_id}::${subSource}`;
+  const sameSeg = segKey === lastRenderedDlgSegKey;
+  const prevScrollTop = sameSeg ? dlgBox.scrollTop : 0;
   const liveEntry = getLiveEntry(seg);
   const showLive = ["live", "compare", "ext_raw"].includes(subSource);
   let html = "";
@@ -647,12 +660,20 @@ function renderDialogues() {
   }
 
   dlgBox.innerHTML = html;
+  dlgBox.scrollTop = prevScrollTop;
+  lastRenderedDlgSegKey = segKey;
+  lastActiveCueKey = "";
+  if (!sameSeg) {
+    manualScrollPauseUntil = 0;
+  }
+
   dlgBox.querySelectorAll(".live-dlg-line").forEach((el) => {
     el.onclick = () => {
       if (!seg.available) return;
       player.currentTime = Math.max(0, parseFloat(el.dataset.start || "0"));
       if (player.paused) player.play().catch(() => {});
-      updateActiveDialogue();
+      manualScrollPauseUntil = 0;
+      updateActiveDialogue({ forceScroll: true });
     };
   });
   dlgBox.querySelectorAll(".script-dlg-line").forEach((el) => {
@@ -663,12 +684,86 @@ function renderDialogues() {
       const dur = (Number.isFinite(player.duration) && player.duration > 0) ? player.duration : (seg.duration || 1);
       player.currentTime = Math.min(dur - 0.1, Math.max(0, d.start_ratio * dur));
       if (player.paused) player.play().catch(() => {});
-      updateActiveDialogue();
+      manualScrollPauseUntil = 0;
+      updateActiveDialogue({ forceScroll: true });
     };
   });
 }
 
-function updateActiveDialogue() {
+function getDialogueScrollContainer() {
+  if (dlgBoxEl && dlgBoxEl.scrollHeight > dlgBoxEl.clientHeight + 2) {
+    return dlgBoxEl;
+  }
+  const segInfo = dlgBoxEl ? dlgBoxEl.closest(".seg-info") : null;
+  if (segInfo && segInfo.scrollHeight > segInfo.clientHeight + 2) {
+    return segInfo;
+  }
+  return dlgBoxEl;
+}
+
+function scrollDialogueIntoView(node, { instant = false } = {}) {
+  const container = getDialogueScrollContainer();
+  if (!container || !node) return;
+  const boxRect = container.getBoundingClientRect();
+  const nodeRect = node.getBoundingClientRect();
+  const relTop = nodeRect.top - boxRect.top + container.scrollTop;
+  const maxTop = Math.max(0, container.scrollHeight - container.clientHeight);
+  const targetTop = Math.max(0, Math.min(maxTop, relTop - (container.clientHeight - nodeRect.height) / 2));
+  if (Math.abs(container.scrollTop - targetTop) > 2) {
+    container.scrollTo({ top: targetTop, behavior: instant ? "auto" : "smooth" });
+  }
+}
+
+function isDialogueNodeOutOfView(node) {
+  const container = getDialogueScrollContainer();
+  if (!container || !node) return false;
+  const boxRect = container.getBoundingClientRect();
+  const nodeRect = node.getBoundingClientRect();
+  return nodeRect.top < boxRect.top + 4 || nodeRect.bottom > boxRect.bottom - 4;
+}
+
+function findActiveLiveIndex(items, t) {
+  let hit = -1;
+  for (let i = 0; i < items.length; i++) {
+    if (t >= items[i].start && t <= items[i].end) hit = i;
+  }
+  if (hit >= 0) return hit;
+  for (let i = 0; i < items.length; i++) {
+    if (t >= items[i].start - 0.08 && t <= items[i].end + 0.18) return i;
+  }
+  return -1;
+}
+
+function findActiveScriptIndex(dialogues, ratio) {
+  let hit = -1;
+  for (let i = 0; i < dialogues.length; i++) {
+    if (ratio >= dialogues[i].start_ratio && ratio <= dialogues[i].end_ratio) hit = i;
+  }
+  return hit;
+}
+
+function syncActiveDialogueScroll(activeNode, cueKey, { forceScroll = false, instantScroll = false } = {}) {
+  if (!activeNode || !cueKey) {
+    lastActiveCueKey = "";
+    if (btnJumpActiveCueEl) btnJumpActiveCueEl.hidden = true;
+    return;
+  }
+  if (forceScroll) {
+    manualScrollPauseUntil = 0;
+  }
+  const autoEnabled = prefs.autoScrollSubtitles !== false;
+  const pausedByUser = Date.now() < manualScrollPauseUntil;
+  if (forceScroll || (autoEnabled && !pausedByUser && cueKey !== lastActiveCueKey)) {
+    scrollDialogueIntoView(activeNode, { instant: instantScroll });
+    lastActiveCueKey = cueKey;
+    if (btnJumpActiveCueEl) btnJumpActiveCueEl.hidden = true;
+  } else if (btnJumpActiveCueEl) {
+    const shouldShowJump = pausedByUser || (!autoEnabled && isDialogueNodeOutOfView(activeNode));
+    btnJumpActiveCueEl.hidden = !shouldShowJump;
+  }
+}
+
+function updateActiveDialogue({ forceScroll = false, instantScroll = false } = {}) {
   const mode = subModeSel.value;
   const subSource = subSourceSel.value;
   const tl = targetLangSel.value || "zh-CN";
@@ -677,25 +772,52 @@ function updateActiveDialogue() {
   const liveNodes = document.querySelectorAll("#cur-dialogues .live-dlg-line");
   const scriptNodes = document.querySelectorAll("#cur-dialogues .script-dlg-line");
 
-  if (!seg || !seg.available || mode === "off" || player.style.display === "none") {
+  if (!seg || !seg.available || player.style.display === "none") {
     subOverlay.style.display = "none";
     liveNodes.forEach((n) => n.classList.remove("active"));
     scriptNodes.forEach((n) => n.classList.remove("active"));
+    syncActiveDialogueScroll(null, "");
     return;
   }
 
+  const t = player.currentTime || 0;
+  const dur = (Number.isFinite(player.duration) && player.duration > 0) ? player.duration : (seg.duration || 1);
+  const ratio = Math.min(1, Math.max(0, t / dur));
   const liveEntry = getLiveEntry(seg);
-  if (["live", "compare", "ext_raw"].includes(subSource)) {
-    const t = player.currentTime || 0;
-    const items = (liveEntry && liveEntry.items) || [];
-    let activeIdx = -1;
-    for (let i = 0; i < items.length; i++) {
-      if (t >= items[i].start - 0.08 && t <= items[i].end + 0.18) {
-        activeIdx = i;
-        break;
-      }
-    }
-    liveNodes.forEach((n, i) => n.classList.toggle("active", i === activeIdx));
+  const useLive = ["live", "compare", "ext_raw"].includes(subSource);
+  const useScript = subSource === "script" || subSource === "compare" || !useLive;
+
+  let activeIdx = -1;
+  const items = (liveEntry && liveEntry.items) || [];
+  if (useLive && items.length) {
+    activeIdx = findActiveLiveIndex(items, t);
+  }
+  liveNodes.forEach((n, i) => n.classList.toggle("active", i === activeIdx));
+
+  let sIdx = -1;
+  const dialogues = (seg.dialogues && seg.dialogues.length) ? seg.dialogues : [];
+  if (dialogues.length && (useScript || (!items.length && !(liveEntry && liveEntry.status === "done")))) {
+    sIdx = findActiveScriptIndex(dialogues, ratio);
+  }
+  scriptNodes.forEach((n, i) => n.classList.toggle("active", i === sIdx));
+
+  let activeNode = null;
+  let cueKey = "";
+  if (activeIdx >= 0 && liveNodes[activeIdx]) {
+    activeNode = liveNodes[activeIdx];
+    cueKey = `${seg.segment_id}::${subSource}::live::${activeIdx}`;
+  } else if (sIdx >= 0 && scriptNodes[sIdx]) {
+    activeNode = scriptNodes[sIdx];
+    cueKey = `${seg.segment_id}::${subSource}::script::${sIdx}`;
+  }
+  syncActiveDialogueScroll(activeNode, cueKey, { forceScroll, instantScroll });
+
+  if (mode === "off") {
+    subOverlay.style.display = "none";
+    return;
+  }
+
+  if (useLive) {
     if (activeIdx >= 0) {
       const it = items[activeIdx];
       const tr = getLiveItemTranslation(it, tl);
@@ -722,25 +844,11 @@ function updateActiveDialogue() {
     }
   }
 
-  if (!seg.dialogues || !seg.dialogues.length) {
+  if (!dialogues.length || sIdx < 0) {
     subOverlay.style.display = "none";
     return;
   }
-  const dur = (Number.isFinite(player.duration) && player.duration > 0) ? player.duration : (seg.duration || 1);
-  const ratio = Math.min(1, Math.max(0, (player.currentTime || 0) / dur));
-  let sIdx = -1;
-  for (let i = 0; i < seg.dialogues.length; i++) {
-    if (ratio >= seg.dialogues[i].start_ratio && ratio <= seg.dialogues[i].end_ratio) {
-      sIdx = i;
-      break;
-    }
-  }
-  scriptNodes.forEach((n, i) => n.classList.toggle("active", i === sIdx));
-  if (sIdx < 0) {
-    subOverlay.style.display = "none";
-    return;
-  }
-  const d = seg.dialogues[sIdx];
+  const d = dialogues[sIdx];
   const tr = resolveScriptTranslation(d);
   const spkHtml = d.speaker ? `<span class="sub-spk">${escHtml(d.speaker)}：</span>` : "";
   const main = tr || d.es;
@@ -958,9 +1066,31 @@ player.addEventListener("loadedmetadata", () => {
   if (typeof renderTimelinePins === "function") renderTimelinePins();
 });
 player.addEventListener("seeked", () => {
-  updateActiveDialogue();
+  updateActiveDialogue({ forceScroll: true });
   if (typeof updateTimelinePlayhead === "function") updateTimelinePlayhead();
 });
+
+function pauseAutoScrollByUser() {
+  manualScrollPauseUntil = Date.now() + 5000;
+  if (btnJumpActiveCueEl && document.querySelector("#cur-dialogues .dlg-line.active")) {
+    btnJumpActiveCueEl.hidden = false;
+  }
+}
+
+[dlgBoxEl, dlgBoxEl ? dlgBoxEl.closest(".seg-info") : null].filter(Boolean).forEach((el) => {
+  el.addEventListener("wheel", pauseAutoScrollByUser, { passive: true });
+  el.addEventListener("touchmove", pauseAutoScrollByUser, { passive: true });
+  el.addEventListener("pointerdown", (e) => {
+    if (e.offsetX > el.clientWidth - 16) pauseAutoScrollByUser();
+  });
+});
+
+if (btnJumpActiveCueEl) {
+  btnJumpActiveCueEl.onclick = () => {
+    manualScrollPauseUntil = 0;
+    updateActiveDialogue({ forceScroll: true });
+  };
+}
 player.addEventListener("ended", () => {
   subOverlay.style.display = "none";
   if (document.getElementById("loop-one").checked) return;
@@ -1634,6 +1764,7 @@ const prefReviewerEl = document.getElementById("pref-reviewer");
 const prefCustomChipsEl = document.getElementById("pref-custom-chips");
 const prefAutoPauseEl = document.getElementById("pref-auto-pause");
 const prefShowOsdEl = document.getElementById("pref-show-osd");
+const prefAutoScrollSubEl = document.getElementById("pref-auto-scroll-sub");
 
 function hexToRgb(hex) {
   const m = /^#?([a-f\d]{2})([a-f\d]{2})([a-f\d]{2})$/i.exec(String(hex || "").trim());
@@ -1697,6 +1828,9 @@ function applyPrefs(nextPrefs) {
   prefCustomChipsEl.value = (prefs.customChips || []).join(", ");
   prefAutoPauseEl.checked = prefs.autoPauseOnApproval !== false;
   prefShowOsdEl.checked = prefs.showOsd !== false;
+  const autoScrollOn = prefs.autoScrollSubtitles !== false;
+  if (chkAutoScrollSubEl) chkAutoScrollSubEl.checked = autoScrollOn;
+  if (prefAutoScrollSubEl) prefAutoScrollSubEl.checked = autoScrollOn;
   renderRegenChips();
 }
 
@@ -1737,6 +1871,15 @@ prefCustomChipsEl.onchange = () => {
 };
 prefAutoPauseEl.onchange = () => updatePrefs({ autoPauseOnApproval: prefAutoPauseEl.checked });
 prefShowOsdEl.onchange = () => updatePrefs({ showOsd: prefShowOsdEl.checked });
+function setAutoScrollSubtitles(enabled) {
+  updatePrefs({ autoScrollSubtitles: Boolean(enabled) });
+  if (enabled) {
+    manualScrollPauseUntil = 0;
+    updateActiveDialogue({ forceScroll: true });
+  }
+}
+if (chkAutoScrollSubEl) chkAutoScrollSubEl.onchange = () => setAutoScrollSubtitles(chkAutoScrollSubEl.checked);
+if (prefAutoScrollSubEl) prefAutoScrollSubEl.onchange = () => setAutoScrollSubtitles(prefAutoScrollSubEl.checked);
 
 document.getElementById("btn-reset-appearance").onclick = () => {
   updatePrefs({ ...DEFAULT_PREFS, customChips: [...DEFAULT_PREFS.customChips] });

@@ -17,7 +17,8 @@ export const DEFAULT_PREFS = {
   reviewerName: "",
   customChips: ["人物穿帮", "嘴型不对", "配音异常", "眼神看镜头", "画面畸变"],
   autoPauseOnApproval: true,
-  showOsd: true
+  showOsd: true,
+  autoScrollSubtitles: true
 };
 
 const DB_NAME = "drama_review_asr_db";
@@ -122,6 +123,7 @@ export function loadPrefs() {
       }
       if (typeof raw.autoPauseOnApproval === "boolean") out.autoPauseOnApproval = raw.autoPauseOnApproval;
       if (typeof raw.showOsd === "boolean") out.showOsd = raw.showOsd;
+      if (typeof raw.autoScrollSubtitles === "boolean") out.autoScrollSubtitles = raw.autoScrollSubtitles;
     }
   } catch (_e) {}
   return out;

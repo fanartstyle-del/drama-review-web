@@ -133,6 +133,12 @@
         <div class="summary-box notranslate" translate="no" id="cur-summary" hidden></div>
         <div class="trans-panel notranslate" translate="no">
           <span id="trans-status-text">选好本地视频后自动启动真·音轨实时听译与翻译</span>
+          <div class="dlg-follow-controls">
+            <button type="button" id="btn-jump-active-cue" class="dlg-follow-jump" hidden title="滚动定位到当前播放的台词">↩ 定位当前句</button>
+            <label class="chk dlg-follow-toggle" title="播放时自动滚动并高亮当前正在说的台词">
+              <input type="checkbox" id="chk-auto-scroll-sub" checked> 自动跟随
+            </label>
+          </div>
         </div>
         <div class="dlg-box" id="cur-dialogues"></div>
         <div class="note-section notranslate" translate="no">
@@ -365,6 +371,7 @@
         </label>
         <label class="chk"><input type="checkbox" id="pref-auto-pause" checked> 打审批批注时自动暂停视频</label>
         <label class="chk"><input type="checkbox" id="pref-show-osd" checked> 操作快捷键时显示画面 OSD 提示</label>
+        <label class="chk"><input type="checkbox" id="pref-auto-scroll-sub" checked> 播放时侧边台词栏自动跟随滚动</label>
       </div>
     </div>
   </div>
