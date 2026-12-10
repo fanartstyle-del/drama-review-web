@@ -94,6 +94,7 @@ html[data-theme="daylight"] {
 }
 
 * { box-sizing: border-box; }
+[hidden] { display: none !important; }
 
 html, body {
   margin: 0;
@@ -1197,6 +1198,41 @@ kbd.sc-kbd {
   justify-content: flex-end;
   gap: 8px;
   flex-wrap: wrap;
+}
+.jy-mode-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+  flex-wrap: wrap;
+}
+.jy-batch-actions {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.jy-batch-actions button { padding: 2px 8px; font-size: 11px; }
+.jy-ep-row {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 7px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  font-size: 11.5px;
+}
+.jy-ep-row.excluded { opacity: 0.52; }
+.jy-ep-head {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.jy-ep-head select {
+  max-width: 175px;
+  font-size: 11px;
+  padding: 2px 6px;
 }
 
 .welcome-resume {

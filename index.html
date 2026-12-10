@@ -422,6 +422,14 @@
       <button type="button" id="btn-jy-copy-cmd">📋 复制启动命令</button>
     </div>
 
+    <div class="jy-mode-bar">
+      <div class="mode-tabs">
+        <button type="button" id="tab-jy-single" class="mode-tab active">🎬 单集导入（可调镜序）</button>
+        <button type="button" id="tab-jy-batch" class="mode-tab">📚 批量多集导入 (<span id="jy-batch-ep-count">0</span>)</button>
+      </div>
+      <span id="jy-mode-desc" class="jy-banner-sub">一次导入多集可按集号自动填入对应空白时间线</span>
+    </div>
+
     <div class="jy-grid">
       <div class="settings-card">
         <div class="settings-title">📁 剪映工程、多时间线与字幕轨</div>
@@ -437,19 +445,33 @@
         </label>
         <div id="jy-project-hint" class="jy-field-hint">首次导出将新建剪映草稿工程；同剧后续集自动追加时间线。</div>
 
-        <label class="settings-slider" id="jy-timeline-select-wrap" hidden>
-          <span>选择写入的时间线页签</span>
-          <select id="jy-timeline-select">
-            <option value="__append__">➕ 新建时间线页签（追加到末尾）</option>
-          </select>
-        </label>
-        <div id="jy-new-tl-wrap">
-          <label class="settings-slider">
-            <span>新建时间线页签名称</span>
-            <input type="text" id="jy-timeline-name" class="settings-input" placeholder="例如：EP01">
+        <div id="jy-single-tl-section">
+          <label class="settings-slider" id="jy-timeline-select-wrap" hidden>
+            <span>选择写入的时间线页签</span>
+            <select id="jy-timeline-select">
+              <option value="__append__">➕ 新建时间线页签（追加到末尾）</option>
+            </select>
           </label>
+          <div id="jy-new-tl-wrap">
+            <label class="settings-slider">
+              <span>新建时间线页签名称</span>
+              <input type="text" id="jy-timeline-name" class="settings-input" placeholder="例如：EP01">
+            </label>
+          </div>
+          <div id="jy-dup-hint" class="jy-field-hint" hidden></div>
         </div>
-        <div id="jy-dup-hint" class="jy-field-hint" hidden></div>
+
+        <div id="jy-batch-tl-section" hidden>
+          <label class="settings-slider">
+            <span>批量时间线分配方式</span>
+            <select id="jy-batch-map-mode">
+              <option value="smart_empty" selected>✨ 智能按集号匹配空白时间线（未匹配则追加）</option>
+              <option value="sequential_empty">📑 按顺序依次填入现有空白时间线</option>
+              <option value="append_ep">➕ 全部按集号（EP01/EP02...）追加新建时间线</option>
+            </select>
+          </label>
+          <div class="jy-field-hint">右侧可逐集核对或手动指定每集要写入的目标时间线。</div>
+        </div>
 
         <div class="jy-two-col">
           <label class="settings-slider">
@@ -488,10 +510,21 @@
         </label>
       </div>
 
-      <div class="settings-card">
+      <div class="settings-card" id="jy-single-clips-pane">
         <div class="settings-title">🎞 本集入选镜头与拼接顺序（按物理时长重算字幕）</div>
         <div id="jy-clip-summary" class="jy-summary-bar">-</div>
         <div id="jy-clip-list" class="jy-clip-list"></div>
+      </div>
+
+      <div class="settings-card" id="jy-batch-eps-pane" hidden>
+        <div class="settings-title">📚 勾选要批量导入的分集与目标时间线</div>
+        <div class="jy-batch-actions">
+          <button type="button" id="btn-jy-batch-all">全选</button>
+          <button type="button" id="btn-jy-batch-from-cur">当前集及之后</button>
+          <button type="button" id="btn-jy-batch-none">清空</button>
+        </div>
+        <div id="jy-batch-summary" class="jy-summary-bar">-</div>
+        <div id="jy-batch-ep-list" class="jy-clip-list"></div>
       </div>
     </div>
 

@@ -79,6 +79,21 @@ export async function exportViaJianyingBridge(payload) {
   return data;
 }
 
+export async function exportBatchViaJianyingBridge(payload) {
+  const resp = await fetch(`${JY_BRIDGE_URL}/api/export-batch-to-jianying`, {
+    method: "POST",
+    mode: "cors",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload)
+  });
+  const data = await resp.json().catch(() => null);
+  if (!resp.ok || !data || !data.ok) {
+    throw new Error((data && data.error) || `批量导出返回 HTTP ${resp.status}`);
+  }
+  markBridgeSeen(true);
+  return data;
+}
+
 export async function measureFileDurationSec(file, fallbackSec = 0) {
   if (!file) return Math.max(0.5, Number(fallbackSec || 0));
   return new Promise((resolve) => {
@@ -204,22 +219,13 @@ export function createZipBlob(entries) {
   return new Blob([...localParts, ...centralParts, eocd], { type: "application/zip" });
 }
 
-export function buildOfflineExportBundle({
-  dramaName,
-  projectName,
-  timelineName,
-  clipsWithDuration,
-  subtitleMode = "bilingual",
-  stripTrailingPeriod = true,
-  asrLang = "es",
-  targetLang = "zh-CN"
-}) {
+function computeEpisodeOfflineData({ clipsWithDuration, stripTrailingPeriod = true }) {
   let cursor = 0;
   const foreignRows = [];
   const zhRows = [];
   const cutSheetClips = [];
 
-  clipsWithDuration.forEach((clip, idx) => {
+  (clipsWithDuration || []).forEach((clip, idx) => {
     const dur = Math.max(0.5, Number(clip.durationSec || 0));
     const shiftedCues = [];
 
@@ -253,16 +259,34 @@ export function buildOfflineExportBundle({
     cursor += dur;
   });
 
-  const foreignSrt = clampTrackAndFormatSrt(foreignRows);
-  const zhSrt = clampTrackAndFormatSrt(zhRows);
+  return {
+    durationSec: Number(cursor.toFixed(3)),
+    foreignSrt: clampTrackAndFormatSrt(foreignRows),
+    zhSrt: clampTrackAndFormatSrt(zhRows),
+    foreignCount: foreignRows.length,
+    zhCount: zhRows.length,
+    cutSheetClips
+  };
+}
 
+export function buildOfflineExportBundle({
+  dramaName,
+  projectName,
+  timelineName,
+  clipsWithDuration,
+  subtitleMode = "bilingual",
+  stripTrailingPeriod = true,
+  asrLang = "es",
+  targetLang = "zh-CN"
+}) {
+  const data = computeEpisodeOfflineData({ clipsWithDuration, stripTrailingPeriod });
   const safePrefix = String(timelineName || "EP01").replace(/[\\/:*?"<>|]/g, "_");
   const files = [];
-  if (subtitleMode !== "zh_only" && foreignSrt) {
-    files.push({ name: `${safePrefix}_外语成片主轨.srt`, content: foreignSrt });
+  if (subtitleMode !== "zh_only" && data.foreignSrt) {
+    files.push({ name: `${safePrefix}_外语成片主轨.srt`, content: data.foreignSrt });
   }
-  if (subtitleMode !== "foreign_only" && zhSrt) {
-    files.push({ name: `${safePrefix}_中文参考副轨.srt`, content: zhSrt });
+  if (subtitleMode !== "foreign_only" && data.zhSrt) {
+    files.push({ name: `${safePrefix}_中文参考副轨.srt`, content: data.zhSrt });
   }
   files.push({
     name: "cut_sheet.json",
@@ -277,8 +301,8 @@ export function buildOfflineExportBundle({
         stripTrailingPeriod,
         asrLang,
         targetLang,
-        totalDurationSec: Number(cursor.toFixed(3)),
-        clips: cutSheetClips
+        totalDurationSec: data.durationSec,
+        clips: data.cutSheetClips
       },
       null,
       2
@@ -288,9 +312,79 @@ export function buildOfflineExportBundle({
   return {
     zipBlob: createZipBlob(files),
     fileName: `${String(projectName || dramaName || "短剧").replace(/[\\/:*?"<>|]/g, "_")}_${safePrefix}_剪映离线交接包.zip`,
-    durationSec: Number(cursor.toFixed(2)),
-    foreignCount: foreignRows.length,
-    zhCount: zhRows.length,
+    durationSec: Number(data.durationSec.toFixed(2)),
+    foreignCount: data.foreignCount,
+    zhCount: data.zhCount,
+    fileNames: files.map((f) => f.name)
+  };
+}
+
+export function buildOfflineBatchExportBundle({
+  dramaName,
+  projectName,
+  episodesWithDurations,
+  subtitleMode = "bilingual",
+  stripTrailingPeriod = true,
+  asrLang = "es",
+  targetLang = "zh-CN"
+}) {
+  const files = [];
+  const episodeSheets = [];
+  let totalDurationSec = 0;
+  let totalForeign = 0;
+  let totalZh = 0;
+
+  (episodesWithDurations || []).forEach((ep) => {
+    const tlLabel = ep.timelineName || ep.epCode || "EP01";
+    const safePrefix = String(tlLabel).replace(/[\\/:*?"<>|]/g, "_");
+    const data = computeEpisodeOfflineData({ clipsWithDuration: ep.clipsWithDuration, stripTrailingPeriod });
+    if (subtitleMode !== "zh_only" && data.foreignSrt) {
+      files.push({ name: `${safePrefix}_外语成片主轨.srt`, content: data.foreignSrt });
+    }
+    if (subtitleMode !== "foreign_only" && data.zhSrt) {
+      files.push({ name: `${safePrefix}_中文参考副轨.srt`, content: data.zhSrt });
+    }
+    totalDurationSec += data.durationSec;
+    totalForeign += data.foreignCount;
+    totalZh += data.zhCount;
+    episodeSheets.push({
+      epCode: ep.epCode,
+      timelineName: tlLabel,
+      totalDurationSec: data.durationSec,
+      foreignCount: data.foreignCount,
+      zhCount: data.zhCount,
+      clips: data.cutSheetClips
+    });
+  });
+
+  files.push({
+    name: "batch_cut_sheet.json",
+    content: JSON.stringify(
+      {
+        schema: "drama-review-batch-cut-sheet-v1",
+        exportedAt: new Date().toISOString(),
+        dramaName,
+        projectName,
+        subtitleMode,
+        stripTrailingPeriod,
+        asrLang,
+        targetLang,
+        totalDurationSec: Number(totalDurationSec.toFixed(3)),
+        episodes: episodeSheets
+      },
+      null,
+      2
+    )
+  });
+
+  const safeProj = String(projectName || dramaName || "短剧").replace(/[\\/:*?"<>|]/g, "_");
+  return {
+    zipBlob: createZipBlob(files),
+    fileName: `${safeProj}_批量${episodeSheets.length}集_剪映离线交接包.zip`,
+    episodeCount: episodeSheets.length,
+    durationSec: Number(totalDurationSec.toFixed(2)),
+    foreignCount: totalForeign,
+    zhCount: totalZh,
     fileNames: files.map((f) => f.name)
   };
 }
