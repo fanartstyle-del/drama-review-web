@@ -134,13 +134,24 @@
         </div>
       </div>
 
-      <div class="timeline-bar notranslate" translate="no" id="timeline-bar" title="本场审批打点时间轴（点击彩色标记点可直接跳秒）">
+      <div class="timeline-bar notranslate" translate="no" id="timeline-bar" title="逐帧实时拉拽时间轴（按住拖动可逐帧定位，按住 Shift 10倍精调，滚轮微调单帧）">
+        <div class="timeline-step-group">
+          <button type="button" id="btn-frame-prev" class="timeline-step-btn" title="后退 1 帧 (,)">◀1帧</button>
+          <button type="button" id="btn-frame-next" class="timeline-step-btn" title="前进 1 帧 (.)">1帧▶</button>
+          <span class="timeline-timecode" id="timeline-timecode" title="当前时间 / 总时长 · 当前帧号">00:00.00 / 00:00.00 · F0</span>
+        </div>
         <div class="timeline-track" id="timeline-track">
           <div class="timeline-trim-range" id="timeline-trim-range" hidden></div>
           <div class="timeline-playhead" id="timeline-playhead"></div>
+          <div class="timeline-hover-line" id="timeline-hover-line" hidden></div>
           <div class="timeline-pins" id="timeline-pins"></div>
+          <div class="timeline-thumb" id="timeline-thumb"></div>
+          <div class="timeline-tooltip" id="timeline-tooltip" hidden></div>
         </div>
-        <span class="timeline-summary" id="timeline-summary">打点 0</span>
+        <div class="timeline-right-meta">
+          <button type="button" id="btn-fps-cycle" class="timeline-fps-btn" title="自动侦测视频帧率，点击可手动切换 24/25/30/60fps">25fps</button>
+          <span class="timeline-summary" id="timeline-summary">打点 0</span>
+        </div>
       </div>
 
       <div class="controls-bar notranslate" translate="no">

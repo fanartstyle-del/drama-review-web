@@ -1277,7 +1277,7 @@ function syncActiveDialogueScroll(activeNode, cueKey, { forceScroll = false, ins
   }
 }
 
-function updateActiveDialogue({ forceScroll = false, instantScroll = false } = {}) {
+function updateActiveDialogue({ forceScroll = false, instantScroll = false, timeOverride = null } = {}) {
   const mode = subModeSel.value;
   const subSource = subSourceSel.value;
   const tl = targetLangSel.value || "zh-CN";
@@ -1294,7 +1294,7 @@ function updateActiveDialogue({ forceScroll = false, instantScroll = false } = {
     return;
   }
 
-  const t = player.currentTime || 0;
+  const t = Number.isFinite(timeOverride) ? Math.max(0, timeOverride) : (player.currentTime || 0);
   const dur = (Number.isFinite(player.duration) && player.duration > 0) ? player.duration : (seg.duration || 1);
   const ratio = Math.min(1, Math.max(0, t / dur));
   const liveEntry = getLiveEntry(seg);
@@ -1936,26 +1936,34 @@ function syncAbPlayer(forceTime = false) {
 }
 
 player.addEventListener("timeupdate", () => {
-  updateActiveDialogue();
-  if (typeof updateTimelinePlayhead === "function") updateTimelinePlayhead();
+  if (!isScrubbing) {
+    updateActiveDialogue();
+    if (typeof updateTimelinePlayhead === "function") updateTimelinePlayhead();
+  }
   syncAbPlayer(false);
 });
 player.addEventListener("loadedmetadata", () => {
+  if (typeof resetFpsDetection === "function") resetFpsDetection();
   updateActiveDialogue();
   if (typeof renderTimelinePins === "function") renderTimelinePins();
 });
 player.addEventListener("seeked", () => {
-  updateActiveDialogue({ forceScroll: true });
-  if (typeof updateTimelinePlayhead === "function") updateTimelinePlayhead();
+  if (typeof onPlayerSeekedScrub === "function") onPlayerSeekedScrub();
+  const displayT = isScrubbing && scrubDisplayTime !== null ? scrubDisplayTime : null;
+  updateActiveDialogue({ forceScroll: true, timeOverride: displayT });
+  if (typeof updateTimelinePlayhead === "function") updateTimelinePlayhead(displayT);
   syncAbPlayer(true);
 });
 player.addEventListener("play", () => {
+  if (typeof startPlayheadRaf === "function") startPlayheadRaf();
+  if (typeof startFpsProbe === "function") startFpsProbe();
   if (abCompareActive && playerB && playerB.src) {
     syncAbPlayer(true);
     playerB.play().catch(() => {});
   }
 });
 player.addEventListener("pause", () => {
+  if (typeof stopPlayheadRaf === "function") stopPlayheadRaf();
   if (abCompareActive && playerB) playerB.pause();
 });
 player.addEventListener("ratechange", () => {
@@ -1984,6 +1992,7 @@ if (btnJumpActiveCueEl) {
   };
 }
 player.addEventListener("ended", () => {
+  if (typeof stopPlayheadRaf === "function") stopPlayheadRaf();
   subOverlay.style.display = "none";
   if (document.getElementById("loop-one").checked) return;
   if (!document.getElementById("auto-next").checked) return;
@@ -2398,18 +2407,167 @@ function getCurrentSegDuration(seg) {
   return (seg && seg.duration > 0) ? seg.duration : 10;
 }
 
-function updateTimelinePlayhead() {
+const FPS_CYCLE_OPTIONS = [0, 24, 25, 30, 60];
+const STANDARD_FPS_LIST = [23.976, 24, 25, 29.97, 30, 50, 60];
+let detectedFps = 25;
+let manualFps = 0;
+let fpsSamples = [];
+let fpsProbeActive = false;
+let fpsRvfcId = null;
+let lastFrameMediaTime = null;
+let playheadRafId = null;
+
+let isScrubbing = false;
+let wasPlayingBeforeScrub = false;
+let scrubSeekInFlight = false;
+let pendingScrubTime = null;
+let scrubWatchdogTimer = null;
+let scrubDisplayTime = null;
+let scrubShiftHeld = false;
+let scrubAnchorClientX = 0;
+let scrubAnchorTime = 0;
+
+function getEffectiveFps() {
+  return manualFps > 0 ? manualFps : detectedFps;
+}
+
+function updateFpsLabel() {
+  const btn = document.getElementById("btn-fps-cycle");
+  if (!btn) return;
+  if (manualFps > 0) {
+    btn.textContent = `${manualFps}fps`;
+    btn.title = `当前手动锁定 ${manualFps}fps，点击切换 (自动/24/25/30/60)`;
+  } else {
+    const lbl = Number.isInteger(detectedFps) ? detectedFps : Number(detectedFps.toFixed(2));
+    btn.textContent = `${lbl}fps`;
+    btn.title = `自动侦测帧率 ${lbl}fps，点击可手动切换 24/25/30/60fps`;
+  }
+}
+
+function resetFpsDetection() {
+  detectedFps = 25;
+  fpsSamples = [];
+  lastFrameMediaTime = null;
+  if (fpsRvfcId && typeof player.cancelVideoFrameCallback === "function") {
+    try { player.cancelVideoFrameCallback(fpsRvfcId); } catch (_e) {}
+  }
+  fpsRvfcId = null;
+  fpsProbeActive = false;
+  updateFpsLabel();
+}
+
+function snapStandardFps(rawFps) {
+  let best = Math.round(rawFps);
+  let bestDiff = Infinity;
+  for (const std of STANDARD_FPS_LIST) {
+    const diff = Math.abs(rawFps - std) / std;
+    if (diff < 0.045 && diff < bestDiff) {
+      best = std;
+      bestDiff = diff;
+    }
+  }
+  return Math.max(12, Math.min(120, best));
+}
+
+function startFpsProbe() {
+  if (fpsProbeActive || typeof player.requestVideoFrameCallback !== "function") return;
+  if (fpsSamples.length >= 16) return;
+  fpsProbeActive = true;
+  lastFrameMediaTime = null;
+  const onFrame = (_now, meta) => {
+    if (!fpsProbeActive || player.paused || player.ended) {
+      fpsProbeActive = false;
+      fpsRvfcId = null;
+      return;
+    }
+    const mt = meta && Number(meta.mediaTime);
+    if (Number.isFinite(mt) && lastFrameMediaTime !== null) {
+      const diff = mt - lastFrameMediaTime;
+      if (diff >= 0.008 && diff <= 0.15) {
+        fpsSamples.push(diff);
+        if (fpsSamples.length >= 4) {
+          const sorted = [...fpsSamples].sort((a, b) => a - b);
+          const med = sorted[Math.floor(sorted.length / 2)];
+          if (med > 0) {
+            detectedFps = snapStandardFps(1 / med);
+            updateFpsLabel();
+          }
+        }
+      }
+    }
+    lastFrameMediaTime = mt;
+    if (fpsSamples.length < 16) {
+      fpsRvfcId = player.requestVideoFrameCallback(onFrame);
+    } else {
+      fpsProbeActive = false;
+      fpsRvfcId = null;
+    }
+  };
+  fpsRvfcId = player.requestVideoFrameCallback(onFrame);
+}
+
+function snapToFrame(sec, dur, fps = getEffectiveFps()) {
+  const safeDur = Number.isFinite(dur) && dur > 0 ? dur : 0;
+  const maxSafe = safeDur > 0.002 ? safeDur - 0.001 : safeDur;
+  const clamped = Math.max(0, Math.min(safeDur, Number(sec) || 0));
+  const frame = Math.max(0, Math.round(clamped * fps));
+  const snappedTime = safeDur > 0 ? Math.min(maxSafe, frame / fps) : 0;
+  return { frame, time: snappedTime };
+}
+
+function fmtTimeWithCentis(sec) {
+  const s = Math.max(0, Number(sec) || 0);
+  const m = Math.floor(s / 60);
+  const rem = (s % 60).toFixed(2).padStart(5, "0");
+  return `${String(m).padStart(2, "0")}:${rem}`;
+}
+
+function fmtFrameTimecode(sec, dur, fps = getEffectiveFps()) {
+  const snap = snapToFrame(sec, dur, fps);
+  return `${fmtTimeWithCentis(snap.time)} / ${fmtTimeWithCentis(dur)} · F${snap.frame}`;
+}
+
+function updateTimelinePlayhead(timeOverride = null) {
   const playhead = document.getElementById("timeline-playhead");
-  if (!playhead) return;
+  const thumb = document.getElementById("timeline-thumb");
+  const tcEl = document.getElementById("timeline-timecode");
   const ep = DATA[curEpIdx];
   const seg = ep && ep.segments ? ep.segments[curSegIdx] : null;
   if (!seg || player.style.display === "none") {
-    playhead.style.width = "0%";
+    if (playhead) playhead.style.width = "0%";
+    if (thumb) thumb.style.left = "0%";
+    if (tcEl) tcEl.textContent = "00:00.00 / 00:00.00 · F0";
     return;
   }
   const dur = getCurrentSegDuration(seg);
-  const pct = Math.max(0, Math.min(100, ((player.currentTime || 0) / dur) * 100));
-  playhead.style.width = `${pct.toFixed(2)}%`;
+  const curT = Number.isFinite(timeOverride) ? Math.max(0, timeOverride) : (player.currentTime || 0);
+  const pct = dur > 0 ? Math.max(0, Math.min(100, (curT / dur) * 100)) : 0;
+  const pctStr = `${pct.toFixed(3)}%`;
+  if (playhead) playhead.style.width = pctStr;
+  if (thumb) thumb.style.left = pctStr;
+  if (tcEl) tcEl.textContent = fmtFrameTimecode(curT, dur, getEffectiveFps());
+}
+
+function stopPlayheadRaf() {
+  if (playheadRafId) {
+    cancelAnimationFrame(playheadRafId);
+    playheadRafId = null;
+  }
+}
+
+function startPlayheadRaf() {
+  stopPlayheadRaf();
+  const tick = () => {
+    if (player.paused || player.ended) {
+      playheadRafId = null;
+      return;
+    }
+    if (!isScrubbing) {
+      updateTimelinePlayhead();
+    }
+    playheadRafId = requestAnimationFrame(tick);
+  };
+  playheadRafId = requestAnimationFrame(tick);
 }
 
 function renderTimelinePins() {
@@ -2434,6 +2592,7 @@ function renderTimelinePins() {
     btn.className = "timeline-pin" + (a.resolved ? " resolved" : "");
     btn.style.left = `${pct.toFixed(2)}%`;
     btn.title = `${fmtClockTime(a.timeSec)} [${a.category}] ${a.comment}`;
+    btn.onpointerdown = (e) => e.stopPropagation();
     btn.onclick = (e) => {
       e.stopPropagation();
       jumpToApproval(a);
@@ -2441,6 +2600,7 @@ function renderTimelinePins() {
     pinsEl.appendChild(btn);
   });
   updateTimelinePlayhead();
+  updateFpsLabel();
   if (typeof updateTrimUI === "function") updateTrimUI();
 }
 
@@ -2723,18 +2883,204 @@ document.getElementById("btn-download-approval-html").onclick = () => {
 const filterIssuesChk = document.getElementById("filter-issues-only");
 if (filterIssuesChk) filterIssuesChk.onchange = renderSegList;
 
+const timelineBarEl = document.getElementById("timeline-bar");
 const timelineTrackEl = document.getElementById("timeline-track");
+const timelineHoverLineEl = document.getElementById("timeline-hover-line");
+const timelineTooltipEl = document.getElementById("timeline-tooltip");
+
+function clearScrubWatchdog() {
+  if (scrubWatchdogTimer) {
+    clearTimeout(scrubWatchdogTimer);
+    scrubWatchdogTimer = null;
+  }
+}
+
+function issueHardwareSeek(targetTime) {
+  clearScrubWatchdog();
+  scrubSeekInFlight = true;
+  try {
+    player.currentTime = targetTime;
+  } catch (_e) {
+    scrubSeekInFlight = false;
+    return;
+  }
+  scrubWatchdogTimer = setTimeout(() => {
+    scrubWatchdogTimer = null;
+    scrubSeekInFlight = false;
+    if (pendingScrubTime !== null) {
+      const next = pendingScrubTime;
+      pendingScrubTime = null;
+      if (Math.abs((player.currentTime || 0) - next) >= 0.0005) {
+        issueHardwareSeek(next);
+      }
+    }
+  }, 90);
+}
+
+function onPlayerSeekedScrub() {
+  clearScrubWatchdog();
+  scrubSeekInFlight = false;
+  if (pendingScrubTime !== null) {
+    const next = pendingScrubTime;
+    pendingScrubTime = null;
+    if (Math.abs((player.currentTime || 0) - next) >= 0.0005) {
+      issueHardwareSeek(next);
+    }
+  }
+}
+
+function dispatchScrubSeek(targetTime) {
+  scrubDisplayTime = targetTime;
+  updateTimelinePlayhead(targetTime);
+  updateActiveDialogue({ timeOverride: targetTime });
+  if (Math.abs((player.currentTime || 0) - targetTime) < 0.0005) {
+    return;
+  }
+  if (!scrubSeekInFlight) {
+    pendingScrubTime = null;
+    issueHardwareSeek(targetTime);
+  } else {
+    pendingScrubTime = targetTime;
+  }
+}
+
+function updateTimelinePreviewOverlay(pct, timeSec, frame, isFineMode) {
+  const clampedPct = Math.max(2, Math.min(98, pct));
+  if (timelineHoverLineEl) {
+    timelineHoverLineEl.hidden = false;
+    timelineHoverLineEl.style.left = `${pct.toFixed(3)}%`;
+  }
+  if (timelineTooltipEl) {
+    timelineTooltipEl.hidden = false;
+    timelineTooltipEl.style.left = `${clampedPct.toFixed(2)}%`;
+    timelineTooltipEl.textContent = isFineMode
+      ? `${fmtTimeWithCentis(timeSec)} · 第 ${frame} 帧 · Shift 10x精调中`
+      : `${fmtTimeWithCentis(timeSec)} · 第 ${frame} 帧`;
+  }
+}
+
+function hideTimelinePreviewOverlay() {
+  if (timelineHoverLineEl) timelineHoverLineEl.hidden = true;
+  if (timelineTooltipEl) timelineTooltipEl.hidden = true;
+}
+
 if (timelineTrackEl) {
-  timelineTrackEl.onclick = (e) => {
+  const getActiveDur = () => {
     const ep = DATA[curEpIdx];
     const seg = ep && ep.segments ? ep.segments[curSegIdx] : null;
-    if (!seg || player.style.display === "none") return;
+    if (!seg || player.style.display === "none") return null;
+    return getCurrentSegDuration(seg);
+  };
+
+  const computeTargetFromEvent = (e, dur, useAnchor) => {
     const rect = timelineTrackEl.getBoundingClientRect();
-    const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / Math.max(1, rect.width)));
-    const dur = getCurrentSegDuration(seg);
-    player.currentTime = ratio * dur;
+    const width = Math.max(1, rect.width);
+    const fps = getEffectiveFps();
+    let rawTime;
+    if (useAnchor) {
+      if (Boolean(e.shiftKey) !== scrubShiftHeld) {
+        scrubShiftHeld = Boolean(e.shiftKey);
+        scrubAnchorClientX = e.clientX;
+        scrubAnchorTime = scrubDisplayTime !== null ? scrubDisplayTime : (player.currentTime || 0);
+      }
+      if (scrubShiftHeld) {
+        const deltaRatio = (e.clientX - scrubAnchorClientX) / width;
+        rawTime = Math.max(0, Math.min(dur, scrubAnchorTime + (deltaRatio * dur) / 10));
+      } else {
+        const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / width));
+        rawTime = ratio * dur;
+      }
+    } else {
+      const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / width));
+      rawTime = ratio * dur;
+    }
+    const snap = snapToFrame(rawTime, dur, fps);
+    const pct = dur > 0 ? Math.max(0, Math.min(100, (snap.time / dur) * 100)) : 0;
+    return { ...snap, pct };
+  };
+
+  timelineTrackEl.addEventListener("pointerdown", (e) => {
+    if (e.button !== 0 && e.pointerType === "mouse") return;
+    if (e.target && e.target.closest && e.target.closest(".timeline-pin")) return;
+    const dur = getActiveDur();
+    if (!dur) return;
+    e.preventDefault();
+    try { timelineTrackEl.setPointerCapture(e.pointerId); } catch (_err) {}
+    wasPlayingBeforeScrub = !player.paused && !player.ended;
+    if (wasPlayingBeforeScrub) player.pause();
+    isScrubbing = true;
+    scrubShiftHeld = Boolean(e.shiftKey);
+    const target = computeTargetFromEvent(e, dur, false);
+    scrubAnchorClientX = e.clientX;
+    scrubAnchorTime = target.time;
+    if (timelineBarEl) timelineBarEl.classList.add("scrubbing");
+    updateTimelinePreviewOverlay(target.pct, target.time, target.frame, scrubShiftHeld);
+    dispatchScrubSeek(target.time);
+  });
+
+  timelineTrackEl.addEventListener("pointermove", (e) => {
+    const dur = getActiveDur();
+    if (!dur) return;
+    if (isScrubbing) {
+      const target = computeTargetFromEvent(e, dur, true);
+      updateTimelinePreviewOverlay(target.pct, target.time, target.frame, scrubShiftHeld);
+      dispatchScrubSeek(target.time);
+    } else {
+      const target = computeTargetFromEvent(e, dur, false);
+      updateTimelinePreviewOverlay(target.pct, target.time, target.frame, Boolean(e.shiftKey));
+    }
+  });
+
+  const finishScrub = (e) => {
+    if (!isScrubbing) return;
+    const dur = getActiveDur();
+    if (e && timelineTrackEl.hasPointerCapture && timelineTrackEl.hasPointerCapture(e.pointerId)) {
+      try { timelineTrackEl.releasePointerCapture(e.pointerId); } catch (_err) {}
+    }
+    let finalTime = scrubDisplayTime !== null ? scrubDisplayTime : (player.currentTime || 0);
+    if (dur && e && Number.isFinite(e.clientX)) {
+      const target = computeTargetFromEvent(e, dur, true);
+      finalTime = target.time;
+      dispatchScrubSeek(finalTime);
+    }
+    isScrubbing = false;
+    scrubDisplayTime = null;
+    scrubShiftHeld = false;
+    if (timelineBarEl) timelineBarEl.classList.remove("scrubbing");
+    hideTimelinePreviewOverlay();
+    if (wasPlayingBeforeScrub && (!dur || finalTime < dur - 0.05)) {
+      player.play().catch(() => {});
+    }
+    wasPlayingBeforeScrub = false;
+  };
+
+  timelineTrackEl.addEventListener("pointerup", finishScrub);
+  timelineTrackEl.addEventListener("pointercancel", finishScrub);
+  timelineTrackEl.addEventListener("pointerleave", () => {
+    if (!isScrubbing) hideTimelinePreviewOverlay();
+  });
+  timelineTrackEl.addEventListener("wheel", (e) => {
+    const dur = getActiveDur();
+    if (!dur) return;
+    e.preventDefault();
+    const delta = Math.abs(e.deltaY) >= Math.abs(e.deltaX) ? e.deltaY : e.deltaX;
+    if (delta === 0) return;
+    stepFrame(delta > 0 ? 1 : -1);
+  }, { passive: false });
+}
+
+const btnFramePrevEl = document.getElementById("btn-frame-prev");
+const btnFrameNextEl = document.getElementById("btn-frame-next");
+const btnFpsCycleEl = document.getElementById("btn-fps-cycle");
+if (btnFramePrevEl) btnFramePrevEl.onclick = () => stepFrame(-1);
+if (btnFrameNextEl) btnFrameNextEl.onclick = () => stepFrame(1);
+if (btnFpsCycleEl) {
+  btnFpsCycleEl.onclick = () => {
+    const idx = FPS_CYCLE_OPTIONS.indexOf(manualFps);
+    manualFps = FPS_CYCLE_OPTIONS[(idx + 1) % FPS_CYCLE_OPTIONS.length];
+    updateFpsLabel();
     updateTimelinePlayhead();
-    updateActiveDialogue();
+    showOsd(manualFps > 0 ? `🎞 已切换手动帧率：${manualFps}fps` : `🎞 已切换自动侦测帧率（当前 ${detectedFps}fps）`);
   };
 }
 
@@ -3347,9 +3693,15 @@ function stepFrame(dir) {
   if (player.style.display === "none") return;
   if (!player.paused) player.pause();
   const dur = Number.isFinite(player.duration) && player.duration > 0 ? player.duration : Infinity;
-  const next = Math.max(0, Math.min(dur, (player.currentTime || 0) + dir * 0.04));
+  const fps = getEffectiveFps();
+  const cur = isScrubbing && scrubDisplayTime !== null ? scrubDisplayTime : (player.currentTime || 0);
+  const nextFrame = Math.max(0, Math.round(cur * fps) + dir);
+  const maxSafe = Number.isFinite(dur) && dur > 0.002 ? dur - 0.001 : dur;
+  const next = Math.max(0, Math.min(maxSafe, nextFrame / fps));
   player.currentTime = next;
-  showOsd(`🎞 逐帧 ${dir > 0 ? "+1" : "-1"} (${fmtClockTime(next)})`);
+  updateTimelinePlayhead(next);
+  updateActiveDialogue({ forceScroll: true, timeOverride: next });
+  showOsd(`🎞 第 ${nextFrame} 帧 (${dir > 0 ? "+1" : "-1"} · ${fmtTimeWithCentis(next)})`);
 }
 
 function adjustSpeed(deltaOrReset) {
