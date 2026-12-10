@@ -22,6 +22,7 @@
     <div class="toolbar">
       <button id="btn-open-folder" class="primary" title="打开本地整部短剧文件夹或纯 MP4 目录">📂 打开文件夹</button>
       <button id="btn-open-files" title="直接选单个或多个视频文件连播">🎬 选视频文件</button>
+      <button id="btn-library-top" title="切换或删除已导入的持久化剧集">📚 剧集库 (<span id="lib-top-count">0</span>)</button>
       <input type="file" id="folder-picker" webkitdirectory directory multiple hidden>
       <input type="file" id="files-picker" accept="video/*,.mp4,.mov,.webm,.m4v,.srt,.vtt" multiple hidden>
 
@@ -77,7 +78,15 @@
   </header>
 
   <main>
-    <aside class="sidebar notranslate" translate="no" id="ep-list"></aside>
+    <aside class="sidebar notranslate" translate="no">
+      <div class="lib-sidebar-head">
+        <span>📚 剧集库 (<span id="lib-count">0</span>)</span>
+        <button type="button" id="btn-open-library" class="lib-mini-btn" title="管理、重命名或批量删除已保存的剧集">管理</button>
+      </div>
+      <div class="lib-sidebar-list" id="lib-sidebar-list"></div>
+      <div class="ep-sidebar-head">📺 分集目录</div>
+      <div class="ep-list-wrap" id="ep-list"></div>
+    </aside>
 
     <section class="stage">
       <div class="video-wrap">
@@ -95,6 +104,7 @@
               纯谷歌浏览器端运行 · 免装 Python / 免装扩展 · <b>视频 100% 本地解析绝不上传</b>。<br>
               首次听译自动下载 Whisper 模型并永久缓存在浏览器中，后续秒开！
             </div>
+            <div id="empty-resume-box" class="welcome-resume" hidden></div>
             <div class="welcome-actions">
               <button id="btn-empty-folder" class="primary">📂 打开本地剧集文件夹</button>
               <button id="btn-empty-files">🎬 选择视频文件 (.mp4/.mov)</button>
@@ -375,6 +385,21 @@
         <label class="chk"><input type="checkbox" id="pref-show-osd" checked> 操作快捷键时显示画面 OSD 提示</label>
         <label class="chk"><input type="checkbox" id="pref-auto-scroll-sub" checked> 播放时侧边台词栏自动跟随滚动</label>
       </div>
+    </div>
+  </div>
+</div>
+
+<div class="modal-mask notranslate" translate="no" id="library-modal" hidden>
+  <div class="modal-card lib-modal-card">
+    <div class="modal-head">
+      <strong>📚 已保存剧集库（刷新自动保留 · 本地零上传）</strong>
+      <button type="button" id="btn-close-library" class="primary">关闭</button>
+    </div>
+    <div class="lib-modal-tip">提示：删除剧集仅清理网页列表与浏览器缓存记录，<b>绝不会删除你电脑硬盘里的原始视频文件</b>。</div>
+    <div id="lib-modal-list" class="lib-modal-list"></div>
+    <div class="lib-modal-footer">
+      <label class="chk"><input type="checkbox" id="chk-lib-del-notes"> 删除剧集时一并清空该剧的生成师备注与审批批注</label>
+      <button type="button" id="btn-lib-del-selected">🗑 删除所选</button>
     </div>
   </div>
 </div>

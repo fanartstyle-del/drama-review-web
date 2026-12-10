@@ -245,6 +245,43 @@ async function readFsEntry(entry, prefix = "") {
   return [];
 }
 
+export async function readHandlesFromDataTransfer(dataTransfer) {
+  const items = Array.from((dataTransfer && dataTransfer.items) || []);
+  if (!items.length || !items.some((it) => typeof it.getAsFileSystemHandle === "function")) {
+    return null;
+  }
+  try {
+    const handles = (
+      await Promise.all(
+        items.map((it) => (typeof it.getAsFileSystemHandle === "function" ? it.getAsFileSystemHandle() : null))
+      )
+    ).filter(Boolean);
+    if (!handles.length) return null;
+    if (handles.length === 1 && handles[0].kind === "directory") {
+      return { kind: "dir_handle", dirHandle: handles[0] };
+    }
+    const fileHandles = [];
+    async function walkHandle(h, prefix = "") {
+      if (h.kind === "file") {
+        fileHandles.push({ handle: h, relPath: prefix ? `${prefix}/${h.name}` : h.name });
+      } else if (h.kind === "directory") {
+        if (h.name.startsWith(".") || h.name === "node_modules") return;
+        const nextPrefix = prefix ? `${prefix}/${h.name}` : h.name;
+        for await (const [, child] of h.entries()) {
+          await walkHandle(child, nextPrefix);
+        }
+      }
+    }
+    for (const h of handles) {
+      await walkHandle(h, "");
+    }
+    if (!fileHandles.length) return null;
+    return { kind: "file_handles", fileHandles };
+  } catch (_e) {
+    return null;
+  }
+}
+
 export async function readEntriesFromDataTransfer(dataTransfer) {
   const items = Array.from((dataTransfer && dataTransfer.items) || []);
   const fsEntries = items

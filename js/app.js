@@ -14,8 +14,20 @@ import {
   parseFileEntries,
   readEntriesFromDataTransfer,
   readEntriesFromDirectoryHandle,
-  readEntriesFromFileList
+  readEntriesFromFileList,
+  readHandlesFromDataTransfer
 } from "./folder-parser.js";
+import {
+  checkDramaPermission,
+  getActiveDramaId,
+  libDeleteDrama,
+  libListDramas,
+  libRenameDrama,
+  libSaveDrama,
+  libTouchDrama,
+  requestDramaEntries,
+  setActiveDramaId
+} from "./library.js";
 import { createShortcutController, formatBinding } from "./shortcuts.js";
 import {
   DEFAULT_PREFS,
@@ -49,6 +61,8 @@ const KEYS = {
 
 let DATA = [];
 let currentDramaName = "__default__";
+let currentDramaId = "";
+let libraryItems = [];
 let curEpIdx = 0;
 let curSegIdx = 0;
 let selectedVersions = {};
@@ -979,11 +993,245 @@ function stepSegment(delta) {
   }
 }
 
-async function loadEntries(entries, rootLabel = "") {
+function deriveStandaloneDramaName(entries) {
+  const vidEntries = (entries || []).filter((e) => e && e.file && /\.(mp4|mov|webm|m4v)$/i.test(e.file.name));
+  if (!vidEntries.length) return "本地视频合集";
+  const firstStem = vidEntries[0].file.name.replace(/\.[^.]+$/, "");
+  if (vidEntries.length === 1) return firstStem;
+  return `${firstStem} 等${vidEntries.length}个视频`;
+}
+
+function fmtBytesMB(bytes) {
+  const b = Number(bytes || 0);
+  if (!b) return "";
+  if (b < 1024 * 1024) return `${Math.max(1, Math.round(b / 1024))} KB`;
+  return `${(b / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+const libSidebarListEl = document.getElementById("lib-sidebar-list");
+const libCountEl = document.getElementById("lib-count");
+const libTopCountEl = document.getElementById("lib-top-count");
+const libModalEl = document.getElementById("library-modal");
+const libModalListEl = document.getElementById("lib-modal-list");
+const chkLibDelNotesEl = document.getElementById("chk-lib-del-notes");
+const emptyResumeBoxEl = document.getElementById("empty-resume-box");
+
+function renderEmptyResumeBox() {
+  if (!emptyResumeBoxEl) return;
+  if (!libraryItems.length || DATA.length) {
+    emptyResumeBoxEl.hidden = true;
+    emptyResumeBoxEl.innerHTML = "";
+    return;
+  }
+  const activeId = getActiveDramaId();
+  const topRec = libraryItems.find((d) => d.id === activeId) || libraryItems[0];
+  const others = libraryItems.filter((d) => d.id !== topRec.id).slice(0, 4);
+  const otherBtns = others
+    .map((d) => `<button type="button" class="empty-resume-pick" data-id="${escHtml(d.id)}">📺 ${escHtml(d.name)}</button>`)
+    .join("");
+  emptyResumeBoxEl.innerHTML =
+    `<div class="welcome-resume-row">` +
+    `<span class="welcome-resume-title">📚 检测到已保存剧集（共 ${libraryItems.length} 部）</span>` +
+    `<button type="button" id="btn-resume-top-drama" class="primary" data-id="${escHtml(topRec.id)}">▶ 恢复观看《${escHtml(topRec.name)}》</button>` +
+    `</div>` +
+    (otherBtns ? `<div class="welcome-resume-row" style="justify-content:flex-start">${otherBtns}</div>` : "");
+  emptyResumeBoxEl.hidden = false;
+  const topBtn = document.getElementById("btn-resume-top-drama");
+  if (topBtn) topBtn.onclick = () => switchToDramaById(topBtn.dataset.id, { userGesture: true });
+  emptyResumeBoxEl.querySelectorAll(".empty-resume-pick").forEach((b) => {
+    b.onclick = () => switchToDramaById(b.dataset.id, { userGesture: true });
+  });
+}
+
+function renderLibraryModalList() {
+  if (!libModalListEl) return;
+  if (!libraryItems.length) {
+    libModalListEl.innerHTML = '<div class="lib-empty-hint" style="padding:14px;text-align:center">剧集库还是空的，打开本地文件夹或视频后会自动保存在这里。</div>';
+    return;
+  }
+  libModalListEl.innerHTML = libraryItems.map((rec) => {
+    const isCur = rec.id === currentDramaId;
+    const tag = rec.kind === "dir_handle"
+      ? "📁 文件夹直连"
+      : (rec.kind === "file_handles" ? "🎬 句柄直连" : `💾 浏览器缓存 (${fmtBytesMB(rec.totalBytes) || "本地"})`);
+    const when = rec.lastOpenedAt ? new Date(rec.lastOpenedAt).toLocaleString() : "";
+    return `<div class="lib-row${isCur ? " active" : ""}" data-id="${escHtml(rec.id)}">` +
+      `<input type="checkbox" class="lib-row-chk" data-id="${escHtml(rec.id)}">` +
+      `<div class="lib-row-main">` +
+      `<div class="lib-row-title">${escHtml(rec.name)}${isCur ? ' <span style="font-size:11px;color:var(--accent-text)">(当前)</span>' : ""}</div>` +
+      `<div class="lib-row-meta"><span class="lib-storage-tag">${tag}</span><span>${rec.epCount || 1} 集 · ${rec.segCount || 0} 场</span>${when ? `<span>最近：${escHtml(when)}</span>` : ""}</div>` +
+      `</div>` +
+      `<div class="lib-row-actions">` +
+      `<button type="button" class="lib-act-switch" data-id="${escHtml(rec.id)}" ${isCur ? "disabled" : ""}>${isCur ? "观看中" : "▶ 切换"}</button>` +
+      `<button type="button" class="lib-act-rename" data-id="${escHtml(rec.id)}" title="重命名展示名称">✏️</button>` +
+      `<button type="button" class="lib-act-del" data-id="${escHtml(rec.id)}" title="从剧集库删除">🗑</button>` +
+      `</div></div>`;
+  }).join("");
+
+  libModalListEl.querySelectorAll(".lib-act-switch").forEach((b) => {
+    b.onclick = async () => {
+      const ok = await switchToDramaById(b.dataset.id, { userGesture: true });
+      if (ok) libModalEl.hidden = true;
+    };
+  });
+  libModalListEl.querySelectorAll(".lib-act-rename").forEach((b) => {
+    b.onclick = async () => {
+      const rec = libraryItems.find((x) => x.id === b.dataset.id);
+      if (!rec) return;
+      const next = prompt("请输入新的剧集名称：", rec.name);
+      if (!next || !next.trim() || next.trim() === rec.name) return;
+      const oldName = rec.name;
+      const cleanNext = next.trim();
+      await libRenameDrama(rec.id, cleanNext);
+      const oldFlags = loadProjectFlags(oldName);
+      const oldAp = loadProjectApprovals(oldName);
+      const oldPos = loadProjectPosition(oldName);
+      if (Object.keys(oldFlags).length) saveProjectFlags(cleanNext, oldFlags);
+      if (oldAp.length) saveProjectApprovals(cleanNext, oldAp);
+      if (oldPos) saveProjectPosition(cleanNext, oldPos.ep, oldPos.seg);
+      if (currentDramaId === rec.id) {
+        currentDramaName = cleanNext;
+        document.getElementById("app-title").textContent = `《${cleanNext}》实时听译审片`;
+        document.title = `《${cleanNext}》实时听译审片`;
+      }
+      await refreshLibraryUI();
+      showOsd(`✏️ 已重命名为《${cleanNext}》`);
+    };
+  });
+  libModalListEl.querySelectorAll(".lib-act-del").forEach((b) => {
+    b.onclick = () => {
+      const rec = libraryItems.find((x) => x.id === b.dataset.id);
+      if (!rec) return;
+      if (!confirm(`确定要从剧集库移除《${rec.name}》吗？（不会删除你电脑硬盘上的原视频文件）`)) return;
+      deleteDramasByIds([rec.id], { alsoClearNotes: Boolean(chkLibDelNotesEl && chkLibDelNotesEl.checked) });
+    };
+  });
+}
+
+function renderLibraryUI() {
+  if (libCountEl) libCountEl.textContent = String(libraryItems.length);
+  if (libTopCountEl) libTopCountEl.textContent = String(libraryItems.length);
+  if (libSidebarListEl) {
+    if (!libraryItems.length) {
+      libSidebarListEl.innerHTML = '<div class="lib-empty-hint">打开文件夹或视频后自动保存于此，刷新网页不丢失。</div>';
+    } else {
+      libSidebarListEl.innerHTML = libraryItems.map((rec) => {
+        const isCur = rec.id === currentDramaId;
+        const icon = rec.kind === "dir_handle" ? "📁" : (rec.kind === "file_handles" ? "🎬" : "💾");
+        return `<div class="lib-card${isCur ? " active" : ""}" data-id="${escHtml(rec.id)}" title="${escHtml(rec.name)}">` +
+          `<div class="lib-card-main">` +
+          `<div class="lib-card-title">${icon} ${escHtml(rec.name)}</div>` +
+          `<div class="lib-card-meta">${rec.epCount || 1}集 · ${rec.segCount || 0}场${rec.kind === "file_blobs" && rec.totalBytes ? ` · ${fmtBytesMB(rec.totalBytes)}` : ""}</div>` +
+          `</div>` +
+          `<button type="button" class="lib-del-btn" data-del-id="${escHtml(rec.id)}" title="删除此剧">✕</button>` +
+          `</div>`;
+      }).join("");
+
+      libSidebarListEl.querySelectorAll(".lib-card").forEach((card) => {
+        card.onclick = () => switchToDramaById(card.dataset.id, { userGesture: true });
+      });
+      libSidebarListEl.querySelectorAll(".lib-del-btn").forEach((btn) => {
+        btn.onclick = (e) => {
+          e.stopPropagation();
+          const rec = libraryItems.find((x) => x.id === btn.dataset.delId);
+          if (!rec) return;
+          if (!confirm(`从剧集库移除《${rec.name}》？（不会删除硬盘原视频，备注/审批记录也保留）`)) return;
+          deleteDramasByIds([rec.id], { alsoClearNotes: false });
+        };
+      });
+    }
+  }
+  renderEmptyResumeBox();
+  if (libModalEl && !libModalEl.hidden) {
+    renderLibraryModalList();
+  }
+}
+
+async function refreshLibraryUI() {
+  libraryItems = await libListDramas();
+  renderLibraryUI();
+}
+
+async function switchToDramaById(id, { userGesture = true } = {}) {
+  const rec = libraryItems.find((x) => x.id === id);
+  if (!rec) return false;
+  if (rec.id === currentDramaId && DATA.length) return true;
+
+  if (currentDramaName && currentDramaName !== "__default__" && DATA.length) {
+    saveProjectPosition(currentDramaName, curEpIdx, curSegIdx);
+  }
+  transStatusEl.textContent = `📚 正在载入《${rec.name}》...`;
+  const res = await requestDramaEntries(rec, {
+    requestPermission: userGesture,
+    readDirFn: readEntriesFromDirectoryHandle
+  });
+  if (!res.ok) {
+    if (res.needsPermission && userGesture) {
+      showOsd("⚠️ 未授予本地文件夹读取权限，无法打开该剧");
+    } else if (res.error) {
+      alert(res.error);
+    }
+    renderEmptyResumeBox();
+    return false;
+  }
+  const loaded = await loadEntries(res.entries, res.rootLabel || rec.name, {
+    skipSave: true,
+    existingDramaId: rec.id
+  });
+  if (loaded) showOsd(`📺 已切换至《${rec.name}》`);
+  return loaded;
+}
+
+async function deleteDramasByIds(ids, { alsoClearNotes = false } = {}) {
+  const idSet = new Set(ids || []);
+  if (!idSet.size) return;
+  let removedActive = false;
+  for (const id of idSet) {
+    const rec = libraryItems.find((x) => x.id === id);
+    await libDeleteDrama(id);
+    if (alsoClearNotes && rec && rec.name) {
+      clearProjectNotes(rec.name);
+    }
+    if (id === currentDramaId) removedActive = true;
+  }
+  await refreshLibraryUI();
+
+  if (removedActive) {
+    activeObjectUrls.forEach((u) => { try { URL.revokeObjectURL(u); } catch (_e) {} });
+    activeObjectUrls = [];
+    liveCache = {};
+    player.pause();
+    player.removeAttribute("src");
+    player.dataset.activeSrc = "";
+    DATA = [];
+    currentDramaId = "";
+    currentDramaName = "__default__";
+    flags = {};
+    approvals = [];
+    updateNoteCounts();
+    document.getElementById("app-title").textContent = "短剧实时听译审片台";
+    document.title = "短剧实时听译审片台";
+    document.getElementById("empty-title").textContent = "把短剧文件夹或 MP4 视频直接拖进来，立即实时听译";
+    document.getElementById("empty-sub").innerHTML =
+      "纯谷歌浏览器端运行 · 免装 Python / 免装扩展 · <b>视频 100% 本地解析绝不上传</b>。<br>首次听译自动下载 Whisper 模型并永久缓存在浏览器中，后续秒开！";
+    updateStats();
+    loadCurrent();
+    if (libraryItems.length) {
+      const next = libraryItems[0];
+      const perm = await checkDramaPermission(next);
+      if (perm === "granted") {
+        await switchToDramaById(next.id, { userGesture: false });
+      }
+    }
+  }
+  showOsd(`🗑 已移除 ${idSet.size} 部剧集`);
+}
+
+async function loadEntries(entries, rootLabel = "", { persistSource = null, existingDramaId = "", skipSave = false } = {}) {
   const parsed = await parseFileEntries(entries, rootLabel);
   if (!parsed.ok) {
     alert(parsed.error || "未能解析出视频文件");
-    return;
+    return false;
   }
   activeObjectUrls.forEach((u) => { try { URL.revokeObjectURL(u); } catch (_e) {} });
   activeObjectUrls = parsed.objectUrls || [];
@@ -997,6 +1245,48 @@ async function loadEntries(entries, rootLabel = "") {
   document.title = `《${currentDramaName}》实时听译审片`;
   updateStats();
 
+  const epCount = DATA.length;
+  const segCount = DATA.reduce((sum, e) => sum + (e.ready_segments || e.total_segments || 0), 0);
+  const totalBytes = (entries || []).reduce((sum, e) => sum + Number((e && e.file && e.file.size) || 0), 0);
+
+  if (!skipSave) {
+    const savePayload = {
+      existingId: existingDramaId || "",
+      name: currentDramaName,
+      epCount,
+      segCount,
+      totalBytes
+    };
+    if (persistSource && persistSource.kind === "dir_handle") {
+      savePayload.kind = "dir_handle";
+      savePayload.dirHandle = persistSource.dirHandle;
+    } else if (persistSource && persistSource.kind === "file_handles") {
+      savePayload.kind = "file_handles";
+      savePayload.fileHandles = persistSource.fileHandles;
+    } else {
+      savePayload.kind = "file_blobs";
+      savePayload.blobEntries = entries;
+    }
+    const saved = await libSaveDrama(savePayload);
+    if (saved.ok && saved.record) {
+      currentDramaId = saved.record.id;
+      setActiveDramaId(currentDramaId);
+    } else {
+      currentDramaId = "";
+      if (saved.skippedReason === "too_large" || saved.skippedReason === "quota") {
+        showOsd("⚠️ 散片超过 300MB 缓存上限，当前会话可正常观看；改用「📂 打开文件夹」可不限体积永久保留");
+      }
+    }
+    await refreshLibraryUI();
+  } else {
+    currentDramaId = existingDramaId || "";
+    if (currentDramaId) {
+      setActiveDramaId(currentDramaId);
+      await libTouchDrama(currentDramaId);
+    }
+    await refreshLibraryUI();
+  }
+
   const savedPos = loadProjectPosition(currentDramaName);
   let startEp = DATA.findIndex((e) => e.ready_segments > 0);
   let startSeg = 0;
@@ -1006,6 +1296,7 @@ async function loadEntries(entries, rootLabel = "") {
     if (savedPos.seg >= 0 && savedPos.seg < sLen) startSeg = savedPos.seg;
   }
   selectEpisode(startEp >= 0 ? startEp : 0, startSeg);
+  return true;
 }
 
 // ===== File Pickers & Drag-Drop =====
@@ -1018,7 +1309,7 @@ async function openFolderDialog() {
       const dirHandle = await window.showDirectoryPicker({ mode: "read" });
       transStatusEl.textContent = "正在扫描文件夹与分镜字幕...";
       const entries = await readEntriesFromDirectoryHandle(dirHandle);
-      await loadEntries(entries, dirHandle.name);
+      await loadEntries(entries, dirHandle.name, { persistSource: { kind: "dir_handle", dirHandle } });
       return;
     } catch (err) {
       if (err && err.name === "AbortError") return;
@@ -1032,6 +1323,26 @@ document.getElementById("btn-empty-folder").onclick = openFolderDialog;
 document.getElementById("btn-open-files").onclick = () => filesPickerEl.click();
 document.getElementById("btn-empty-files").onclick = () => filesPickerEl.click();
 
+document.getElementById("btn-open-library").onclick = () => {
+  refreshLibraryUI();
+  libModalEl.hidden = false;
+};
+document.getElementById("btn-library-top").onclick = () => {
+  refreshLibraryUI();
+  libModalEl.hidden = false;
+};
+document.getElementById("btn-close-library").onclick = () => { libModalEl.hidden = true; };
+libModalEl.onclick = (e) => { if (e.target === libModalEl) libModalEl.hidden = true; };
+document.getElementById("btn-lib-del-selected").onclick = () => {
+  const ids = Array.from(libModalListEl.querySelectorAll(".lib-row-chk:checked")).map((c) => c.dataset.id).filter(Boolean);
+  if (!ids.length) {
+    alert("请先勾选至少一部要移除的剧集。");
+    return;
+  }
+  if (!confirm(`确定从剧集库移除选中的 ${ids.length} 部剧集吗？（不会删除电脑硬盘上的原视频）`)) return;
+  deleteDramasByIds(ids, { alsoClearNotes: Boolean(chkLibDelNotesEl && chkLibDelNotesEl.checked) });
+};
+
 folderPickerEl.onchange = async (e) => {
   const entries = readEntriesFromFileList(e.target.files);
   e.target.value = "";
@@ -1041,7 +1352,7 @@ folderPickerEl.onchange = async (e) => {
 filesPickerEl.onchange = async (e) => {
   const entries = readEntriesFromFileList(e.target.files);
   e.target.value = "";
-  if (entries.length) await loadEntries(entries, "本地视频合集");
+  if (entries.length) await loadEntries(entries, deriveStandaloneDramaName(entries));
 };
 
 const dropOverlay = document.getElementById("drop-overlay");
@@ -1062,8 +1373,32 @@ document.addEventListener("drop", async (e) => {
   e.preventDefault();
   dragDepth = 0;
   dropOverlay.hidden = true;
+  const handleDrop = await readHandlesFromDataTransfer(e.dataTransfer);
+  if (handleDrop && handleDrop.kind === "dir_handle") {
+    const entries = await readEntriesFromDirectoryHandle(handleDrop.dirHandle);
+    if (entries.length) {
+      await loadEntries(entries, handleDrop.dirHandle.name, { persistSource: handleDrop });
+      return;
+    }
+  } else if (handleDrop && handleDrop.kind === "file_handles") {
+    const entries = [];
+    for (const fh of handleDrop.fileHandles) {
+      const file = await fh.handle.getFile();
+      entries.push({ file, relPath: fh.relPath || file.name });
+    }
+    if (entries.length) {
+      const firstParts = (entries[0].relPath || "").split("/");
+      const label = firstParts.length > 1 ? firstParts[0] : deriveStandaloneDramaName(entries);
+      await loadEntries(entries, label, { persistSource: handleDrop });
+      return;
+    }
+  }
   const entries = await readEntriesFromDataTransfer(e.dataTransfer);
-  if (entries.length) await loadEntries(entries);
+  if (entries.length) {
+    const firstParts = (entries[0].relPath || "").split("/");
+    const label = firstParts.length > 1 ? firstParts[0] : deriveStandaloneDramaName(entries);
+    await loadEntries(entries, label);
+  }
 });
 
 // ===== Controls & Events =====
@@ -2587,3 +2922,20 @@ if (wasBridgeSeenBefore()) {
 
 updateStats();
 loadCurrent();
+
+async function bootLibraryRestore() {
+  await refreshLibraryUI();
+  if (!libraryItems.length) return;
+  const activeId = getActiveDramaId();
+  const target = libraryItems.find((d) => d.id === activeId) || libraryItems[0];
+  if (!target) return;
+  const perm = await checkDramaPermission(target);
+  if (perm === "granted") {
+    const ok = await switchToDramaById(target.id, { userGesture: false });
+    if (ok) showOsd(`📚 已自动恢复上次剧集：《${target.name}》`);
+  } else {
+    renderEmptyResumeBox();
+  }
+}
+
+bootLibraryRestore();
