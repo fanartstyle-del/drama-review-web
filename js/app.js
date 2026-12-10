@@ -1,0 +1,1051 @@
+import { extractMono16kAudio } from "./audio-extractor.js";
+import { detectClientLang, translateTexts } from "./translator.js";
+import {
+  parseFileEntries,
+  readEntriesFromDataTransfer,
+  readEntriesFromDirectoryHandle,
+  readEntriesFromFileList
+} from "./folder-parser.js";
+
+const KEYS = {
+  subSource: "drama_web_sub_source_v1",
+  subMode: "drama_web_sub_mode_v1",
+  targetLang: "drama_web_target_lang_v1",
+  asrLang: "drama_web_asr_lang_v1",
+  model: "drama_web_whisper_model_v1",
+  mirror: "drama_web_use_mirror_v1",
+  flags: "drama_web_flags_v1"
+};
+
+let DATA = [];
+let curEpIdx = 0;
+let curSegIdx = 0;
+let selectedVersions = {};
+let activeObjectUrls = [];
+let activeVttUrl = "";
+let liveCache = {};
+let flags = {};
+try { flags = JSON.parse(localStorage.getItem(KEYS.flags) || "{}"); } catch (_e) {}
+
+const player = document.getElementById("player");
+const epListEl = document.getElementById("ep-list");
+const segListEl = document.getElementById("seg-list");
+const emptyState = document.getElementById("empty-state");
+const subOverlay = document.getElementById("subtitle-overlay");
+const subCard = document.getElementById("sub-card");
+const versionBar = document.getElementById("version-bar");
+const subSourceSel = document.getElementById("sub-source");
+const subModeSel = document.getElementById("sub-mode");
+const targetLangSel = document.getElementById("target-lang");
+const asrLangSel = document.getElementById("asr-lang");
+const modelSel = document.getElementById("whisper-model");
+const mirrorEl = document.getElementById("use-mirror");
+const speedSel = document.getElementById("speed-sel");
+const whisperStatusEl = document.getElementById("whisper-status");
+const transStatusEl = document.getElementById("trans-status-text");
+const progressWrap = document.getElementById("model-progress-wrap");
+const progressBar = document.getElementById("model-progress-bar");
+const progressText = document.getElementById("model-progress-text");
+const btnFlag = document.getElementById("btn-flag");
+const flagNoteEl = document.getElementById("flag-note");
+
+try {
+  const sSrc = localStorage.getItem(KEYS.subSource);
+  if (sSrc && Array.from(subSourceSel.options).some((o) => o.value === sSrc)) subSourceSel.value = sSrc;
+  const sMode = localStorage.getItem(KEYS.subMode);
+  if (sMode && Array.from(subModeSel.options).some((o) => o.value === sMode)) subModeSel.value = sMode;
+  const sTl = localStorage.getItem(KEYS.targetLang);
+  if (sTl && Array.from(targetLangSel.options).some((o) => o.value === sTl)) targetLangSel.value = sTl;
+  const sAsr = localStorage.getItem(KEYS.asrLang);
+  if (sAsr && Array.from(asrLangSel.options).some((o) => o.value === sAsr)) asrLangSel.value = sAsr;
+  const sMod = localStorage.getItem(KEYS.model);
+  if (sMod && Array.from(modelSel.options).some((o) => o.value === sMod)) modelSel.value = sMod;
+  const sMir = localStorage.getItem(KEYS.mirror);
+  if (sMir === "1" || sMir === "0") mirrorEl.checked = sMir === "1";
+} catch (_e) {}
+
+// ===== Whisper Worker Pool =====
+let worker = null;
+let workerSeq = 1;
+let workerReadyInfo = null;
+const workerPending = new Map();
+let workerJobChain = Promise.resolve();
+
+function getWorker() {
+  if (worker) return worker;
+  worker = new Worker(new URL("./whisper-worker.js", import.meta.url), { type: "module" });
+  worker.addEventListener("message", (event) => {
+    const msg = event.data;
+    if (!msg) return;
+    if (msg.type === "progress") {
+      progressWrap.hidden = false;
+      const pct = typeof msg.progress === "number" ? Math.min(100, Math.max(0, Math.round(msg.progress))) : null;
+      if (pct !== null) progressBar.style.width = `${pct}%`;
+      const fname = msg.file ? msg.file.split("/").pop() : "模型文件";
+      progressText.textContent = pct !== null
+        ? `首次加载浏览器 Whisper 缓存（${fname}）：${pct}%`
+        : `加载中：${fname}`;
+      whisperStatusEl.textContent = pct !== null ? `⏳ 加载模型 ${pct}%` : "⏳ 加载模型中...";
+      whisperStatusEl.className = "pill warn";
+      return;
+    }
+    if (msg.type === "ready") {
+      progressWrap.hidden = true;
+      workerReadyInfo = { modelId: msg.modelId, device: msg.device };
+      const devLabel = msg.device === "webgpu" ? "WebGPU 加速" : "WASM";
+      whisperStatusEl.textContent = `🟢 Whisper 就绪 (${devLabel})`;
+      whisperStatusEl.className = "pill ok";
+      const initCb = workerPending.get("__init__");
+      if (initCb) {
+        workerPending.delete("__init__");
+        initCb.resolve(workerReadyInfo);
+      }
+      return;
+    }
+    if (msg.type === "result" || msg.type === "error") {
+      const cb = workerPending.get(msg.reqId || "__init__");
+      if (cb) {
+        workerPending.delete(msg.reqId || "__init__");
+        if (msg.type === "error") cb.reject(new Error(msg.error || "Whisper error"));
+        else cb.resolve(msg);
+      }
+    }
+  });
+  worker.addEventListener("error", (err) => {
+    whisperStatusEl.textContent = "🔴 Whisper Worker 异常";
+    whisperStatusEl.className = "pill warn";
+    for (const cb of workerPending.values()) {
+      cb.reject(new Error(err.message || "Worker error"));
+    }
+    workerPending.clear();
+  });
+  return worker;
+}
+
+function initWhisperModel() {
+  const w = getWorker();
+  const modelId = modelSel.value;
+  const useMirror = mirrorEl.checked;
+  progressWrap.hidden = false;
+  progressBar.style.width = "5%";
+  progressText.textContent = `正在初始化 ${modelId.split("/").pop()}...`;
+  whisperStatusEl.textContent = "⏳ 初始化 Whisper...";
+  whisperStatusEl.className = "pill warn";
+  return new Promise((resolve, reject) => {
+    workerPending.set("__init__", { resolve, reject });
+    w.postMessage({ type: "init", reqId: "__init__", modelId, useMirror, preferDevice: "auto" });
+  });
+}
+
+function enqueueTranscribe(audio, duration, language) {
+  const task = () =>
+    new Promise((resolve, reject) => {
+      const w = getWorker();
+      const reqId = `w_${workerSeq++}_${Date.now()}`;
+      workerPending.set(reqId, { resolve, reject });
+      w.postMessage(
+        {
+          type: "transcribe",
+          reqId,
+          audio,
+          duration,
+          language,
+          modelId: modelSel.value,
+          useMirror: mirrorEl.checked
+        },
+        [audio.buffer]
+      );
+    });
+  const chained = workerJobChain.then(task, task);
+  workerJobChain = chained.catch(() => {});
+  return chained;
+}
+
+// ===== Helpers =====
+function escHtml(s) {
+  return String(s || "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+function fmtSrtTime(sec) {
+  const totalMs = Math.max(0, Math.round(sec * 1000));
+  const ms = totalMs % 1000;
+  const s = Math.floor(totalMs / 1000) % 60;
+  const m = Math.floor(totalMs / 60000) % 60;
+  const h = Math.floor(totalMs / 3600000);
+  const p2 = (n) => String(n).padStart(2, "0");
+  const p3 = (n) => String(n).padStart(3, "0");
+  return `${p2(h)}:${p2(m)}:${p2(s)},${p3(ms)}`;
+}
+
+function getActiveVersion(seg) {
+  if (!seg || !seg.versions || !seg.versions.length) return null;
+  let idx = selectedVersions[seg.segment_id];
+  if (typeof idx !== "number" || idx < 0 || idx >= seg.versions.length) {
+    idx = seg.default_version_idx || 0;
+  }
+  return seg.versions[idx] || seg.versions[0];
+}
+
+function getActiveSrc(seg) {
+  const v = getActiveVersion(seg);
+  return v ? v.src : (seg && seg.src) || "";
+}
+
+function getLiveKey(seg) {
+  const src = getActiveSrc(seg);
+  if (!src) return "";
+  return `${src}::${asrLangSel.value || "auto"}::${modelSel.value}`;
+}
+
+function getLiveEntry(seg) {
+  const k = getLiveKey(seg);
+  return k ? (liveCache[k] || null) : null;
+}
+
+function getLiveItemTranslation(item, tl) {
+  if (!item) return "";
+  const t = tl || targetLangSel.value || "zh-CN";
+  return (item.trMap && item.trMap[t]) || "";
+}
+
+function syncVideoVttTrack(items, subSource) {
+  const trackEl = document.getElementById("live-vtt-track");
+  if (!trackEl) return;
+  if (activeVttUrl) {
+    try { URL.revokeObjectURL(activeVttUrl); } catch (_e) {}
+    activeVttUrl = "";
+  }
+  const list = Array.isArray(items) ? items : [];
+  if (!list.length) {
+    trackEl.removeAttribute("src");
+    return;
+  }
+  const tl = targetLangSel.value || "zh-CN";
+  const lines = ["WEBVTT", ""];
+  list.forEach((it, idx) => {
+    const t0 = fmtSrtTime(it.start || 0).replace(",", ".");
+    const t1 = fmtSrtTime(Math.max((it.start || 0) + 0.25, it.end || 0.25)).replace(",", ".");
+    const tr = getLiveItemTranslation(it, tl);
+    const orig = it.text || "";
+    const body = (subSource === "ext_raw" || !tr || tr === orig) ? orig : `${tr}\n${orig}`;
+    lines.push(String(idx + 1), `${t0} --> ${t1}`, body, "");
+  });
+  const blob = new Blob([lines.join("\n")], { type: "text/vtt;charset=utf-8" });
+  activeVttUrl = URL.createObjectURL(blob);
+  trackEl.src = activeVttUrl;
+  try {
+    if (player.textTracks && player.textTracks[0]) {
+      player.textTracks[0].mode = "hidden";
+    }
+  } catch (_e) {}
+}
+
+// ===== Live Transcription + Translation Pipeline =====
+async function translateLiveEntry(entry, tl) {
+  if (!entry || !entry.items || !entry.items.length) return;
+  const target = tl || targetLangSel.value || "zh-CN";
+  const missing = [];
+  for (const it of entry.items) {
+    if (it.text && (!it.trMap || !it.trMap[target]) && !missing.includes(it.text)) {
+      missing.push(it.text);
+    }
+  }
+  if (!missing.length) return;
+  const sl = asrLangSel.value === "auto" ? (detectClientLang(missing[0]) || "auto") : asrLangSel.value;
+  const res = await translateTexts(missing, sl, target);
+  if (res && res.ok && res.map) {
+    entry.items.forEach((it) => {
+      const hit = res.map[it.text];
+      if (hit && hit.text) {
+        if (!it.trMap) it.trMap = {};
+        it.trMap[target] = hit.text;
+      }
+    });
+    if (res.detectedLang) entry.lang = res.detectedLang;
+    entry.engine = res.engine || "google";
+  }
+}
+
+async function runLiveTranscribe(seg, { force = false, prefetch = false } = {}) {
+  const v = getActiveVersion(seg);
+  if (!seg || !seg.available || !v || !v.file) return;
+  const key = getLiveKey(seg);
+  const existing = liveCache[key];
+  if (!force && existing && (existing.status === "loading" || existing.status === "done")) {
+    if (existing.status === "done" && !prefetch) {
+      if (subSourceSel.value !== "ext_raw") {
+        await translateLiveEntry(existing, targetLangSel.value);
+      }
+      renderDialogues();
+      updateActiveDialogue();
+      syncVideoVttTrack(existing.items, subSourceSel.value);
+      prefetchNextSegment();
+    }
+    return;
+  }
+
+  const entry = { status: "loading", items: [], elapsed: 0, device: "", lang: "", error: "", engine: "" };
+  liveCache[key] = entry;
+
+  const isCur = () => {
+    const ce = DATA[curEpIdx];
+    const cs = ce && ce.segments ? ce.segments[curSegIdx] : null;
+    return cs && getActiveSrc(cs) === v.src;
+  };
+
+  if (isCur()) {
+    transStatusEl.textContent = `🎧 正在从本地音轨提取音频并启动 Whisper 实时听译...`;
+    renderDialogues();
+    updateActiveDialogue();
+  }
+
+  try {
+    const extracted = await extractMono16kAudio(v.file);
+    if (extracted.noAudio || !extracted.audio) {
+      entry.status = "done";
+      entry.items = [];
+      if (isCur()) {
+        transStatusEl.textContent = "ℹ️ 当前视频无音轨（静音镜头）";
+        renderDialogues();
+        updateActiveDialogue();
+      }
+      return;
+    }
+
+    if (isCur()) {
+      transStatusEl.textContent = `🎧 音轨提取完毕 (${extracted.duration.toFixed(1)}s)，Whisper 识别中...`;
+    }
+
+    const res = await enqueueTranscribe(extracted.audio, extracted.duration, asrLangSel.value || "auto");
+    entry.items = (res.items || []).map((it) => ({ ...it, trMap: {} }));
+    entry.elapsed = res.elapsed || 0;
+    entry.device = res.device || "";
+    entry.status = "done";
+
+    if (subSourceSel.value !== "ext_raw" && entry.items.length) {
+      if (isCur()) {
+        transStatusEl.textContent = `🌐 已识别 ${entry.items.length} 句，正在实时翻译...`;
+        renderDialogues();
+        updateActiveDialogue();
+      }
+      await translateLiveEntry(entry, targetLangSel.value);
+    }
+
+    if (isCur()) {
+      const devLbl = entry.device === "webgpu" ? "WebGPU" : "WASM";
+      transStatusEl.textContent = `✅ 听译完成（${entry.items.length}句 · ${entry.elapsed}s · ${devLbl}）`;
+      renderDialogues();
+      updateActiveDialogue();
+      syncVideoVttTrack(entry.items, subSourceSel.value);
+      prefetchNextSegment();
+    }
+  } catch (err) {
+    entry.status = "error";
+    entry.error = String(err && err.message ? err.message : err);
+    if (isCur()) {
+      transStatusEl.textContent = `⚠️ 听译失败：${entry.error}`;
+      renderDialogues();
+      updateActiveDialogue();
+    }
+  }
+}
+
+function prefetchNextSegment() {
+  if (!["live", "compare", "ext_raw"].includes(subSourceSel.value)) return;
+  const ep = DATA[curEpIdx];
+  if (!ep || !ep.segments) return;
+  let nextSeg = ep.segments[curSegIdx + 1];
+  if (!nextSeg && document.getElementById("cross-ep").checked && DATA[curEpIdx + 1]) {
+    nextSeg = (DATA[curEpIdx + 1].segments || [])[0];
+  }
+  if (nextSeg && nextSeg.available) {
+    runLiveTranscribe(nextSeg, { force: false, prefetch: true });
+  }
+}
+
+async function translateScriptDialoguesIfNeeded() {
+  const ep = DATA[curEpIdx];
+  if (!ep || !ep.segments) return;
+  const tl = targetLangSel.value;
+  const texts = [];
+  ep.segments.forEach((seg) => {
+    (seg.dialogues || []).forEach((d) => {
+      if (d.es && (!d.zh || tl !== "zh-CN") && !texts.includes(d.es)) {
+        texts.push(d.es);
+      }
+    });
+  });
+  if (!texts.length) return;
+  const res = await translateTexts(texts, "auto", tl);
+  if (res && res.ok && res.map) {
+    ep.segments.forEach((seg) => {
+      (seg.dialogues || []).forEach((d) => {
+        const hit = res.map[d.es];
+        if (hit && hit.text) {
+          if (!d.trMap) d.trMap = {};
+          d.trMap[tl] = hit.text;
+        }
+      });
+    });
+    renderDialogues();
+    updateActiveDialogue();
+  }
+}
+
+function resolveScriptTranslation(d) {
+  const tl = targetLangSel.value;
+  if (d.trMap && d.trMap[tl]) return d.trMap[tl];
+  if (tl === "zh-CN" && d.zh) return d.zh;
+  return "";
+}
+
+// ===== Rendering =====
+function updateStats() {
+  let ready = 0;
+  let total = 0;
+  DATA.forEach((e) => {
+    ready += e.ready_segments;
+    total += e.total_segments;
+  });
+  document.getElementById("global-stats").textContent = DATA.length
+    ? `已就位 ${ready}/${total} 场 · ${DATA.length} 集`
+    : "未加载剧集";
+  document.getElementById("flag-count").textContent = Object.keys(flags).length;
+}
+
+function renderSidebar() {
+  epListEl.innerHTML = "";
+  DATA.forEach((ep, idx) => {
+    const div = document.createElement("div");
+    div.className = "ep-item" + (idx === curEpIdx ? " active" : "");
+    const hasFlag = ep.segments.some((s) => flags[s.segment_id]);
+    const badgeCls = ep.ready_segments === ep.total_segments ? "full" : (ep.ready_segments > 0 ? "partial" : "");
+    div.innerHTML =
+      `<span>${escHtml(ep.ep_code)}${hasFlag ? '<span class="ep-flag-dot"></span>' : ""}</span>` +
+      `<span class="ep-badge ${badgeCls}">${ep.ready_segments}/${ep.total_segments}</span>`;
+    div.onclick = () => selectEpisode(idx, 0);
+    epListEl.appendChild(div);
+  });
+}
+
+function renderSegList() {
+  segListEl.innerHTML = "";
+  const ep = DATA[curEpIdx];
+  if (!ep || !ep.segments) return;
+  ep.segments.forEach((seg, idx) => {
+    const div = document.createElement("div");
+    div.className =
+      "seg-item" +
+      (idx === curSegIdx ? " active" : "") +
+      (flags[seg.segment_id] ? " flagged" : "");
+    const verBadge = (seg.versions && seg.versions.length > 1) ? ` · ${seg.versions.length}版` : "";
+    const durLbl = seg.duration ? `${seg.duration}s` : "";
+    div.innerHTML =
+      `<div class="seg-head"><span>${escHtml(seg.segment_id)}${durLbl ? ` (${durLbl}${verBadge})` : (verBadge ? ` (${verBadge.slice(3)})` : "")}</span>` +
+      `<span>${seg.available ? (flags[seg.segment_id] ? "⚑ 重跑" : "✓") : "缺失"}</span></div>` +
+      `<div style="color:var(--muted)">${escHtml(seg.title)}</div>`;
+    div.onclick = () => selectSegment(idx);
+    segListEl.appendChild(div);
+  });
+}
+
+function renderVersionBar(seg) {
+  versionBar.innerHTML = "";
+  if (!seg || !seg.versions || seg.versions.length <= 1) return;
+  let vIdx = selectedVersions[seg.segment_id];
+  if (typeof vIdx !== "number" || vIdx < 0 || vIdx >= seg.versions.length) {
+    vIdx = seg.default_version_idx || 0;
+  }
+  seg.versions.forEach((v, idx) => {
+    const btn = document.createElement("button");
+    btn.className = "ver-btn" + (idx === vIdx ? " active" : "");
+    btn.textContent = v.label;
+    btn.onclick = () => {
+      selectedVersions[seg.segment_id] = idx;
+      const keepTime = player.currentTime || 0;
+      const wasPaused = player.paused;
+      player.dataset.activeSrc = v.src;
+      player.src = v.src;
+      player.playbackRate = parseFloat(speedSel.value);
+      player.addEventListener("loadedmetadata", () => {
+        if (keepTime > 0 && keepTime < player.duration) player.currentTime = keepTime;
+        if (!wasPaused) player.play().catch(() => {});
+        updateActiveDialogue();
+      }, { once: true });
+      renderVersionBar(seg);
+      if (["live", "compare", "ext_raw"].includes(subSourceSel.value)) {
+        runLiveTranscribe(seg, { force: false, prefetch: false });
+      }
+    };
+    versionBar.appendChild(btn);
+  });
+}
+
+function renderDialogues() {
+  const dlgBox = document.getElementById("cur-dialogues");
+  const ep = DATA[curEpIdx];
+  const seg = ep && ep.segments ? ep.segments[curSegIdx] : null;
+  if (!seg) {
+    dlgBox.innerHTML = "";
+    return;
+  }
+  const subSource = subSourceSel.value;
+  const tl = targetLangSel.value || "zh-CN";
+  const liveEntry = getLiveEntry(seg);
+  const showLive = ["live", "compare", "ext_raw"].includes(subSource);
+  let html = "";
+
+  if (showLive) {
+    const items = (liveEntry && liveEntry.items) || [];
+    const title = subSource === "ext_raw"
+      ? "🔌 原声识别结果（已开放 translate=yes 给浏览器右键/扩展翻译）"
+      : `🎧 浏览器 Whisper 实听实译（点击跳播对应时间戳）`;
+    html += `<div class="notranslate" translate="no" style="font-size:11px;color:#93c5fd;margin-bottom:4px;font-weight:600">${escHtml(title)}</div>`;
+    if (items.length) {
+      html += items.map((it, i) => {
+        const t0 = Number(it.start || 0).toFixed(2);
+        const t1 = Number(it.end || 0).toFixed(2);
+        const tr = getLiveItemTranslation(it, tl);
+        const body = subSource === "ext_raw"
+          ? `<div class="dlg-zh" translate="yes">${i + 1}. ${escHtml(it.text)}</div>`
+          : `${tr ? `<div class="dlg-zh notranslate" translate="no">${i + 1}. ${escHtml(tr)}</div>` : `<div class="dlg-zh notranslate" translate="no" style="color:var(--muted)">${i + 1}. [翻译中...]</div>`}<div class="dlg-es" translate="yes">${escHtml(it.text)}</div>`;
+        return `<div class="dlg-line live-dlg-line" data-start="${it.start}">` +
+          `<div class="dlg-meta notranslate" translate="no"><span>🎧 句 ${i + 1}</span><span>${t0}s - ${t1}s</span></div>${body}</div>`;
+      }).join("");
+    } else if (liveEntry && liveEntry.status === "error") {
+      html += `<div class="notranslate" translate="no" style="color:var(--danger);font-size:12px;margin-bottom:8px">听译失败：${escHtml(liveEntry.error)}</div>`;
+    } else if (liveEntry && liveEntry.status === "done") {
+      html += '<div class="notranslate" translate="no" style="color:var(--muted);font-size:12px;margin-bottom:8px">未识别到人声台词（纯动作或背景音镜头）。</div>';
+    } else if (seg.available) {
+      html += '<div class="notranslate" translate="no" style="color:#93c5fd;font-size:12px;margin-bottom:8px">🎧 正在浏览器本地提取音轨并用 Whisper 听译...</div>';
+    }
+  }
+
+  if (subSource === "script" || subSource === "compare") {
+    if (seg.dialogues && seg.dialogues.length) {
+      const dur = seg.duration || player.duration || 10;
+      const head = subSource === "compare" ? "📄 剧本 / 外挂台词对照：" : "📄 剧本 / 外挂台词（点击跳播）：";
+      html += `<div class="notranslate" translate="no" style="font-size:11px;color:var(--muted);margin:${showLive ? "10px" : "0"} 0 4px">${head}</div>`;
+      html += seg.dialogues.map((d, i) => {
+        const spk = d.speaker ? `${d.speaker}${d.note ? `（${d.note}）` : ""}` : `台词 ${i + 1}`;
+        const t0 = (d.start_ratio * dur).toFixed(1);
+        const t1 = (d.end_ratio * dur).toFixed(1);
+        const tr = resolveScriptTranslation(d);
+        const trHtml = subSource === "ext_raw"
+          ? `<div class="dlg-zh" translate="yes">${i + 1}. ${escHtml(d.es)}</div>`
+          : (tr ? `<div class="dlg-zh notranslate" translate="no">${i + 1}. ${escHtml(tr)}</div>` : `<div class="dlg-zh notranslate" translate="no" style="color:var(--warn)">${i + 1}. [点击右上角「🌐」或按 T 翻译]</div>`);
+        return `<div class="dlg-line script-dlg-line" data-idx="${i}">` +
+          `<div class="dlg-meta notranslate" translate="no"><span>${escHtml(spk)}</span><span>${t0}s-${t1}s</span></div>` +
+          trHtml +
+          (subSource === "ext_raw" ? "" : `<div class="dlg-es" translate="yes">${escHtml(d.es)}</div>`) +
+          `</div>`;
+      }).join("");
+    } else if (!showLive) {
+      html += '<div class="notranslate" translate="no" style="color:var(--muted);font-size:12px">本场无外挂/剧本文本，可切到「🎧 浏览器实时听译」直接听声出字幕。</div>';
+    }
+  }
+
+  dlgBox.innerHTML = html;
+  dlgBox.querySelectorAll(".live-dlg-line").forEach((el) => {
+    el.onclick = () => {
+      if (!seg.available) return;
+      player.currentTime = Math.max(0, parseFloat(el.dataset.start || "0"));
+      if (player.paused) player.play().catch(() => {});
+      updateActiveDialogue();
+    };
+  });
+  dlgBox.querySelectorAll(".script-dlg-line").forEach((el) => {
+    el.onclick = () => {
+      const idx = parseInt(el.dataset.idx, 10);
+      const d = seg.dialogues[idx];
+      if (!d || !seg.available) return;
+      const dur = (Number.isFinite(player.duration) && player.duration > 0) ? player.duration : (seg.duration || 1);
+      player.currentTime = Math.min(dur - 0.1, Math.max(0, d.start_ratio * dur));
+      if (player.paused) player.play().catch(() => {});
+      updateActiveDialogue();
+    };
+  });
+}
+
+function updateActiveDialogue() {
+  const mode = subModeSel.value;
+  const subSource = subSourceSel.value;
+  const tl = targetLangSel.value || "zh-CN";
+  const ep = DATA[curEpIdx];
+  const seg = ep && ep.segments ? ep.segments[curSegIdx] : null;
+  const liveNodes = document.querySelectorAll("#cur-dialogues .live-dlg-line");
+  const scriptNodes = document.querySelectorAll("#cur-dialogues .script-dlg-line");
+
+  if (!seg || !seg.available || mode === "off" || player.style.display === "none") {
+    subOverlay.style.display = "none";
+    liveNodes.forEach((n) => n.classList.remove("active"));
+    scriptNodes.forEach((n) => n.classList.remove("active"));
+    return;
+  }
+
+  const liveEntry = getLiveEntry(seg);
+  if (["live", "compare", "ext_raw"].includes(subSource)) {
+    const t = player.currentTime || 0;
+    const items = (liveEntry && liveEntry.items) || [];
+    let activeIdx = -1;
+    for (let i = 0; i < items.length; i++) {
+      if (t >= items[i].start - 0.08 && t <= items[i].end + 0.18) {
+        activeIdx = i;
+        break;
+      }
+    }
+    liveNodes.forEach((n, i) => n.classList.toggle("active", i === activeIdx));
+    if (activeIdx >= 0) {
+      const it = items[activeIdx];
+      const tr = getLiveItemTranslation(it, tl);
+      if (subSource === "ext_raw") {
+        subCard.innerHTML = `<div class="sub-zh" translate="yes">${escHtml(it.text)}</div>`;
+      } else {
+        const mainText = tr || it.text;
+        const origHtml = (mode === "bilingual" && it.text && mainText !== it.text)
+          ? `<div class="sub-es" translate="yes">${escHtml(it.text)}</div>`
+          : "";
+        subCard.innerHTML = `<div class="sub-zh notranslate" translate="no"><span class="sub-spk">🎧</span>${escHtml(mainText)}</div>${origHtml}`;
+      }
+      subOverlay.style.display = "flex";
+      return;
+    }
+    if (liveEntry && liveEntry.status === "loading" && !items.length) {
+      subCard.innerHTML = `<div class="sub-zh notranslate" translate="no" style="font-size:13px;color:#93c5fd">🎧 浏览器本地 Whisper 正在实时听译...</div>`;
+      subOverlay.style.display = "flex";
+      return;
+    }
+    if (items.length || (liveEntry && liveEntry.status === "done")) {
+      subOverlay.style.display = "none";
+      return;
+    }
+  }
+
+  if (!seg.dialogues || !seg.dialogues.length) {
+    subOverlay.style.display = "none";
+    return;
+  }
+  const dur = (Number.isFinite(player.duration) && player.duration > 0) ? player.duration : (seg.duration || 1);
+  const ratio = Math.min(1, Math.max(0, (player.currentTime || 0) / dur));
+  let sIdx = -1;
+  for (let i = 0; i < seg.dialogues.length; i++) {
+    if (ratio >= seg.dialogues[i].start_ratio && ratio <= seg.dialogues[i].end_ratio) {
+      sIdx = i;
+      break;
+    }
+  }
+  scriptNodes.forEach((n, i) => n.classList.toggle("active", i === sIdx));
+  if (sIdx < 0) {
+    subOverlay.style.display = "none";
+    return;
+  }
+  const d = seg.dialogues[sIdx];
+  const tr = resolveScriptTranslation(d);
+  const spkHtml = d.speaker ? `<span class="sub-spk">${escHtml(d.speaker)}：</span>` : "";
+  const main = tr || d.es;
+  const origHtml = (mode === "bilingual" && d.es && main !== d.es)
+    ? `<div class="sub-es" translate="yes">${escHtml(d.es)}</div>`
+    : "";
+  subCard.innerHTML = `<div class="sub-zh notranslate" translate="no">${spkHtml}${escHtml(main)}</div>${origHtml}`;
+  subOverlay.style.display = "flex";
+}
+
+function loadCurrent(keepVideo = false) {
+  if (!DATA.length || !DATA[curEpIdx] || !DATA[curEpIdx].segments.length) {
+    emptyState.style.display = "flex";
+    player.style.display = "none";
+    subOverlay.style.display = "none";
+    versionBar.innerHTML = "";
+    renderSidebar();
+    renderSegList();
+    renderDialogues();
+    return;
+  }
+  const ep = DATA[curEpIdx];
+  const seg = ep.segments[curSegIdx];
+  document.getElementById("cur-seg-title").textContent = `${seg.segment_id} · ${seg.title}`;
+  document.getElementById("cur-seg-meta").textContent = seg.duration ? `时长：${seg.duration} 秒` : "本地视频分场";
+  const summaryBox = document.getElementById("cur-summary");
+  if (seg.summary) {
+    summaryBox.hidden = false;
+    summaryBox.textContent = `剧情导读：${seg.summary}`;
+  } else {
+    summaryBox.hidden = true;
+    summaryBox.textContent = "";
+  }
+
+  const flagged = flags[seg.segment_id];
+  btnFlag.className = flagged ? "flag-active" : "";
+  btnFlag.textContent = flagged ? "⚑ 已标记重跑（点击取消）" : "⚑ 标记此场需重跑 (F)";
+  flagNoteEl.value = flagged ? (flagged.note || "") : "";
+
+  renderVersionBar(seg);
+  renderDialogues();
+
+  if (!keepVideo) {
+    const activeSrc = getActiveSrc(seg);
+    if (seg.available && activeSrc) {
+      emptyState.style.display = "none";
+      player.style.display = "block";
+      if (player.dataset.activeSrc !== activeSrc) {
+        player.dataset.activeSrc = activeSrc;
+        player.src = activeSrc;
+      }
+      player.playbackRate = parseFloat(speedSel.value);
+      player.loop = document.getElementById("loop-one").checked;
+      player.play().catch(() => {});
+      const liveEntry = getLiveEntry(seg);
+      syncVideoVttTrack(liveEntry ? liveEntry.items : [], subSourceSel.value);
+    } else {
+      player.pause();
+      player.removeAttribute("src");
+      player.dataset.activeSrc = "";
+      player.style.display = "none";
+      subOverlay.style.display = "none";
+      emptyState.style.display = "flex";
+      document.getElementById("empty-title").textContent = `${seg.segment_id} 缺少视频文件`;
+      document.getElementById("empty-sub").textContent = "该分场未匹配到视频文件";
+    }
+  }
+  renderSidebar();
+  renderSegList();
+  updateActiveDialogue();
+}
+
+function selectEpisode(epIdx, segIdx = 0) {
+  if (!DATA.length) {
+    loadCurrent();
+    return;
+  }
+  curEpIdx = Math.max(0, Math.min(DATA.length - 1, epIdx));
+  const len = DATA[curEpIdx].segments.length;
+  curSegIdx = len ? Math.max(0, Math.min(len - 1, segIdx)) : 0;
+  loadCurrent();
+  const seg = DATA[curEpIdx].segments[curSegIdx];
+  if (seg && seg.available && ["live", "compare", "ext_raw"].includes(subSourceSel.value)) {
+    runLiveTranscribe(seg, { force: false, prefetch: false });
+  }
+  if (["script", "compare"].includes(subSourceSel.value)) {
+    translateScriptDialoguesIfNeeded();
+  }
+}
+
+function selectSegment(segIdx) {
+  if (!DATA.length || !DATA[curEpIdx]) return;
+  const len = DATA[curEpIdx].segments.length;
+  curSegIdx = len ? Math.max(0, Math.min(len - 1, segIdx)) : 0;
+  loadCurrent();
+  const seg = DATA[curEpIdx].segments[curSegIdx];
+  if (seg && seg.available && ["live", "compare", "ext_raw"].includes(subSourceSel.value)) {
+    runLiveTranscribe(seg, { force: false, prefetch: false });
+  }
+}
+
+function stepSegment(delta) {
+  const ep = DATA[curEpIdx];
+  if (!ep) return;
+  const next = curSegIdx + delta;
+  if (next >= 0 && next < ep.segments.length) {
+    selectSegment(next);
+  } else if (delta > 0 && curEpIdx + 1 < DATA.length) {
+    selectEpisode(curEpIdx + 1, 0);
+  } else if (delta < 0 && curEpIdx > 0) {
+    const prev = DATA[curEpIdx - 1];
+    selectEpisode(curEpIdx - 1, prev.segments.length - 1);
+  }
+}
+
+async function loadEntries(entries, rootLabel = "") {
+  const parsed = await parseFileEntries(entries, rootLabel);
+  if (!parsed.ok) {
+    alert(parsed.error || "未能解析出视频文件");
+    return;
+  }
+  activeObjectUrls.forEach((u) => { try { URL.revokeObjectURL(u); } catch (_e) {} });
+  activeObjectUrls = parsed.objectUrls || [];
+  liveCache = {};
+  DATA = parsed.episodes || [];
+  document.getElementById("app-title").textContent = `《${parsed.rootName}》实时听译审片`;
+  document.title = `《${parsed.rootName}》实时听译审片`;
+  updateStats();
+  const firstEp = DATA.findIndex((e) => e.ready_segments > 0);
+  selectEpisode(firstEp >= 0 ? firstEp : 0, 0);
+}
+
+// ===== File Pickers & Drag-Drop =====
+const folderPickerEl = document.getElementById("folder-picker");
+const filesPickerEl = document.getElementById("files-picker");
+
+async function openFolderDialog() {
+  if (typeof window.showDirectoryPicker === "function") {
+    try {
+      const dirHandle = await window.showDirectoryPicker({ mode: "read" });
+      transStatusEl.textContent = "正在扫描文件夹与分镜字幕...";
+      const entries = await readEntriesFromDirectoryHandle(dirHandle);
+      await loadEntries(entries, dirHandle.name);
+      return;
+    } catch (err) {
+      if (err && err.name === "AbortError") return;
+    }
+  }
+  folderPickerEl.click();
+}
+
+document.getElementById("btn-open-folder").onclick = openFolderDialog;
+document.getElementById("btn-empty-folder").onclick = openFolderDialog;
+document.getElementById("btn-open-files").onclick = () => filesPickerEl.click();
+document.getElementById("btn-empty-files").onclick = () => filesPickerEl.click();
+
+folderPickerEl.onchange = async (e) => {
+  const entries = readEntriesFromFileList(e.target.files);
+  e.target.value = "";
+  if (entries.length) await loadEntries(entries);
+};
+
+filesPickerEl.onchange = async (e) => {
+  const entries = readEntriesFromFileList(e.target.files);
+  e.target.value = "";
+  if (entries.length) await loadEntries(entries, "本地视频合集");
+};
+
+const dropOverlay = document.getElementById("drop-overlay");
+let dragDepth = 0;
+document.addEventListener("dragenter", (e) => {
+  e.preventDefault();
+  dragDepth++;
+  dropOverlay.hidden = false;
+});
+document.addEventListener("dragover", (e) => {
+  e.preventDefault();
+});
+document.addEventListener("dragleave", () => {
+  dragDepth = Math.max(0, dragDepth - 1);
+  if (dragDepth === 0) dropOverlay.hidden = true;
+});
+document.addEventListener("drop", async (e) => {
+  e.preventDefault();
+  dragDepth = 0;
+  dropOverlay.hidden = true;
+  const entries = await readEntriesFromDataTransfer(e.dataTransfer);
+  if (entries.length) await loadEntries(entries);
+});
+
+// ===== Controls & Events =====
+player.addEventListener("timeupdate", updateActiveDialogue);
+player.addEventListener("loadedmetadata", updateActiveDialogue);
+player.addEventListener("seeked", updateActiveDialogue);
+player.addEventListener("ended", () => {
+  subOverlay.style.display = "none";
+  if (document.getElementById("loop-one").checked) return;
+  if (!document.getElementById("auto-next").checked) return;
+  const ep = DATA[curEpIdx];
+  if (!ep) return;
+  if (curSegIdx + 1 < ep.segments.length) {
+    if (ep.segments[curSegIdx + 1].available) selectSegment(curSegIdx + 1);
+  } else if (document.getElementById("cross-ep").checked && curEpIdx + 1 < DATA.length) {
+    if (DATA[curEpIdx + 1].segments[0].available) selectEpisode(curEpIdx + 1, 0);
+  }
+});
+
+subSourceSel.onchange = async () => {
+  try { localStorage.setItem(KEYS.subSource, subSourceSel.value); } catch (_e) {}
+  const ep = DATA[curEpIdx];
+  const seg = ep && ep.segments ? ep.segments[curSegIdx] : null;
+  if (seg && ["live", "compare", "ext_raw"].includes(subSourceSel.value)) {
+    await runLiveTranscribe(seg, { force: false, prefetch: false });
+  }
+  if (["script", "compare"].includes(subSourceSel.value)) {
+    await translateScriptDialoguesIfNeeded();
+  }
+  loadCurrent(true);
+};
+
+subModeSel.onchange = () => {
+  try { localStorage.setItem(KEYS.subMode, subModeSel.value); } catch (_e) {}
+  updateActiveDialogue();
+};
+
+targetLangSel.onchange = async () => {
+  try { localStorage.setItem(KEYS.targetLang, targetLangSel.value); } catch (_e) {}
+  const ep = DATA[curEpIdx];
+  const seg = ep && ep.segments ? ep.segments[curSegIdx] : null;
+  const entry = getLiveEntry(seg);
+  if (entry && entry.items && entry.items.length && subSourceSel.value !== "ext_raw") {
+    transStatusEl.textContent = `🌐 正在切换实时译文至 ${targetLangSel.value}...`;
+    await translateLiveEntry(entry, targetLangSel.value);
+    syncVideoVttTrack(entry.items, subSourceSel.value);
+  }
+  if (["script", "compare"].includes(subSourceSel.value)) {
+    await translateScriptDialoguesIfNeeded();
+  }
+  loadCurrent(true);
+};
+
+asrLangSel.onchange = () => {
+  try { localStorage.setItem(KEYS.asrLang, asrLangSel.value); } catch (_e) {}
+  const ep = DATA[curEpIdx];
+  const seg = ep && ep.segments ? ep.segments[curSegIdx] : null;
+  if (seg && ["live", "compare", "ext_raw"].includes(subSourceSel.value)) {
+    runLiveTranscribe(seg, { force: false, prefetch: false });
+  }
+};
+
+modelSel.onchange = () => {
+  try { localStorage.setItem(KEYS.model, modelSel.value); } catch (_e) {}
+  initWhisperModel().then(() => {
+    const ep = DATA[curEpIdx];
+    const seg = ep && ep.segments ? ep.segments[curSegIdx] : null;
+    if (seg && ["live", "compare", "ext_raw"].includes(subSourceSel.value)) {
+      runLiveTranscribe(seg, { force: false, prefetch: false });
+    }
+  }).catch(() => {});
+};
+
+mirrorEl.onchange = () => {
+  try { localStorage.setItem(KEYS.mirror, mirrorEl.checked ? "1" : "0"); } catch (_e) {}
+};
+
+document.getElementById("btn-preload-model").onclick = () => {
+  initWhisperModel().catch((err) => alert(`模型加载失败：${err.message}\n若国内网络访问 Hugging Face 较慢，可勾选「国内镜像」重试。`));
+};
+
+document.getElementById("btn-retranscribe").onclick = () => {
+  const ep = DATA[curEpIdx];
+  const seg = ep && ep.segments ? ep.segments[curSegIdx] : null;
+  if (seg) runLiveTranscribe(seg, { force: true, prefetch: false });
+};
+
+document.getElementById("btn-export-srt").onclick = () => {
+  const ep = DATA[curEpIdx];
+  if (!ep) return;
+  let offset = 0;
+  let seq = 1;
+  const mode = subModeSel.value;
+  const tl = targetLangSel.value || "zh-CN";
+  const chunks = [];
+  ep.segments.forEach((seg) => {
+    const dur = seg.duration || 10;
+    const entry = getLiveEntry(seg);
+    if (entry && entry.items && entry.items.length) {
+      entry.items.forEach((it) => {
+        const t0 = offset + Number(it.start || 0);
+        const t1 = Math.max(t0 + 0.3, offset + Number(it.end || 0.3));
+        const tr = getLiveItemTranslation(it, tl);
+        const main = tr || it.text;
+        const body = (mode === "zh" || !it.text || main === it.text) ? main : `${main}\n${it.text}`;
+        chunks.push(`${seq++}\n${fmtSrtTime(t0)} --> ${fmtSrtTime(t1)}\n${body}\n`);
+      });
+    } else if (seg.dialogues && seg.dialogues.length) {
+      seg.dialogues.forEach((d) => {
+        const t0 = offset + d.start_ratio * dur;
+        const t1 = Math.max(t0 + 0.3, offset + d.end_ratio * dur);
+        const tr = resolveScriptTranslation(d);
+        const main = (d.speaker ? `${d.speaker}: ` : "") + (tr || d.es);
+        const body = (mode === "zh" || !d.es || main === d.es) ? main : `${main}\n${d.es}`;
+        chunks.push(`${seq++}\n${fmtSrtTime(t0)} --> ${fmtSrtTime(t1)}\n${body}\n`);
+      });
+    }
+    offset += dur;
+  });
+  if (!chunks.length) {
+    alert("当前分集尚无实时听译或外挂台词结果可导出 .srt");
+    return;
+  }
+  const blob = new Blob([chunks.join("\n")], { type: "text/plain;charset=utf-8" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = `${ep.ep_code}_双语字幕.srt`;
+  document.body.appendChild(a);
+  a.click();
+  setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500);
+};
+
+function saveFlags() {
+  try { localStorage.setItem(KEYS.flags, JSON.stringify(flags)); } catch (_e) {}
+  document.getElementById("flag-count").textContent = Object.keys(flags).length;
+}
+
+function toggleFlag() {
+  const ep = DATA[curEpIdx];
+  const seg = ep && ep.segments ? ep.segments[curSegIdx] : null;
+  if (!seg) return;
+  if (flags[seg.segment_id]) delete flags[seg.segment_id];
+  else flags[seg.segment_id] = { note: flagNoteEl.value.trim(), title: seg.title };
+  saveFlags();
+  loadCurrent(true);
+}
+
+btnFlag.onclick = toggleFlag;
+flagNoteEl.oninput = () => {
+  const ep = DATA[curEpIdx];
+  const seg = ep && ep.segments ? ep.segments[curSegIdx] : null;
+  if (!seg) return;
+  if (flagNoteEl.value.trim() || flags[seg.segment_id]) {
+    flags[seg.segment_id] = { note: flagNoteEl.value.trim(), title: seg.title };
+    saveFlags();
+    renderSidebar();
+    renderSegList();
+    btnFlag.className = "flag-active";
+    btnFlag.textContent = "⚑ 已标记重跑（点击取消）";
+  }
+};
+
+document.getElementById("btn-export-flags").onclick = async () => {
+  const keys = Object.keys(flags).sort();
+  if (!keys.length) {
+    alert("当前未标记任何需重跑分场。");
+    return;
+  }
+  const txt = keys.map((k) => `- ${k}: ${flags[k].note || "需重跑"}`).join("\n");
+  try {
+    await navigator.clipboard.writeText(txt);
+    alert("已复制需重跑清单到剪贴板：\n\n" + txt);
+  } catch (_e) {
+    prompt("请复制以下需重跑清单：", txt);
+  }
+};
+
+speedSel.onchange = () => { player.playbackRate = parseFloat(speedSel.value); };
+document.getElementById("loop-one").onchange = () => { player.loop = document.getElementById("loop-one").checked; };
+document.getElementById("btn-prev").onclick = () => stepSegment(-1);
+document.getElementById("btn-next").onclick = () => stepSegment(1);
+document.getElementById("btn-help").onclick = () => { document.getElementById("help-modal").hidden = false; };
+document.getElementById("btn-close-help").onclick = () => { document.getElementById("help-modal").hidden = true; };
+document.getElementById("help-modal").onclick = (e) => {
+  if (e.target.id === "help-modal") document.getElementById("help-modal").hidden = true;
+};
+
+document.addEventListener("keydown", (e) => {
+  if (document.activeElement === flagNoteEl) return;
+  if (e.code === "Space") {
+    e.preventDefault();
+    player.paused ? player.play().catch(() => {}) : player.pause();
+  } else if (e.code === "ArrowRight") stepSegment(1);
+  else if (e.code === "ArrowLeft") stepSegment(-1);
+  else if (e.code === "ArrowDown") {
+    e.preventDefault();
+    selectEpisode(curEpIdx + 1, 0);
+  } else if (e.code === "ArrowUp") {
+    e.preventDefault();
+    selectEpisode(curEpIdx - 1, 0);
+  } else if (e.key.toLowerCase() === "c") {
+    const order = ["bilingual", "zh", "off"];
+    subModeSel.value = order[(order.indexOf(subModeSel.value) + 1) % order.length];
+    try { localStorage.setItem(KEYS.subMode, subModeSel.value); } catch (_e) {}
+    updateActiveDialogue();
+  } else if (e.key.toLowerCase() === "t") {
+    const ep = DATA[curEpIdx];
+    const seg = ep && ep.segments ? ep.segments[curSegIdx] : null;
+    if (seg) runLiveTranscribe(seg, { force: true, prefetch: false });
+  } else if (e.key.toLowerCase() === "f") {
+    toggleFlag();
+  }
+});
+
+updateStats();
+loadCurrent();

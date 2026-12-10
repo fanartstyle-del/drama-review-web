@@ -1,0 +1,17 @@
+{
+  "name": "短剧实时听译审片台 · Drama Review Web",
+  "short_name": "短剧审片台",
+  "description": "纯浏览器本地实时音轨听译 + 双语字幕对照 + 谷歌/MyMemory 实时翻译审片工作台，视频零上传。",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#0f1117",
+  "theme_color": "#0f1117",
+  "icons": [
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

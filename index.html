@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="theme-color" content="#0f1117">
+<title>短剧实时听译审片台 · 纯浏览器网页版</title>
+<link rel="icon" type="image/svg+xml" href="./icon.svg">
+<link rel="manifest" href="./manifest.json">
+<link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+<div id="drama-review-app">
+  <header class="notranslate" translate="no">
+    <div class="title">
+      <img src="./icon.svg" alt="" width="22" height="22">
+      <span id="app-title">短剧实时听译审片台</span>
+      <span class="pill" id="global-stats">未加载剧集</span>
+      <span class="pill" id="whisper-status" title="浏览器端 Whisper 模型与翻译引擎状态">⚪ Whisper 未载入</span>
+      <span class="pill ok" id="privacy-pill" title="所有视频与音轨均在你的本地浏览器内存解析与听译，绝不上传服务器">🔒 视频 100% 本地不上传</span>
+    </div>
+    <div class="toolbar">
+      <button id="btn-open-folder" class="primary" title="打开本地整部短剧文件夹或纯 MP4 目录">📂 打开文件夹</button>
+      <button id="btn-open-files" title="直接选单个或多个视频文件连播">🎬 选视频文件</button>
+      <input type="file" id="folder-picker" webkitdirectory directory multiple hidden>
+      <input type="file" id="files-picker" accept="video/*,.mp4,.mov,.webm,.m4v,.srt,.vtt" multiple hidden>
+
+      <select id="sub-source" title="字幕来源">
+        <option value="live" selected>🎧 浏览器实时听译</option>
+        <option value="compare">⚖️ 实听+剧本对照</option>
+        <option value="script">📄 剧本/外挂字幕</option>
+        <option value="ext_raw">🔌 原声输出(右键/扩展翻译)</option>
+      </select>
+
+      <select id="sub-mode" title="字幕显示模式 (C)">
+        <option value="bilingual">双语字幕</option>
+        <option value="zh">仅译文</option>
+        <option value="off">关闭字幕</option>
+      </select>
+
+      <select id="target-lang" title="实时翻译目标语言">
+        <option value="zh-CN">译为简体中文</option>
+        <option value="zh-TW">譯為繁體中文</option>
+        <option value="en">Translate → English</option>
+        <option value="ja">日本語に翻訳</option>
+        <option value="ko">한국어로 번역</option>
+      </select>
+
+      <select id="asr-lang" title="音轨识别源语种">
+        <option value="auto" selected>听译: 自动识别</option>
+        <option value="es">听译: 西语</option>
+        <option value="en">听译: 英语</option>
+        <option value="pt">听译: 葡语</option>
+        <option value="ja">听译: 日语</option>
+        <option value="ko">听译: 韩语</option>
+        <option value="fr">听译: 法语</option>
+        <option value="zh">听译: 中文</option>
+      </select>
+
+      <select id="whisper-model" title="浏览器本地 Whisper 识别模型">
+        <option value="onnx-community/whisper-base" selected>Whisper Base (推荐)</option>
+        <option value="onnx-community/whisper-tiny">Whisper Tiny (极速)</option>
+        <option value="onnx-community/whisper-small">Whisper Small (高精)</option>
+      </select>
+
+      <label class="chk" title="使用国内镜像 hf-mirror.com 加速下载模型">
+        <input type="checkbox" id="use-mirror"> 国内镜像
+      </label>
+
+      <button id="btn-preload-model" title="立即预加载/切换 Whisper 模型到浏览器缓存">⚡ 预载模型</button>
+      <button id="btn-retranscribe" title="强制重新从当前视频真实音轨听译">🎧 重听本场</button>
+      <button id="btn-export-srt" title="导出当前集带时间轴的 .srt 字幕">导出.srt</button>
+      <button id="btn-help" title="查看使用与部署说明">?</button>
+
+      <label class="chk"><input type="checkbox" id="auto-next" checked> 连播</label>
+      <label class="chk"><input type="checkbox" id="cross-ep"> 跨集</label>
+      <label class="chk"><input type="checkbox" id="loop-one"> 循环</label>
+
+      <select id="speed-sel" title="播放倍速">
+        <option value="1">1.0x</option>
+        <option value="1.25">1.25x</option>
+        <option value="1.5">1.5x</option>
+        <option value="2">2.0x</option>
+      </select>
+
+      <button id="btn-export-flags" class="primary">复制需重跑清单 (<span id="flag-count">0</span>)</button>
+    </div>
+    <div id="model-progress-wrap" class="model-progress-wrap" hidden>
+      <div class="model-progress-bar" id="model-progress-bar"></div>
+      <span id="model-progress-text">准备加载模型...</span>
+    </div>
+  </header>
+
+  <main>
+    <aside class="sidebar notranslate" translate="no" id="ep-list"></aside>
+
+    <section class="stage">
+      <div class="video-wrap">
+        <video id="player" controls playsinline>
+          <track id="live-vtt-track" kind="subtitles" srclang="auto" label="实时字幕">
+        </video>
+        <div id="subtitle-overlay">
+          <div class="sub-card" id="sub-card"></div>
+        </div>
+        <div class="empty-state notranslate" translate="no" id="empty-state">
+          <div class="welcome-card">
+            <div class="welcome-title" id="empty-title">把短剧文件夹或 MP4 视频直接拖进来，立即实时听译</div>
+            <div class="welcome-sub" id="empty-sub">
+              纯谷歌浏览器端运行 · 免装 Python / 免装扩展 · <b>视频 100% 本地解析绝不上传</b>。<br>
+              首次听译自动下载 Whisper 模型并永久缓存在浏览器中，后续秒开！
+            </div>
+            <div class="welcome-actions">
+              <button id="btn-empty-folder" class="primary">📂 打开本地剧集文件夹</button>
+              <button id="btn-empty-files">🎬 选择视频文件 (.mp4/.mov)</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="controls-bar notranslate" translate="no">
+        <button id="btn-prev">← 上一分场</button>
+        <button id="btn-next">下一分场 →</button>
+        <span id="version-bar"></span>
+        <button id="btn-flag">⚑ 标记此场需重跑 (F)</button>
+      </div>
+    </section>
+
+    <aside class="detail-pane">
+      <div class="seg-list notranslate" translate="no" id="seg-list"></div>
+      <div class="seg-info">
+        <div class="notranslate seg-title" translate="no" id="cur-seg-title">-</div>
+        <div class="notranslate seg-meta" translate="no" id="cur-seg-meta">-</div>
+        <div class="summary-box notranslate" translate="no" id="cur-summary" hidden></div>
+        <div class="trans-panel notranslate" translate="no">
+          <span id="trans-status-text">选好本地视频后自动启动真·音轨实时听译与翻译</span>
+        </div>
+        <div class="dlg-box" id="cur-dialogues"></div>
+        <div class="notranslate flag-label" translate="no">重跑备注（本地自动保存）</div>
+        <textarea class="notranslate" translate="no" id="flag-note" placeholder="例：人物穿帮 / 嘴型不对 / AI念错词..."></textarea>
+        <div class="shortcuts notranslate" translate="no">快捷键：Space 播放暂停 · ←/→ 切场 · ↑/↓ 切集 · C 切字幕 · T 重译 · F 标重跑</div>
+      </div>
+    </aside>
+  </main>
+</div>
+
+<div class="drop-overlay notranslate" translate="no" id="drop-overlay" hidden>
+  <div class="drop-box">松开即可导入文件夹或视频文件开始实时听译</div>
+</div>
+
+<div class="modal-mask notranslate" translate="no" id="help-modal" hidden>
+  <div class="modal-card">
+    <div class="modal-head">
+      <strong>纯浏览器网页版 · 使用与原理说明</strong>
+      <button id="btn-close-help">关闭</button>
+    </div>
+    <p>1. <b>零上传本地听译</b>：通过 Web Audio API 在你的浏览器内存提取 16kHz 音轨，再由 Web Worker 加载 Whisper（优先 WebGPU 加速，无独显自动回退 WASM）直接输出带毫秒时间戳的口播文本。</p>
+    <p>2. <b>多通道实时翻译</b>：识别出每段话后立即通过同源代理 / 谷歌翻译 / MyMemory 自动翻译为目标语言并缓存，连播时自动静默预听下一场。</p>
+    <p>3. <b>支持纯裸视频与完整工程目录</b>：可直接选单个/多个 MP4，或整套包含 <code>05素材/</code>、<code>03分镜/</code>（.md/.docx）、<code>01剧本/</code>（.docx）、<code>_v2</code> 多版本与 <code>.srt/.vtt</code> 的短剧工程目录。</p>
+    <p>4. <b>一键安装为桌面谷歌应用</b>：在 Chrome 地址栏右侧点击「安装」图标，即可变成独立无地址栏的桌面审片窗口。</p>
+  </div>
+</div>
+
+<script type="module" src="./js/app.js"></script>
+</body>
+</html>
