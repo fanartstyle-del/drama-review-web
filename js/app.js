@@ -1617,7 +1617,7 @@ function renderApprovalList() {
       `<div class="ap-body">${escHtml(a.comment)}</div>` +
       `<div class="ap-ops">` +
       `<button type="button" data-ap-toggle="${escHtml(a.id)}">${a.resolved ? "↩ 标待改" : "✓ 已解决"}</button>` +
-      `<button type="button" data-ap-regen="${escHtml(a.id)}" title="同步转入重生模式备注供生成师重跑">→ 转重生</button>` +
+      `<button type="button" data-ap-regen="${escHtml(a.id)}" title="同步转入生成师模式备注供重跑">→ 转重生</button>` +
       `<button type="button" data-ap-del="${escHtml(a.id)}">删除</button>` +
       `</div></div>`
     );
