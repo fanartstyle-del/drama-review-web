@@ -30,16 +30,43 @@ export async function extractMono16kAudio(file) {
     const offline = new OfflineAudioContext(1, frameCount, TARGET_SAMPLE_RATE);
     const src = offline.createBufferSource();
     src.buffer = decoded;
-    src.connect(offline.destination);
+    // 85Hz high-pass filter suppresses low-frequency BGM rumble and improves vocal ASR accuracy.
+    const highpass = offline.createBiquadFilter();
+    highpass.type = "highpass";
+    highpass.frequency.value = 85;
+    highpass.Q.value = 0.707;
+    src.connect(highpass);
+    highpass.connect(offline.destination);
     src.start(0);
 
     const rendered = await offline.startRendering();
     const channelData = rendered.getChannelData(0);
-    // Copy into standalone Float32Array so it can be transferred to the Web Worker.
+    let sumSq = 0;
+    let peak = 0;
+    for (let i = 0; i < channelData.length; i++) {
+      const v = channelData[i];
+      sumSq += v * v;
+      const av = v < 0 ? -v : v;
+      if (av > peak) peak = av;
+    }
+    const rms = Math.sqrt(sumSq / Math.max(1, channelData.length));
+    if (rms < 0.0022 && peak < 0.015) {
+      return { audio: null, duration, noAudio: true, silentSkipped: true };
+    }
+
+    // Copy into standalone Float32Array (apply soft vocal gain boost if recording is quiet).
+    const out = new Float32Array(channelData);
+    if (peak > 0 && peak < 0.25) {
+      const gain = Math.min(4.0, 0.75 / peak);
+      for (let i = 0; i < out.length; i++) {
+        out[i] *= gain;
+      }
+    }
     return {
-      audio: new Float32Array(channelData),
+      audio: out,
       duration,
-      noAudio: false
+      noAudio: false,
+      silentSkipped: false
     };
   } finally {
     try {

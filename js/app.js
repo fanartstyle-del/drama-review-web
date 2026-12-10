@@ -1,5 +1,5 @@
 import { extractMono16kAudio } from "./audio-extractor.js";
-import { translateTexts } from "./translator.js";
+import { translateOne, translateTexts } from "./translator.js";
 import {
   JY_BRIDGE_START_CMD,
   buildOfflineBatchExportBundle,
@@ -24,6 +24,7 @@ import {
   saveBatchRenderSettings,
   saveJianyingSettings,
   startBatchExportJob,
+  transcribeViaLocalBridge,
   wasBridgeSeenBefore
 } from "./jianying-bridge.js";
 import {
@@ -52,21 +53,29 @@ import {
   buildTranscriptCacheKey,
   clearProjectNotes,
   exportFullSiteBackup,
+  formatGlossaryText,
   idbClearTranscripts,
   idbGetTranscript,
   idbPutTranscript,
   importFullSiteBackup,
+  loadAsrEngineConfig,
+  loadLlmTranslateConfig,
   loadPrefs,
   loadProjectApprovals,
   loadProjectFlags,
+  loadProjectGlossary,
   loadProjectPosition,
   loadProjectReviews,
   loadProjectScriptEdits,
   loadProjectTrims,
   parseCollabJson,
+  parseGlossaryText,
+  saveAsrEngineConfig,
+  saveLlmTranslateConfig,
   savePrefs,
   saveProjectApprovals,
   saveProjectFlags,
+  saveProjectGlossary,
   saveProjectPosition,
   saveProjectReviews,
   saveProjectScriptEdits,
@@ -103,6 +112,11 @@ let approvals = loadProjectApprovals(currentDramaName);
 let trims = loadProjectTrims(currentDramaName);
 let reviews = loadProjectReviews(currentDramaName);
 let scriptEdits = loadProjectScriptEdits(currentDramaName);
+let glossaryEntries = loadProjectGlossary(currentDramaName);
+let llmTranslateCfg = loadLlmTranslateConfig();
+let asrEngineCfg = loadAsrEngineConfig();
+let jyHealthData = null;
+const localPrefetchInFlight = new Set();
 let epFilterMode = "all";
 let editingCueKey = null;
 let abCompareActive = false;
@@ -135,6 +149,15 @@ const transStatusEl = document.getElementById("trans-status-text");
 const dlgBoxEl = document.getElementById("cur-dialogues");
 const chkAutoScrollSubEl = document.getElementById("chk-auto-scroll-sub");
 const btnJumpActiveCueEl = document.getElementById("btn-jump-active-cue");
+const btnAlignScriptAsrEl = document.getElementById("btn-align-script-asr");
+const asrEngineSel = document.getElementById("asr-engine-sel");
+const asrFastModeEl = document.getElementById("asr-fast-mode");
+const asrLocalHintEl = document.getElementById("asr-local-hint");
+const glossaryTextareaEl = document.getElementById("glossary-textarea");
+const llmEnableChkEl = document.getElementById("llm-enable-chk");
+const llmBaseUrlEl = document.getElementById("llm-base-url");
+const llmModelEl = document.getElementById("llm-model");
+const llmApiKeyEl = document.getElementById("llm-api-key");
 const progressWrap = document.getElementById("model-progress-wrap");
 const progressBar = document.getElementById("model-progress-bar");
 const progressText = document.getElementById("model-progress-text");
@@ -342,6 +365,76 @@ function syncVideoVttTrack(items, subSource) {
 }
 
 // ===== Live Transcription + Translation Pipeline =====
+function getTranslateOpts(extra = {}) {
+  return {
+    ...extra,
+    glossary: glossaryEntries,
+    llmConfig: llmTranslateCfg && llmTranslateCfg.enabled ? llmTranslateCfg : null
+  };
+}
+
+function buildInitialPromptForSeg(seg) {
+  const parts = [];
+  (glossaryEntries || []).forEach((g) => {
+    if (g && g.src && parts.join(", ").length < 120) parts.push(g.src);
+  });
+  if (seg && Array.isArray(seg.dialogues)) {
+    for (const d of seg.dialogues) {
+      if (d && d.es) {
+        const clean = String(d.es).trim().slice(0, 80);
+        if (clean && parts.join(", ").length < 200) parts.push(clean);
+      }
+    }
+  }
+  return parts.join(", ").slice(0, 220);
+}
+
+function canUseLocalAsr() {
+  return asrEngineCfg.engine !== "browser" && Boolean(jyHealthData && jyHealthData.online && jyHealthData.fasterWhisperReady);
+}
+
+function mapModelIdToLocalSize(modelId) {
+  const s = String(modelId || "").toLowerCase();
+  if (s.includes("tiny")) return "tiny";
+  if (s.includes("small")) return "small";
+  return "base";
+}
+
+function updateLocalAsrHint() {
+  const localReady = Boolean(jyHealthData && jyHealthData.online && jyHealthData.fasterWhisperReady);
+  const cachedList = (jyHealthData && Array.isArray(jyHealthData.cachedWhisperModels) && jyHealthData.cachedWhisperModels.length)
+    ? jyHealthData.cachedWhisperModels.join(", ")
+    : "base";
+  if (asrLocalHintEl) {
+    if (localReady) {
+      asrLocalHintEl.textContent = `🟢 本机 CTranslate2 faster-whisper 已就绪（已缓存：${cachedList} · 速度约快 5~10 倍）`;
+    } else if (jyHealthData && jyHealthData.online) {
+      asrLocalHintEl.textContent = `🟡 已连本机桥接，但未安装 faster-whisper；将使用浏览器降噪识别。`;
+    } else {
+      asrLocalHintEl.textContent = `⚪ 未检测到本机桥接 (127.0.0.1:18765)：自动走浏览器 85Hz 高通降噪 + WebGPU/WASM 识别。`;
+    }
+  }
+  if (whisperStatusEl && !whisperStatusEl.dataset.browserLoading) {
+    if (canUseLocalAsr()) {
+      whisperStatusEl.textContent = "🟢 本机 Whisper 就绪";
+      whisperStatusEl.title = `本机 CTranslate2 faster-whisper (${cachedList}) 已连接，优先本机极速识别`;
+    } else if (whisperStatusEl.textContent.includes("本机")) {
+      whisperStatusEl.textContent = "⚪ Whisper 未载入";
+    }
+  }
+}
+
+function syncAdvancedAsrSettingsUi() {
+  if (asrEngineSel) asrEngineSel.value = asrEngineCfg.engine || "auto";
+  if (asrFastModeEl) asrFastModeEl.checked = asrEngineCfg.fastMode !== false;
+  if (glossaryTextareaEl) glossaryTextareaEl.value = formatGlossaryText(glossaryEntries);
+  if (llmEnableChkEl) llmEnableChkEl.checked = Boolean(llmTranslateCfg && llmTranslateCfg.enabled);
+  if (llmBaseUrlEl) llmBaseUrlEl.value = (llmTranslateCfg && llmTranslateCfg.baseUrl) || "https://api.deepseek.com/v1";
+  if (llmModelEl) llmModelEl.value = (llmTranslateCfg && llmTranslateCfg.model) || "deepseek-chat";
+  if (llmApiKeyEl) llmApiKeyEl.value = (llmTranslateCfg && llmTranslateCfg.apiKey) || "";
+  updateLocalAsrHint();
+}
+
 async function translateLiveEntry(entry, tl, opts = {}) {
   if (!entry || !entry.items || !entry.items.length) return;
   const target = tl || targetLangSel.value || "zh-CN";
@@ -354,7 +447,7 @@ async function translateLiveEntry(entry, tl, opts = {}) {
   }
   if (!missing.length) return;
   const sl = asrLangSel.value === "auto" ? "auto" : asrLangSel.value;
-  const res = await translateTexts(missing, sl, target, { force });
+  const res = await translateTexts(missing, sl, target, getTranslateOpts({ force }));
   if (res && res.ok && res.map) {
     entry.items.forEach((it) => {
       const hit = res.map[it.text];
@@ -431,34 +524,87 @@ async function runLiveTranscribe(seg, { force = false, prefetch = false } = {}) 
       }
     }
 
-    const extracted = await extractMono16kAudio(v.file);
-    if (isStale()) return;
-    if (extracted.noAudio || !extracted.audio) {
-      entry.status = "done";
-      entry.items = [];
-      if (isCur()) {
-        transStatusEl.textContent = "ℹ️ 当前视频无音轨（静音镜头）";
-        renderDialogues();
-        updateActiveDialogue();
+    let usedLocal = false;
+    const shouldTryLocal = asrEngineCfg.engine === "local" || canUseLocalAsr();
+    if (shouldTryLocal) {
+      localPrefetchInFlight.add(key);
+      try {
+        if (isCur()) {
+          transStatusEl.textContent = `⚡ 本机 faster-whisper 高速识别中...`;
+        }
+        const curEp = DATA.find((e) => (e.segments || []).some((s) => s === seg)) || DATA[curEpIdx];
+        const localRes = await transcribeViaLocalBridge({
+          dramaName: currentDramaName === "__default__" ? "" : currentDramaName,
+          fileName: v.name || (v.file && v.file.name) || "",
+          relPath: v.relPath || v.rel_path || "",
+          epCode: (curEp && curEp.ep_code) || "",
+          fileSize: (v.file && v.file.size) || 0,
+          language: asrLangSel.value || "auto",
+          model: mapModelIdToLocalSize(modelSel.value),
+          fastMode: asrEngineCfg.fastMode !== false,
+          initialPrompt: buildInitialPromptForSeg(seg)
+        });
+        if (isStale()) return;
+        usedLocal = true;
+        if (localRes.skippedSilence) {
+          entry.status = "done";
+          entry.items = [];
+          entry.elapsed = Number(((localRes.elapsedMs || 0) / 1000).toFixed(2));
+          entry.device = "local-ct2";
+          if (isCur()) {
+            transStatusEl.textContent = `ℹ️ 静默或无对白镜头，已跳过 Whisper（${entry.elapsed}s）`;
+            renderDialogues();
+            updateActiveDialogue();
+          }
+          return;
+        }
+        entry.items = (localRes.cues || []).map((it) => ({ ...it, trMap: {} }));
+        entry.elapsed = Number(((localRes.elapsedMs || 0) / 1000).toFixed(2));
+        entry.device = "local-ct2";
+        if (localRes.language) entry.lang = localRes.language;
+        entry.status = "done";
+      } catch (localErr) {
+        if (asrEngineCfg.engine === "local") {
+          throw localErr;
+        }
+        console.warn("本机 Whisper 回退至浏览器引擎:", localErr);
+      } finally {
+        localPrefetchInFlight.delete(key);
       }
-      return;
     }
 
-    if (isCur()) {
-      transStatusEl.textContent = `🎧 音轨提取完毕 (${extracted.duration.toFixed(1)}s)，Whisper 识别中...`;
+    if (!usedLocal) {
+      const extracted = await extractMono16kAudio(v.file);
+      if (isStale()) return;
+      if (extracted.noAudio || !extracted.audio) {
+        entry.status = "done";
+        entry.items = [];
+        if (isCur()) {
+          transStatusEl.textContent = extracted.silentSkipped
+            ? "ℹ️ 静默或无有效对白，已跳过 Whisper 识别"
+            : "ℹ️ 当前视频无音轨（静音镜头）";
+          renderDialogues();
+          updateActiveDialogue();
+        }
+        return;
+      }
+
+      if (isCur()) {
+        transStatusEl.textContent = `🎧 85Hz 降噪提取完毕 (${extracted.duration.toFixed(1)}s)，Whisper 识别中...`;
+      }
+
+      const res = await enqueueTranscribe(extracted.audio, extracted.duration, asrLangSel.value || "auto");
+      if (isStale()) return;
+
+      entry.items = (res.items || []).map((it) => ({ ...it, trMap: {} }));
+      entry.elapsed = res.elapsed || 0;
+      entry.device = res.device || "";
+      entry.status = "done";
     }
-
-    const res = await enqueueTranscribe(extracted.audio, extracted.duration, asrLangSel.value || "auto");
-    if (isStale()) return;
-
-    entry.items = (res.items || []).map((it) => ({ ...it, trMap: {} }));
-    entry.elapsed = res.elapsed || 0;
-    entry.device = res.device || "";
-    entry.status = "done";
 
     if (subSourceSel.value !== "ext_raw" && entry.items.length) {
       if (isCur()) {
-        transStatusEl.textContent = `🌐 已识别 ${entry.items.length} 句，正在实时翻译...`;
+        transStatusEl.textContent = `🌐 已识别 ${entry.items.length} 句，正在批量翻译...`;
         renderDialogues();
         updateActiveDialogue();
       }
@@ -471,7 +617,9 @@ async function runLiveTranscribe(seg, { force = false, prefetch = false } = {}) 
     }
 
     if (isCur()) {
-      const devLbl = entry.device === "webgpu" ? "WebGPU" : "WASM";
+      const devLbl = entry.device === "local-ct2"
+        ? "本机 CTranslate2"
+        : (entry.device === "webgpu" ? "WebGPU" : "WASM");
       transStatusEl.textContent = `✅ 听译完成（${entry.items.length}句 · ${entry.elapsed}s · ${devLbl}）`;
       renderDialogues();
       updateActiveDialogue();
@@ -492,14 +640,27 @@ async function runLiveTranscribe(seg, { force = false, prefetch = false } = {}) 
 
 function prefetchNextSegment() {
   if (!["live", "compare", "ext_raw"].includes(subSourceSel.value)) return;
-  const ep = DATA[curEpIdx];
-  if (!ep || !ep.segments) return;
-  let nextSeg = ep.segments[curSegIdx + 1];
-  if (!nextSeg && document.getElementById("cross-ep").checked && DATA[curEpIdx + 1]) {
-    nextSeg = (DATA[curEpIdx + 1].segments || [])[0];
+  const crossEp = Boolean(document.getElementById("cross-ep") && document.getElementById("cross-ep").checked);
+  const candidates = [];
+  for (let ei = curEpIdx; ei < DATA.length && candidates.length < 3; ei++) {
+    if (ei > curEpIdx && !crossEp) break;
+    const ep = DATA[ei];
+    const segs = (ep && ep.segments) || [];
+    const startSi = ei === curEpIdx ? curSegIdx + 1 : 0;
+    for (let si = startSi; si < segs.length && candidates.length < 3; si++) {
+      if (segs[si] && segs[si].available) candidates.push(segs[si]);
+    }
   }
-  if (nextSeg && nextSeg.available) {
-    runLiveTranscribe(nextSeg, { force: false, prefetch: true });
+  if (!candidates.length) return;
+  const maxConcurrent = canUseLocalAsr() ? 2 : 1;
+  let launched = 0;
+  for (const seg of candidates) {
+    const k = getLiveKey(seg);
+    const ex = liveCache[k];
+    if (ex && (ex.status === "loading" || ex.status === "done")) continue;
+    if (launched >= maxConcurrent) break;
+    launched++;
+    runLiveTranscribe(seg, { force: false, prefetch: true });
   }
 }
 
@@ -516,7 +677,7 @@ async function translateScriptDialoguesIfNeeded() {
     });
   });
   if (!texts.length) return;
-  const res = await translateTexts(texts, "auto", tl);
+  const res = await translateTexts(texts, "auto", tl, getTranslateOpts());
   if (res && res.ok && res.map) {
     ep.segments.forEach((seg) => {
       (seg.dialogues || []).forEach((d) => {
@@ -947,22 +1108,23 @@ function renderDialogues() {
       const i = parseInt(btn.dataset.idx, 10);
       btn.disabled = true;
       try {
+        const sl = asrLangSel.value === "auto" ? "auto" : asrLangSel.value;
         if (kind === "live" && liveEntry && liveEntry.items && liveEntry.items[i]) {
           const it = liveEntry.items[i];
-          const trRes = await translateTexts([it.text || ""], "auto", tl);
-          if (trRes && trRes[0]) {
+          const trRes = await translateOne(it.text || "", sl, tl, getTranslateOpts({ force: true }));
+          if (trRes && trRes.ok && trRes.text) {
             if (!it.trMap) it.trMap = {};
-            it.trMap[tl] = trRes[0];
+            it.trMap[tl] = trRes.text;
             await persistEditedLiveEntry(seg, liveEntry);
             syncVideoVttTrack(liveEntry.items, subSourceSel.value);
           }
         } else if (kind === "script" && seg.dialogues && seg.dialogues[i]) {
           const d = seg.dialogues[i];
-          const trRes = await translateTexts([d.es || ""], "auto", tl);
-          if (trRes && trRes[0]) {
+          const trRes = await translateOne(d.es || "", sl, tl, getTranslateOpts({ force: true }));
+          if (trRes && trRes.ok && trRes.text) {
             if (!d.trMap) d.trMap = {};
-            d.trMap[tl] = trRes[0];
-            if (tl === "zh-CN") d.zh = trRes[0];
+            d.trMap[tl] = trRes.text;
+            if (tl === "zh-CN") d.zh = trRes.text;
             scriptEdits[seg.segment_id] = seg.dialogues;
             saveProjectScriptEdits(currentDramaName, scriptEdits);
           }
@@ -1589,6 +1751,8 @@ async function loadEntries(entries, rootLabel = "", { persistSource = null, exis
   trims = loadProjectTrims(currentDramaName);
   reviews = loadProjectReviews(currentDramaName);
   scriptEdits = loadProjectScriptEdits(currentDramaName);
+  glossaryEntries = loadProjectGlossary(currentDramaName);
+  syncAdvancedAsrSettingsUi();
   editingCueKey = null;
   if (typeof exitAbCompare === "function") exitAbCompare();
   DATA.forEach((ep) => {
@@ -2576,7 +2740,10 @@ if (timelineTrackEl) {
 
 // ===== Settings Modal, Subtitle Appearance & Collab Package =====
 const settingsModalEl = document.getElementById("settings-modal");
-document.getElementById("btn-settings").onclick = () => { settingsModalEl.hidden = false; };
+document.getElementById("btn-settings").onclick = () => {
+  syncAdvancedAsrSettingsUi();
+  settingsModalEl.hidden = false;
+};
 document.getElementById("btn-close-settings").onclick = () => { settingsModalEl.hidden = true; };
 settingsModalEl.onclick = (e) => { if (e.target === settingsModalEl) settingsModalEl.hidden = true; };
 
@@ -2730,6 +2897,269 @@ document.getElementById("btn-clear-asr-cache").onclick = async () => {
   showOsd(ok ? "🧹 已清空本地永久听译缓存" : "🧹 已清空内存听译缓存");
 };
 
+syncAdvancedAsrSettingsUi();
+
+if (asrEngineSel) {
+  asrEngineSel.onchange = () => {
+    asrEngineCfg = { ...asrEngineCfg, engine: asrEngineSel.value || "auto" };
+    saveAsrEngineConfig(asrEngineCfg);
+    updateLocalAsrHint();
+    showOsd(`🎙 语音识别引擎已切换：${asrEngineSel.options[asrEngineSel.selectedIndex]?.text || asrEngineCfg.engine}`);
+  };
+}
+if (asrFastModeEl) {
+  asrFastModeEl.onchange = () => {
+    asrEngineCfg = { ...asrEngineCfg, fastMode: Boolean(asrFastModeEl.checked) };
+    saveAsrEngineConfig(asrEngineCfg);
+    showOsd(asrEngineCfg.fastMode ? "⚡ 已开启极速模式 (beam=1)" : "🎯 已开启高精模式 (beam=3)");
+  };
+}
+
+const btnSaveGlossaryEl = document.getElementById("btn-save-glossary");
+if (btnSaveGlossaryEl && glossaryTextareaEl) {
+  btnSaveGlossaryEl.onclick = () => {
+    glossaryEntries = parseGlossaryText(glossaryTextareaEl.value);
+    saveProjectGlossary(currentDramaName, glossaryEntries);
+    glossaryTextareaEl.value = formatGlossaryText(glossaryEntries);
+    showOsd(`📖 已保存 ${glossaryEntries.length} 条剧集术语锁`);
+  };
+}
+
+const btnRetranslateEpEl = document.getElementById("btn-retranslate-ep");
+if (btnRetranslateEpEl) {
+  btnRetranslateEpEl.onclick = async () => {
+    if (glossaryTextareaEl) {
+      glossaryEntries = parseGlossaryText(glossaryTextareaEl.value);
+      saveProjectGlossary(currentDramaName, glossaryEntries);
+    }
+    const ep = DATA[curEpIdx];
+    if (!ep || !ep.segments) {
+      showOsd("ℹ️ 请先加载剧集视频");
+      return;
+    }
+    const tl = targetLangSel.value || "zh-CN";
+    btnRetranslateEpEl.disabled = true;
+    let updatedSegs = 0;
+    try {
+      for (const seg of ep.segments) {
+        if (!seg || !seg.available) continue;
+        const v = getActiveVersion(seg);
+        const key = v && v.src ? v.src : "";
+        const entry = key ? liveCache[key] : null;
+        if (entry && entry.status === "done" && entry.items && entry.items.length) {
+          await translateLiveEntry(entry, tl, { force: true });
+          const idbKey = buildTranscriptCacheKey(v.file, asrLangSel.value || "auto", modelSel.value);
+          if (idbKey) await idbPutTranscript(idbKey, entry);
+          updatedSegs++;
+        }
+      }
+      await translateScriptDialoguesIfNeeded();
+      renderDialogues();
+      updateActiveDialogue();
+      const curSeg = ep.segments[curSegIdx];
+      const curV = curSeg && getActiveVersion(curSeg);
+      const curEntry = curV && curV.src ? liveCache[curV.src] : null;
+      if (curEntry && curEntry.status === "done") {
+        syncVideoVttTrack(curEntry.items, subSourceSel.value);
+      }
+      showOsd(`🌐 已按最新术语/翻译通道重译本集（${updatedSegs} 段实听缓存已更新）`);
+    } finally {
+      btnRetranslateEpEl.disabled = false;
+    }
+  };
+}
+
+const btnDramaReplaceEl = document.getElementById("btn-drama-replace");
+if (btnDramaReplaceEl) {
+  btnDramaReplaceEl.onclick = async () => {
+    const findStr = (document.getElementById("replace-find-input")?.value || "").trim();
+    const withStr = document.getElementById("replace-with-input")?.value ?? "";
+    if (!findStr) {
+      showOsd("⚠️ 请输入要查找的词");
+      return;
+    }
+    let count = 0;
+    for (const segKey of Object.keys(liveCache)) {
+      const entry = liveCache[segKey];
+      if (!entry || !Array.isArray(entry.items)) continue;
+      let dirty = false;
+      for (const it of entry.items) {
+        if (typeof it.text === "string" && it.text.includes(findStr)) {
+          it.text = it.text.split(findStr).join(withStr);
+          dirty = true;
+          count++;
+        }
+        if (it.trMap && typeof it.trMap === "object") {
+          for (const langKey of Object.keys(it.trMap)) {
+            if (typeof it.trMap[langKey] === "string" && it.trMap[langKey].includes(findStr)) {
+              it.trMap[langKey] = it.trMap[langKey].split(findStr).join(withStr);
+              dirty = true;
+              count++;
+            }
+          }
+        }
+      }
+      if (dirty) {
+        for (const ep of DATA) {
+          const hitSeg = (ep.segments || []).find((s) => getActiveSrc(s) === segKey);
+          if (hitSeg) {
+            await persistEditedLiveEntry(hitSeg, entry);
+            break;
+          }
+        }
+      }
+    }
+    DATA.forEach((ep) => {
+      (ep.segments || []).forEach((seg) => {
+        if (!Array.isArray(seg.dialogues)) return;
+        let dirty = false;
+        seg.dialogues.forEach((d) => {
+          ["es", "zh"].forEach((fld) => {
+            if (typeof d[fld] === "string" && d[fld].includes(findStr)) {
+              d[fld] = d[fld].split(findStr).join(withStr);
+              dirty = true;
+              count++;
+            }
+          });
+          if (d.trMap && typeof d.trMap === "object") {
+            Object.keys(d.trMap).forEach((lk) => {
+              if (typeof d.trMap[lk] === "string" && d.trMap[lk].includes(findStr)) {
+                d.trMap[lk] = d.trMap[lk].split(findStr).join(withStr);
+                dirty = true;
+                count++;
+              }
+            });
+          }
+        });
+        if (dirty) scriptEdits[seg.segment_id] = seg.dialogues;
+      });
+    });
+    saveProjectScriptEdits(currentDramaName, scriptEdits);
+    renderDialogues();
+    updateActiveDialogue();
+    showOsd(count > 0 ? `🔁 全剧已替换 ${count} 处「${findStr}」→「${withStr}」` : `ℹ️ 全剧未找到「${findStr}」`);
+  };
+}
+
+function readLlmInputs() {
+  return {
+    enabled: Boolean(llmEnableChkEl && llmEnableChkEl.checked),
+    baseUrl: (llmBaseUrlEl && llmBaseUrlEl.value.trim()) || "https://api.deepseek.com/v1",
+    model: (llmModelEl && llmModelEl.value.trim()) || "deepseek-chat",
+    apiKey: (llmApiKeyEl && llmApiKeyEl.value.trim()) || ""
+  };
+}
+
+const btnSaveLlmEl = document.getElementById("btn-save-llm");
+if (btnSaveLlmEl) {
+  btnSaveLlmEl.onclick = () => {
+    llmTranslateCfg = readLlmInputs();
+    saveLlmTranslateConfig(llmTranslateCfg);
+    showOsd(llmTranslateCfg.enabled ? `🤖 已启用 AI 短剧翻译 (${llmTranslateCfg.model})` : "💾 已保存 AI 配置（当前未开启，使用免费通道）");
+  };
+}
+
+const btnTestLlmEl = document.getElementById("btn-test-llm");
+if (btnTestLlmEl) {
+  btnTestLlmEl.onclick = async () => {
+    const cfg = readLlmInputs();
+    if (!cfg.apiKey) {
+      showOsd("⚠️ 请先填写 API Key 再测试");
+      return;
+    }
+    btnTestLlmEl.disabled = true;
+    const t0 = performance.now();
+    try {
+      const res = await translateOne("Wait, Diego! Tell me the truth!", "en", targetLangSel.value || "zh-CN", {
+        force: true,
+        glossary: glossaryEntries,
+        llmConfig: { ...cfg, enabled: true }
+      });
+      const ms = Math.round(performance.now() - t0);
+      if (res && res.ok && String(res.engine || "").startsWith("llm:")) {
+        showOsd(`✅ AI 连通成功 (${ms}ms · ${res.engine})：${res.text}`);
+      } else {
+        showOsd(`⚠️ AI 接口未响应，已自动回退到 ${res?.engine || "免费通道"}（检查 Base URL / Key）`);
+      }
+    } catch (err) {
+      showOsd(`⚠️ 测试失败：${err.message}`);
+    } finally {
+      btnTestLlmEl.disabled = false;
+    }
+  };
+}
+
+if (btnAlignScriptAsrEl) {
+  btnAlignScriptAsrEl.onclick = async () => {
+    const ep = DATA[curEpIdx];
+    const seg = ep && ep.segments ? ep.segments[curSegIdx] : null;
+    if (!seg || !Array.isArray(seg.dialogues) || !seg.dialogues.length) {
+      showOsd("⚠️ 当前分镜没有剧本文案可对齐");
+      return;
+    }
+    btnAlignScriptAsrEl.disabled = true;
+    try {
+      const key = getLiveKey(seg);
+      if (!liveCache[key] || liveCache[key].status !== "done") {
+        await runLiveTranscribe(seg, { force: false });
+      }
+      const entry = liveCache[key];
+      const asrItems = (entry && Array.isArray(entry.items)) ? entry.items : [];
+      if (!asrItems.length) {
+        showOsd("⚠️ 未识别到真实人声时间轴，无法自动对齐");
+        return;
+      }
+      const tl = targetLangSel.value || "zh-CN";
+      const dlgs = seg.dialogues.filter((d) => d && (d.es || d.zh));
+      if (!dlgs.length) return;
+
+      const winStart = Number(asrItems[0].start || 0);
+      const winEnd = Math.max(winStart + 0.5, Number(asrItems[asrItems.length - 1].end || winStart + 2));
+      const aligned = dlgs.map((d, idx) => {
+        let s = winStart;
+        let e = winEnd;
+        if (dlgs.length === asrItems.length) {
+          s = Number(asrItems[idx].start || winStart);
+          e = Number(asrItems[idx].end || s + 0.5);
+        } else {
+          const span = winEnd - winStart;
+          s = Number((winStart + (span * idx) / dlgs.length).toFixed(2));
+          e = Number((winStart + (span * (idx + 1)) / dlgs.length).toFixed(2));
+        }
+        const trMap = d.trMap ? { ...d.trMap } : {};
+        const trVal = resolveScriptTranslation(d);
+        if (trVal) trMap[tl] = trVal;
+        return {
+          start: s,
+          end: Math.max(Number((s + 0.2).toFixed(2)), e),
+          text: String(d.es || d.zh || "").trim(),
+          trMap
+        };
+      });
+
+      const nextEntry = {
+        ...(entry || {}),
+        status: "done",
+        items: aligned,
+        device: (entry && entry.device) || "script-align",
+        engine: "script-align"
+      };
+      liveCache[key] = nextEntry;
+      await persistEditedLiveEntry(seg, nextEntry);
+      if (subSourceSel.value !== "live" && subSourceSel.value !== "compare") {
+        subSourceSel.value = "live";
+        localStorage.setItem(KEYS.subSource, "live");
+      }
+      syncVideoVttTrack(nextEntry.items, subSourceSel.value);
+      renderDialogues();
+      updateActiveDialogue({ forceScroll: true });
+      showOsd(`🎯 已将 ${aligned.length} 句剧本文案精准对齐到实听时间轴`);
+    } finally {
+      btnAlignScriptAsrEl.disabled = false;
+    }
+  };
+}
+
 document.getElementById("btn-export-collab").onclick = () => {
   if (!approvals.length && !Object.keys(flags).length) {
     alert("当前剧集还没有重生备注或审批批注。");
@@ -2827,6 +3257,10 @@ if (btnImportSiteBackup && siteBackupInputEl) {
       trims = loadProjectTrims(currentDramaName);
       reviews = loadProjectReviews(currentDramaName);
       scriptEdits = loadProjectScriptEdits(currentDramaName);
+      glossaryEntries = loadProjectGlossary(currentDramaName);
+      llmTranslateCfg = loadLlmTranslateConfig();
+      asrEngineCfg = loadAsrEngineConfig();
+      syncAdvancedAsrSettingsUi();
       prefs = loadPrefs();
       applyAppearance(prefs);
       renderRegenChips();
@@ -3311,7 +3745,6 @@ const btnJyRenderResume = document.getElementById("btn-jy-render-resume");
 const btnJyRenderCancel = document.getElementById("btn-jy-render-cancel");
 const btnJyRenderRetry = document.getElementById("btn-jy-render-retry");
 
-let jyHealthData = null;
 let jyOrderedClips = [];
 let jyExportMode = "single";
 let jyBatchEpisodes = []; // [{ epIdx, selected, targetTimelineId, manualTarget }]
@@ -3524,6 +3957,7 @@ async function refreshJianyingHealth(preferredProj = "") {
     computeBatchTimelineAssignments();
     renderJyBatchEpList();
   }
+  updateLocalAsrHint();
   return res;
 }
 

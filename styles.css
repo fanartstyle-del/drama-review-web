@@ -1736,3 +1736,39 @@ mark.search-mark {
   .empty-state { overflow-y: auto; align-items: flex-start; padding: 12px; }
   .welcome-card { padding: 16px; margin: auto; }
 }
+
+.settings-input,
+.settings-textarea {
+  width: 100%;
+  box-sizing: border-box;
+  background: var(--bg);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 6px 8px;
+  font-size: 12px;
+  font-family: inherit;
+}
+
+.settings-textarea {
+  resize: vertical;
+  min-height: 62px;
+  line-height: 1.45;
+}
+
+.settings-input:focus,
+.settings-textarea:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+
+.settings-inline-inputs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+
+.settings-inline-inputs .settings-input {
+  flex: 1 1 110px;
+}

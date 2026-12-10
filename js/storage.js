@@ -5,9 +5,12 @@ const APPROVALS_PREFIX = "drama_web_approvals_v2::";
 const TRIMS_PREFIX = "drama_web_trims_v1::";
 const REVIEWS_PREFIX = "drama_web_reviews_v1::";
 const SCRIPT_EDITS_PREFIX = "drama_web_script_edits_v1::";
+const GLOSSARY_PREFIX = "drama_web_glossary_v1::";
 const POS_PREFIX = "drama_web_pos_v2::";
 const SUB_STYLE_KEY = "drama_web_sub_style_v1";
 const PREFS_KEY = "drama_web_prefs_v1";
+const LLM_CFG_KEY = "drama_web_llm_translate_v1";
+const ASR_CFG_KEY = "drama_web_asr_cfg_v1";
 
 export const DEFAULT_PREFS = {
   theme: "midnight",
@@ -135,13 +138,103 @@ export function saveProjectScriptEdits(dramaName, edits) {
   } catch (_e) {}
 }
 
+export function loadProjectGlossary(dramaName) {
+  try {
+    const raw = JSON.parse(localStorage.getItem(dramaKey(GLOSSARY_PREFIX, dramaName)) || "[]");
+    return Array.isArray(raw)
+      ? raw.filter((r) => r && String(r.src || "").trim() && String(r.dst || "").trim())
+      : [];
+  } catch (_e) {
+    return [];
+  }
+}
+
+export function saveProjectGlossary(dramaName, entries) {
+  try {
+    const clean = Array.isArray(entries)
+      ? entries
+          .filter((r) => r && String(r.src || "").trim() && String(r.dst || "").trim())
+          .map((r) => ({ src: String(r.src).trim(), dst: String(r.dst).trim() }))
+      : [];
+    localStorage.setItem(dramaKey(GLOSSARY_PREFIX, dramaName), JSON.stringify(clean));
+  } catch (_e) {}
+}
+
+export function parseGlossaryText(rawText) {
+  const lines = String(rawText || "").split(/\r?\n/);
+  const out = [];
+  for (const line of lines) {
+    const clean = line.trim();
+    if (!clean || clean.startsWith("#")) continue;
+    const m = clean.match(/^(.+?)\s*(?:->|=>|=|：|:|\t)\s*(.+)$/);
+    if (m && m[1].trim() && m[2].trim()) {
+      out.push({ src: m[1].trim(), dst: m[2].trim() });
+    }
+  }
+  return out;
+}
+
+export function formatGlossaryText(entries) {
+  return (Array.isArray(entries) ? entries : [])
+    .filter((r) => r && r.src && r.dst)
+    .map((r) => `${r.src}=${r.dst}`)
+    .join("\n");
+}
+
+export function loadLlmTranslateConfig() {
+  const def = { enabled: false, baseUrl: "https://api.deepseek.com/v1", model: "deepseek-chat", apiKey: "" };
+  try {
+    const raw = JSON.parse(localStorage.getItem(LLM_CFG_KEY) || "null");
+    if (raw && typeof raw === "object") {
+      return { ...def, ...raw, enabled: Boolean(raw.enabled) };
+    }
+  } catch (_e) {}
+  return def;
+}
+
+export function saveLlmTranslateConfig(cfg) {
+  try {
+    const prev = loadLlmTranslateConfig();
+    localStorage.setItem(LLM_CFG_KEY, JSON.stringify({ ...prev, ...(cfg || {}) }));
+  } catch (_e) {}
+}
+
+export function loadAsrEngineConfig() {
+  const def = { engine: "auto", fastMode: true };
+  try {
+    const raw = JSON.parse(localStorage.getItem(ASR_CFG_KEY) || "null");
+    if (raw && typeof raw === "object") {
+      const engine = ["auto", "local", "browser"].includes(raw.engine) ? raw.engine : "auto";
+      return { engine, fastMode: raw.fastMode !== false };
+    }
+  } catch (_e) {}
+  return def;
+}
+
+export function saveAsrEngineConfig(cfg) {
+  try {
+    const prev = loadAsrEngineConfig();
+    localStorage.setItem(ASR_CFG_KEY, JSON.stringify({ ...prev, ...(cfg || {}) }));
+  } catch (_e) {}
+}
+
 export function exportFullSiteBackup() {
   const keys = {};
   try {
     for (let i = 0; i < localStorage.length; i++) {
       const k = localStorage.key(i);
       if (!k || !k.startsWith("drama_web_")) continue;
-      keys[k] = localStorage.getItem(k);
+      let val = localStorage.getItem(k);
+      if (k === LLM_CFG_KEY && typeof val === "string") {
+        try {
+          const parsed = JSON.parse(val);
+          if (parsed && typeof parsed === "object") {
+            parsed.apiKey = "";
+            val = JSON.stringify(parsed);
+          }
+        } catch (_e) {}
+      }
+      keys[k] = val;
     }
   } catch (_e) {}
   return {

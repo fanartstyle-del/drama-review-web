@@ -172,6 +172,28 @@ export async function restoreJianyingBackup(payload) {
   return data;
 }
 
+export async function transcribeViaLocalBridge(payload) {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 90000);
+  try {
+    const resp = await fetch(`${JY_BRIDGE_URL}/api/transcribe`, {
+      method: "POST",
+      mode: "cors",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload || {}),
+      signal: ctrl.signal
+    });
+    const data = await resp.json().catch(() => null);
+    if (!resp.ok || !data || !data.ok) {
+      throw new Error((data && data.error) || `本机 Whisper 转写返回 HTTP ${resp.status}`);
+    }
+    markBridgeSeen(true);
+    return data;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 export function loadBatchRenderSettings(projectName) {
   const key = `${JY_BATCH_RENDER_PREFIX}${encodeURIComponent(String(projectName || "__default__"))}`;
   try {

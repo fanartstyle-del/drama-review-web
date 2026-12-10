@@ -105,7 +105,58 @@ function normalizeLanguage(langRaw) {
   return s.split(/[-_]/)[0];
 }
 
-const HALLUCINATION_RE = /^(\[[^\]]{1,24}\]|\([^)]{1,24}\)|♪+|…+|\.+|-+)$/i;
+const HALLUCINATION_RE = /^(?:(\[[^\]]{1,24}\]|\([^)]{1,24}\)|♪+|…+|\.+|-+)|.*(?:amara\.org|subt[ií]tulos?\s+(?:por|de|realizados)|suscr[ií]bete|gracias\s+por\s+ver|subtitles?\s+by|thanks?\s+for\s+watching|thank\s+you\s+for\s+watching|please\s+subscribe|transcribed\s+by|sous-titres|merci\s+d['’]avoir\s+regard[ée]|sottotitoli|untertitel|legendado\s+por|请不吝点赞|订阅频道|谢谢观看|字幕由).*)$/i;
+
+function splitLongCue(row) {
+  const txt = String(row && row.text || "").trim();
+  const s = Number(row && row.start || 0);
+  const e = Number(row && row.end || s + 0.5);
+  const dur = Math.max(0.2, e - s);
+  const isCjk = /[\u4e00-\u9fff\u3040-\u30ff\uac00-\ud7af]/.test(txt);
+  const maxLen = isCjk ? 22 : 46;
+  if (!txt || (txt.length <= maxLen && dur <= 2.8)) {
+    return [{ start: Number(s.toFixed(3)), end: Number(e.toFixed(3)), text: txt }];
+  }
+  let parts = txt
+    .split(/(?<=[,.!?…，。？！；])\s+/)
+    .map((p) => p.trim())
+    .filter(Boolean);
+  if (parts.length <= 1 && txt.length > maxLen) {
+    const tokens = isCjk ? Array.from(txt) : txt.split(" ");
+    parts = [];
+    let cur = "";
+    const hardLen = isCjk ? 18 : 38;
+    for (const tok of tokens) {
+      const cand = (cur ? (isCjk ? `${cur}${tok}` : `${cur} ${tok}`) : tok).trim();
+      if (cand.length > hardLen && cur) {
+        parts.push(cur);
+        cur = tok;
+      } else {
+        cur = cand;
+      }
+    }
+    if (cur) parts.push(cur);
+  }
+  if (parts.length <= 1) {
+    return [{ start: Number(s.toFixed(3)), end: Number(e.toFixed(3)), text: txt }];
+  }
+  const totalChars = parts.reduce((acc, p) => acc + Math.max(1, p.length), 0);
+  const out = [];
+  let cursor = s;
+  for (let i = 0; i < parts.length; i++) {
+    const p = parts[i];
+    if (!p || HALLUCINATION_RE.test(p)) continue;
+    const span = i === parts.length - 1 ? (e - cursor) : dur * (Math.max(1, p.length) / totalChars);
+    const nextCursor = Math.min(e, cursor + Math.max(0.25, span));
+    out.push({
+      start: Number(cursor.toFixed(3)),
+      end: Number(Math.max(cursor + 0.2, nextCursor).toFixed(3)),
+      text: p
+    });
+    cursor = nextCursor;
+  }
+  return out.length ? out : [{ start: Number(s.toFixed(3)), end: Number(e.toFixed(3)), text: txt }];
+}
 
 function cleanText(raw) {
   return String(raw || "")
@@ -152,8 +203,15 @@ function cleanChunks(output, duration) {
       end: Number(end.toFixed(3)),
       text
     };
-    items.push(row);
-    prevEnd = row.end;
+    const splitRows = splitLongCue(row);
+    for (const sr of splitRows) {
+      if (sr.start < prevEnd) {
+        sr.start = prevEnd;
+        if (sr.end <= sr.start) sr.end = Number((sr.start + 0.2).toFixed(3));
+      }
+      items.push(sr);
+      prevEnd = sr.end;
+    }
   }
   return items;
 }

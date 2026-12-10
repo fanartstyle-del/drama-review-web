@@ -179,6 +179,7 @@
         <div class="trans-panel notranslate" translate="no">
           <span id="trans-status-text">选好本地视频后自动启动真·音轨实时听译与翻译</span>
           <div class="dlg-follow-controls">
+            <button type="button" id="btn-align-script-asr" class="dlg-follow-jump" title="用剧本文案校准当前镜头的实听台词与时间轴">🎯 剧本对齐实听</button>
             <button type="button" id="btn-jump-active-cue" class="dlg-follow-jump" hidden title="滚动定位到当前播放的台词">↩ 定位当前句</button>
             <label class="chk dlg-follow-toggle" title="播放时自动滚动并高亮当前正在说的台词">
               <input type="checkbox" id="chk-auto-scroll-sub" checked> 自动跟随
@@ -274,20 +275,61 @@
     </div>
     <div class="settings-grid">
       <div class="settings-card">
-        <div class="settings-title">🎙 浏览器本地 Whisper 模型</div>
+        <div class="settings-title">🎙 语音识别引擎与模型缓存</div>
         <div class="settings-row">
-          <select id="whisper-model" title="浏览器本地 Whisper 识别模型">
+          <select id="asr-engine-sel" title="优先使用本机 CTranslate2 faster-whisper 可提速 5~10 倍">
+            <option value="auto" selected>智能优先（本机 → 浏览器）</option>
+            <option value="local">仅本机高速 (faster-whisper)</option>
+            <option value="browser">仅浏览器端 (WebGPU/WASM)</option>
+          </select>
+          <label class="chk" title="greedy beam=1 极速解码 + 静音片段跳过">
+            <input type="checkbox" id="asr-fast-mode" checked> 极速模式 (beam=1)
+          </label>
+        </div>
+        <div class="settings-row">
+          <select id="whisper-model" title="Whisper 识别模型规格">
             <option value="onnx-community/whisper-base" selected>Whisper Base (推荐)</option>
             <option value="onnx-community/whisper-tiny">Whisper Tiny (极速)</option>
             <option value="onnx-community/whisper-small">Whisper Small (高精)</option>
           </select>
-          <label class="chk" title="使用国内镜像 hf-mirror.com 加速下载模型">
+          <label class="chk" title="使用国内镜像 hf-mirror.com 加速下载浏览器模型">
             <input type="checkbox" id="use-mirror"> 国内镜像
           </label>
         </div>
+        <div id="asr-local-hint" style="font-size:11.5px;color:var(--muted)">检测本机引擎状态中...</div>
         <div class="settings-row">
           <button id="btn-preload-model" type="button">⚡ 预载模型</button>
           <button id="btn-clear-asr-cache" type="button">🧹 清空听译缓存</button>
+        </div>
+      </div>
+
+      <div class="settings-card">
+        <div class="settings-title">📖 剧集术语表与全剧纠错</div>
+        <textarea id="glossary-textarea" class="settings-textarea" rows="3" placeholder="每行一条：原文=译文（如 Diego=迭戈），锁定专有名词不错译"></textarea>
+        <div class="settings-row">
+          <button id="btn-save-glossary" type="button" class="primary">💾 保存术语表</button>
+          <button id="btn-retranslate-ep" type="button">🌐 按术语表重译本集</button>
+        </div>
+        <div class="settings-inline-inputs">
+          <input id="replace-find-input" class="settings-input" type="text" placeholder="查找词">
+          <input id="replace-with-input" class="settings-input" type="text" placeholder="替换为">
+          <button id="btn-drama-replace" type="button">🔁 全剧替换</button>
+        </div>
+      </div>
+
+      <div class="settings-card">
+        <div class="settings-title">🤖 AI 大模型短剧润色（可选，不配自动走免费通道）</div>
+        <label class="chk" title="开启后使用兼容 OpenAI / DeepSeek 接口将整段台词按短剧口语润色，失败自动回退免费通道">
+          <input type="checkbox" id="llm-enable-chk"> 启用 AI 短剧口语翻译（失败自动回退 Google/MyMemory）
+        </label>
+        <div class="settings-inline-inputs">
+          <input id="llm-base-url" class="settings-input" type="text" placeholder="https://api.deepseek.com/v1">
+          <input id="llm-model" class="settings-input" type="text" placeholder="deepseek-chat">
+        </div>
+        <input id="llm-api-key" class="settings-input" type="password" placeholder="API Key（仅存本机，导出备份自动脱敏）">
+        <div class="settings-row">
+          <button id="btn-save-llm" type="button" class="primary">💾 保存 AI 配置</button>
+          <button id="btn-test-llm" type="button">⚡ 测试连通性</button>
         </div>
       </div>
 
