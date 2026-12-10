@@ -68,7 +68,7 @@
       <button id="btn-shortcuts" title="查看通用视频快捷键教程与自定义按键绑定 (/)">⌨️ 快捷键</button>
       <button id="btn-appearance" title="切换主题皮肤、强调色与个性化工作台">🎨 外观</button>
       <button id="btn-export-jianying" title="对接本机剪映 12.0 多时间线工程或导出离线交接包"><span id="jy-dot" class="jy-dot offline"></span>🎬 导入剪映</button>
-      <button id="btn-batch-render-jianying" title="将剪映草稿内的多条时间线批量自动导出成 MP4">📤 批量导出</button>
+      <button id="btn-batch-render-jianying" title="免导入网页素材，直接将本机剪映草稿内的多条时间线批量自动导出成 MP4">📤 剪映批量导出</button>
       <button id="btn-settings" title="模型、协作包导入/导出与更多设置">⚙️ 设置</button>
       <button id="btn-export-flags" class="primary">复制重生清单 (<span id="flag-count">0</span>)</button>
     </div>
@@ -109,6 +109,7 @@
             <div class="welcome-actions">
               <button id="btn-empty-folder" class="primary">📂 打开本地剧集文件夹</button>
               <button id="btn-empty-files">🎬 选择视频文件 (.mp4/.mov)</button>
+              <button id="btn-empty-batch-render" title="无需打开网页素材，直接把本机剪映多时间线工程批量导出成 MP4">📤 剪映批量导出</button>
             </div>
           </div>
         </div>
@@ -415,7 +416,7 @@
 <div class="modal-mask notranslate" translate="no" id="jianying-modal" hidden>
   <div class="modal-card jy-modal-card">
     <div class="modal-head">
-      <strong>🎬 导入剪映专业版 12.0（多时间线工程）</strong>
+      <strong id="jy-modal-title">🎬 导入剪映专业版 12.0（多时间线工程）</strong>
       <div style="display:flex;gap:6px">
         <button type="button" id="btn-jy-backups" title="查看并一键还原该剪映工程的历史备份快照">⏪ 恢复备份</button>
         <button type="button" id="btn-jy-refresh">🔄 检测桥接</button>

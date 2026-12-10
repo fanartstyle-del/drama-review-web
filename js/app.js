@@ -2915,6 +2915,12 @@ function setJyExportMode(mode) {
   if (tabJySingleEl) tabJySingleEl.classList.toggle("active", jyExportMode === "single");
   if (tabJyBatchEl) tabJyBatchEl.classList.toggle("active", isBatch);
   if (tabJyRenderEl) tabJyRenderEl.classList.toggle("active", isRender);
+  const modalTitleEl = document.getElementById("jy-modal-title");
+  if (modalTitleEl) {
+    modalTitleEl.textContent = isRender
+      ? "📤 剪映专业版 12.0 · 批量导出成片"
+      : "🎬 导入剪映专业版 12.0（多时间线工程）";
+  }
   const modeDescEl = document.getElementById("jy-mode-desc");
   if (modeDescEl) {
     modeDescEl.textContent = isRender
@@ -3674,6 +3680,8 @@ function closeJianyingModal() {
 document.getElementById("btn-export-jianying").onclick = openJianyingModal;
 const btnBatchRenderJianying = document.getElementById("btn-batch-render-jianying");
 if (btnBatchRenderJianying) btnBatchRenderJianying.onclick = openBatchRenderModal;
+const btnEmptyBatchRender = document.getElementById("btn-empty-batch-render");
+if (btnEmptyBatchRender) btnEmptyBatchRender.onclick = openBatchRenderModal;
 document.getElementById("btn-close-jianying").onclick = closeJianyingModal;
 jyModalEl.onclick = (e) => { if (e.target === jyModalEl) closeJianyingModal(); };
 document.getElementById("btn-jy-refresh").onclick = () => refreshJianyingHealth();
