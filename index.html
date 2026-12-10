@@ -65,7 +65,8 @@
         <option value="2">2.0x</option>
       </select>
       <button id="btn-shortcuts" title="查看通用视频快捷键教程与自定义按键绑定 (/)">⌨️ 快捷键</button>
-      <button id="btn-settings" title="模型、字幕外观、协作包导入/导出与更多设置">⚙️ 设置</button>
+      <button id="btn-appearance" title="切换主题皮肤、强调色与个性化工作台">🎨 外观</button>
+      <button id="btn-settings" title="模型、协作包导入/导出与更多设置">⚙️ 设置</button>
       <button id="btn-export-flags" class="primary">复制重生清单 (<span id="flag-count">0</span>)</button>
     </div>
     <div id="model-progress-wrap" class="model-progress-wrap" hidden>
@@ -113,6 +114,7 @@
         <button id="btn-prev">← 上一分场</button>
         <button id="btn-next">下一分场 →</button>
         <span id="version-bar"></span>
+        <button id="btn-cinema" title="一键收起左右侧栏进入影院专注模式 (W)">🖥 专注</button>
         <button id="btn-flag">⚑ 标记此场需重跑 (R)</button>
       </div>
     </section>
@@ -239,15 +241,11 @@
       </div>
 
       <div class="settings-card">
-        <div class="settings-title">💬 字幕外观与位置（实时生效）</div>
-        <label class="settings-slider">
-          <span>字幕字号：<b id="sub-font-size-val">18px</b></span>
-          <input type="range" id="sub-font-size" min="13" max="28" value="18">
-        </label>
-        <label class="settings-slider">
-          <span>距底部高度：<b id="sub-bottom-val">54px</b></span>
-          <input type="range" id="sub-bottom-offset" min="20" max="160" value="54">
-        </label>
+        <div class="settings-title">🎨 主题皮肤、字幕与工作台定制</div>
+        <div style="font-size:12px;color:var(--muted)">支持 5 套明暗主题、自定义强调色、字幕颜色/透明度、审片人署名与快捷标签定制。</div>
+        <div class="settings-row">
+          <button id="btn-open-appearance-from-settings" type="button" class="primary">🎨 打开外观与个性化</button>
+        </div>
       </div>
 
       <div class="settings-card">
@@ -273,6 +271,100 @@
         <div class="settings-row">
           <button id="btn-clear-project-notes" type="button">🗑 清空当前剧备注与批注</button>
         </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="modal-mask notranslate" translate="no" id="appearance-modal" hidden>
+  <div class="modal-card appearance-modal-card">
+    <div class="modal-head">
+      <strong>🎨 主题皮肤、强调色与个性化工作台</strong>
+      <div style="display:flex;gap:6px">
+        <button id="btn-reset-appearance" type="button">↺ 恢复默认外观</button>
+        <button id="btn-close-appearance" type="button" class="primary">完成</button>
+      </div>
+    </div>
+
+    <div class="settings-grid">
+      <div class="settings-card" style="grid-column:1/-1">
+        <div class="settings-title">🌈 选择界面主题皮肤</div>
+        <div class="theme-grid" id="theme-grid">
+          <button type="button" class="theme-card active" data-theme="midnight">
+            <div class="theme-dots"><span class="theme-dot" style="background:#0f1117"></span><span class="theme-dot" style="background:#4c8dff"></span></div>
+            <div class="theme-name">午夜影院 (默认)</div>
+          </button>
+          <button type="button" class="theme-card" data-theme="obsidian">
+            <div class="theme-dots"><span class="theme-dot" style="background:#050507"></span><span class="theme-dot" style="background:#f59e0b"></span></div>
+            <div class="theme-name">纯黑 OLED</div>
+          </button>
+          <button type="button" class="theme-card" data-theme="warm">
+            <div class="theme-dots"><span class="theme-dot" style="background:#171311"></span><span class="theme-dot" style="background:#f97316"></span></div>
+            <div class="theme-name">暖棕护眼</div>
+          </button>
+          <button type="button" class="theme-card" data-theme="emerald">
+            <div class="theme-dots"><span class="theme-dot" style="background:#0b1412"></span><span class="theme-dot" style="background:#10b981"></span></div>
+            <div class="theme-name">翡翠森林</div>
+          </button>
+          <button type="button" class="theme-card" data-theme="daylight">
+            <div class="theme-dots"><span class="theme-dot" style="background:#f4f6fa"></span><span class="theme-dot" style="background:#2563eb"></span></div>
+            <div class="theme-name">明亮日光</div>
+          </button>
+        </div>
+        <div class="settings-row" style="margin-top:4px">
+          <span style="font-size:12px;color:var(--muted)">自定义强调色：</span>
+          <div class="swatch-row" id="accent-swatches">
+            <button type="button" class="color-swatch" data-accent="#4c8dff" style="background:#4c8dff" title="电光蓝"></button>
+            <button type="button" class="color-swatch" data-accent="#8b5cf6" style="background:#8b5cf6" title="霓虹紫"></button>
+            <button type="button" class="color-swatch" data-accent="#ec4899" style="background:#ec4899" title="玫红"></button>
+            <button type="button" class="color-swatch" data-accent="#f59e0b" style="background:#f59e0b" title="琥珀金"></button>
+            <button type="button" class="color-swatch" data-accent="#10b981" style="background:#10b981" title="翡翠绿"></button>
+            <button type="button" class="color-swatch" data-accent="#06b6d4" style="background:#06b6d4" title="青蓝"></button>
+            <input type="color" id="accent-picker" value="#4c8dff" title="自由拾色器">
+            <button type="button" id="btn-accent-auto">跟随主题</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="settings-card">
+        <div class="settings-title">💬 字幕外观精细定制</div>
+        <div class="settings-row">
+          <span style="font-size:12px;color:var(--muted)">字体颜色：</span>
+          <button type="button" class="sub-color-btn active" data-subcolor="#ffffff">纯白</button>
+          <button type="button" class="sub-color-btn" data-subcolor="#fde047" style="color:#fde047">影视黄</button>
+          <button type="button" class="sub-color-btn" data-subcolor="#67e8f9" style="color:#67e8f9">浅青</button>
+          <button type="button" class="sub-color-btn" data-subcolor="#f9a8d4" style="color:#f9a8d4">柔粉</button>
+        </div>
+        <label class="settings-slider">
+          <span>字幕字号：<b id="sub-font-size-val">18px</b></span>
+          <input type="range" id="sub-font-size" min="13" max="28" value="18">
+        </label>
+        <label class="settings-slider">
+          <span>距底部高度：<b id="sub-bottom-val">54px</b></span>
+          <input type="range" id="sub-bottom-offset" min="20" max="160" value="54">
+        </label>
+        <label class="settings-slider">
+          <span>背景底色透明度（0% 为纯描边）：<b id="sub-bg-opacity-val">84%</b></span>
+          <input type="range" id="sub-bg-opacity" min="0" max="95" value="84">
+        </label>
+      </div>
+
+      <div class="settings-card">
+        <div class="settings-title">🛠 工作台布局与审片习惯</div>
+        <label class="settings-slider">
+          <span>右侧审片栏宽度：<b id="right-pane-width-val">390px</b></span>
+          <input type="range" id="right-pane-width" min="320" max="520" step="10" value="390">
+        </label>
+        <label class="settings-slider">
+          <span>审片人署名（写入审批批注与图文报告）</span>
+          <input type="text" id="pref-reviewer" class="settings-input" placeholder="例：导演 / 剪辑师 / 张三">
+        </label>
+        <label class="settings-slider">
+          <span>自定义重生快捷标签（逗号分隔）</span>
+          <input type="text" id="pref-custom-chips" class="settings-input" placeholder="人物穿帮, 嘴型不对, 配音异常">
+        </label>
+        <label class="chk"><input type="checkbox" id="pref-auto-pause" checked> 打审批批注时自动暂停视频</label>
+        <label class="chk"><input type="checkbox" id="pref-show-osd" checked> 操作快捷键时显示画面 OSD 提示</label>
       </div>
     </div>
   </div>

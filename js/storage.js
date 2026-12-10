@@ -4,6 +4,21 @@ const FLAGS_PREFIX = "drama_web_flags_v2::";
 const APPROVALS_PREFIX = "drama_web_approvals_v2::";
 const POS_PREFIX = "drama_web_pos_v2::";
 const SUB_STYLE_KEY = "drama_web_sub_style_v1";
+const PREFS_KEY = "drama_web_prefs_v1";
+
+export const DEFAULT_PREFS = {
+  theme: "midnight",
+  accent: "",
+  subFontSize: 18,
+  subBottomOffset: 54,
+  subColor: "#ffffff",
+  subBgOpacity: 0.84,
+  rightPaneWidth: 390,
+  reviewerName: "",
+  customChips: ["人物穿帮", "嘴型不对", "配音异常", "眼神看镜头", "画面畸变"],
+  autoPauseOnApproval: true,
+  showOsd: true
+};
 
 const DB_NAME = "drama_review_asr_db";
 const DB_VERSION = 1;
@@ -84,22 +99,50 @@ export function clearProjectNotes(dramaName) {
   } catch (_e) {}
 }
 
-export function loadSubStyle() {
+export function loadPrefs() {
+  const out = { ...DEFAULT_PREFS, customChips: [...DEFAULT_PREFS.customChips] };
   try {
-    const raw = JSON.parse(localStorage.getItem(SUB_STYLE_KEY) || "null");
-    return {
-      fontSize: (raw && Number(raw.fontSize)) || 18,
-      bottomOffset: (raw && Number(raw.bottomOffset)) || 54
-    };
-  } catch (_e) {
-    return { fontSize: 18, bottomOffset: 54 };
-  }
+    const legacy = JSON.parse(localStorage.getItem(SUB_STYLE_KEY) || "null");
+    if (legacy && typeof legacy === "object") {
+      if (Number(legacy.fontSize)) out.subFontSize = Number(legacy.fontSize);
+      if (Number(legacy.bottomOffset)) out.subBottomOffset = Number(legacy.bottomOffset);
+    }
+    const raw = JSON.parse(localStorage.getItem(PREFS_KEY) || "null");
+    if (raw && typeof raw === "object") {
+      if (typeof raw.theme === "string") out.theme = raw.theme;
+      if (typeof raw.accent === "string") out.accent = raw.accent;
+      if (Number(raw.subFontSize)) out.subFontSize = Number(raw.subFontSize);
+      if (Number.isFinite(Number(raw.subBottomOffset))) out.subBottomOffset = Number(raw.subBottomOffset);
+      if (typeof raw.subColor === "string" && raw.subColor) out.subColor = raw.subColor;
+      if (Number.isFinite(Number(raw.subBgOpacity))) out.subBgOpacity = Number(raw.subBgOpacity);
+      if (Number(raw.rightPaneWidth)) out.rightPaneWidth = Number(raw.rightPaneWidth);
+      if (typeof raw.reviewerName === "string") out.reviewerName = raw.reviewerName;
+      if (Array.isArray(raw.customChips) && raw.customChips.length) {
+        out.customChips = raw.customChips.map((x) => String(x).trim()).filter(Boolean);
+      }
+      if (typeof raw.autoPauseOnApproval === "boolean") out.autoPauseOnApproval = raw.autoPauseOnApproval;
+      if (typeof raw.showOsd === "boolean") out.showOsd = raw.showOsd;
+    }
+  } catch (_e) {}
+  return out;
+}
+
+export function savePrefs(prefs) {
+  try {
+    localStorage.setItem(PREFS_KEY, JSON.stringify(prefs));
+  } catch (_e) {}
+}
+
+export function loadSubStyle() {
+  const p = loadPrefs();
+  return { fontSize: p.subFontSize, bottomOffset: p.subBottomOffset };
 }
 
 export function saveSubStyle(style) {
-  try {
-    localStorage.setItem(SUB_STYLE_KEY, JSON.stringify(style));
-  } catch (_e) {}
+  const p = loadPrefs();
+  if (Number(style && style.fontSize)) p.subFontSize = Number(style.fontSize);
+  if (Number.isFinite(Number(style && style.bottomOffset))) p.subBottomOffset = Number(style.bottomOffset);
+  savePrefs(p);
 }
 
 // ===== IndexedDB Persistent Whisper Cache =====
@@ -242,11 +285,14 @@ export function buildHtmlApprovalReport({ dramaName, flags, approvals }) {
         const imgHtml = a.thumb
           ? `<img class="thumb" src="${a.thumb}" alt="帧截图">`
           : "";
+        const authorHtml = a.author
+          ? ` <span class="author">审片人：${escHtml(a.author)}</span>`
+          : "";
         return (
           `<div class="card${a.resolved ? " resolved" : ""}">` +
           `<div class="meta"><b>${escHtml(a.segmentId)}</b> · <span>${fmtClock(a.timeSec)}</span>` +
           ` <span class="tag">${escHtml(a.category)}</span>` +
-          ` <span class="st">${a.resolved ? "✓ 已解决" : "待修改"}</span></div>` +
+          ` <span class="st">${a.resolved ? "✓ 已解决" : "待修改"}</span>${authorHtml}</div>` +
           `<div class="txt">${escHtml(a.comment)}</div>${imgHtml}</div>`
         );
       }).join("");

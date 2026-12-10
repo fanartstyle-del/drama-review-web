@@ -8,6 +8,7 @@ import {
 } from "./folder-parser.js";
 import { createShortcutController, formatBinding } from "./shortcuts.js";
 import {
+  DEFAULT_PREFS,
   buildCollabJson,
   buildHtmlApprovalReport,
   buildTranscriptCacheKey,
@@ -15,15 +16,15 @@ import {
   idbClearTranscripts,
   idbGetTranscript,
   idbPutTranscript,
+  loadPrefs,
   loadProjectApprovals,
   loadProjectFlags,
   loadProjectPosition,
-  loadSubStyle,
   parseCollabJson,
+  savePrefs,
   saveProjectApprovals,
   saveProjectFlags,
-  saveProjectPosition,
-  saveSubStyle
+  saveProjectPosition
 } from "./storage.js";
 
 const KEYS = {
@@ -48,6 +49,7 @@ let liveTaskSeq = 1;
 const liveTaskTokens = {};
 let flags = loadProjectFlags(currentDramaName);
 let approvals = loadProjectApprovals(currentDramaName);
+let prefs = loadPrefs();
 let noteMode = "regen";
 try {
   const nm = localStorage.getItem(KEYS.noteMode);
@@ -1183,24 +1185,34 @@ flagNoteEl.oninput = () => {
   }
 };
 
-document.querySelectorAll("#regen-chips .chip-btn").forEach((btn) => {
-  btn.onclick = () => {
-    const ep = DATA[curEpIdx];
-    const seg = ep && ep.segments ? ep.segments[curSegIdx] : null;
-    if (!seg) {
-      alert("请先加载视频再添加重生备注。");
-      return;
-    }
-    const chip = btn.dataset.chip || "";
-    const curVal = flagNoteEl.value.trim();
-    const curT = (player.style.display !== "none" && (player.currentTime || 0) > 0)
-      ? `${fmtClockTime(player.currentTime)} ${chip}`
-      : chip;
-    flagNoteEl.value = curVal ? `${curVal}；${curT}` : curT;
-    flagNoteEl.oninput();
-    showOsd(`🔄 已添重生标签：${chip}`);
-  };
-});
+function renderRegenChips() {
+  const box = document.getElementById("regen-chips");
+  if (!box) return;
+  const chips = (prefs.customChips && prefs.customChips.length)
+    ? prefs.customChips
+    : DEFAULT_PREFS.customChips;
+  box.innerHTML = chips
+    .map((c) => `<button type="button" class="chip-btn" data-chip="${escHtml(c)}">+ ${escHtml(c)}</button>`)
+    .join("");
+  box.querySelectorAll(".chip-btn").forEach((btn) => {
+    btn.onclick = () => {
+      const ep = DATA[curEpIdx];
+      const seg = ep && ep.segments ? ep.segments[curSegIdx] : null;
+      if (!seg) {
+        alert("请先加载视频再添加重生备注。");
+        return;
+      }
+      const chip = btn.dataset.chip || "";
+      const curVal = flagNoteEl.value.trim();
+      const curT = (player.style.display !== "none" && (player.currentTime || 0) > 0)
+        ? `${fmtClockTime(player.currentTime)} ${chip}`
+        : chip;
+      flagNoteEl.value = curVal ? `${curVal}；${curT}` : curT;
+      flagNoteEl.oninput();
+      showOsd(`🔄 已添重生标签：${chip}`);
+    };
+  });
+}
 
 function buildRegenReportText() {
   const keys = Object.keys(flags).sort();
@@ -1222,7 +1234,8 @@ function buildApprovalReportText() {
     lines.push(`\n=== ${epk} ===`);
     byEp[epk].forEach((a) => {
       const st = a.resolved ? "已解决" : "待修改";
-      lines.push(`- [${a.segmentId} · ${fmtClockTime(a.timeSec)}] [${a.category}] [${st}] ${a.comment}`);
+      const au = a.author ? ` (${a.author})` : "";
+      lines.push(`- [${a.segmentId} · ${fmtClockTime(a.timeSec)}] [${a.category}] [${st}]${au} ${a.comment}`);
     });
   });
   return lines.join("\n");
@@ -1413,6 +1426,7 @@ function addApprovalItem() {
     timeSec,
     category: approvalCatSel.value || "画面穿帮",
     comment,
+    author: (prefs.reviewerName || "").trim(),
     thumb,
     resolved: false,
     createdAt: Date.now()
@@ -1460,11 +1474,14 @@ function renderApprovalList() {
     const thumbHtml = a.thumb
       ? `<img class="ap-thumb" src="${a.thumb}" data-ap-thumb="${escHtml(a.id)}" alt="批注截帧" title="点击放大查看">`
       : "";
+    const authorBadge = a.author
+      ? `<span style="font-size:10.5px;color:var(--muted)">@${escHtml(a.author)}</span>`
+      : "";
     return (
       `<div class="ap-item${a.resolved ? " ap-resolved" : ""}" data-id="${escHtml(a.id)}">` +
       `<div class="ap-head">` +
       `<button type="button" class="ap-time-btn" data-ap-jump="${escHtml(a.id)}" title="点击跳集跳场并定位到该秒播放">📍 ${escHtml(loc)}</button>` +
-      `<span class="ap-cat">${escHtml(a.category)}</span>` +
+      `${authorBadge}<span class="ap-cat">${escHtml(a.category)}</span>` +
       `</div>` +
       thumbHtml +
       `<div class="ap-body">${escHtml(a.comment)}</div>` +
@@ -1528,7 +1545,7 @@ tabNoteApproval.onclick = () => {
   captureCurrentTime(false);
 };
 document.getElementById("btn-capture-time").onclick = () => {
-  captureCurrentTime(false);
+  captureCurrentTime(Boolean(prefs.autoPauseOnApproval));
   showOsd(`⏱ 已抓取 ${approvalTimeInput.value}`);
 };
 document.getElementById("btn-add-approval").onclick = addApprovalItem;
@@ -1595,30 +1612,136 @@ document.getElementById("btn-settings").onclick = () => { settingsModalEl.hidden
 document.getElementById("btn-close-settings").onclick = () => { settingsModalEl.hidden = true; };
 settingsModalEl.onclick = (e) => { if (e.target === settingsModalEl) settingsModalEl.hidden = true; };
 
+const appearanceModalEl = document.getElementById("appearance-modal");
+document.getElementById("btn-appearance").onclick = () => { appearanceModalEl.hidden = false; };
+document.getElementById("btn-close-appearance").onclick = () => { appearanceModalEl.hidden = true; };
+appearanceModalEl.onclick = (e) => { if (e.target === appearanceModalEl) appearanceModalEl.hidden = true; };
+document.getElementById("btn-open-appearance-from-settings").onclick = () => {
+  settingsModalEl.hidden = true;
+  appearanceModalEl.hidden = false;
+};
+
 const thumbModalEl = document.getElementById("thumb-modal");
 document.getElementById("btn-close-thumb").onclick = () => { thumbModalEl.hidden = true; };
 thumbModalEl.onclick = (e) => { if (e.target === thumbModalEl) thumbModalEl.hidden = true; };
 
 const subFontSizeEl = document.getElementById("sub-font-size");
 const subBottomEl = document.getElementById("sub-bottom-offset");
-function applySubStyle(style) {
-  const fs = Math.max(13, Math.min(28, Number(style.fontSize || 18)));
-  const bo = Math.max(20, Math.min(160, Number(style.bottomOffset || 54)));
-  document.documentElement.style.setProperty("--sub-size", `${fs}px`);
-  document.documentElement.style.setProperty("--sub-bottom", `${bo}px`);
+const subBgOpacityEl = document.getElementById("sub-bg-opacity");
+const rightPaneWidthEl = document.getElementById("right-pane-width");
+const accentPickerEl = document.getElementById("accent-picker");
+const prefReviewerEl = document.getElementById("pref-reviewer");
+const prefCustomChipsEl = document.getElementById("pref-custom-chips");
+const prefAutoPauseEl = document.getElementById("pref-auto-pause");
+const prefShowOsdEl = document.getElementById("pref-show-osd");
+
+function hexToRgb(hex) {
+  const m = /^#?([a-f\d]{2})([a-f\d]{2})([a-f\d]{2})$/i.exec(String(hex || "").trim());
+  if (!m) return null;
+  return [parseInt(m[1], 16), parseInt(m[2], 16), parseInt(m[3], 16)];
+}
+
+function applyPrefs(nextPrefs) {
+  prefs = nextPrefs;
+  const rootStyle = document.documentElement.style;
+  document.documentElement.dataset.theme = prefs.theme || "midnight";
+
+  const rgb = prefs.accent ? hexToRgb(prefs.accent) : null;
+  if (rgb) {
+    rootStyle.setProperty("--accent", prefs.accent);
+    rootStyle.setProperty("--accent-soft", `rgba(${rgb[0]}, ${rgb[1]}, ${rgb[2]}, 0.18)`);
+    if (prefs.theme === "daylight") {
+      rootStyle.removeProperty("--accent-text");
+    } else {
+      rootStyle.setProperty("--accent-text", prefs.accent);
+    }
+    accentPickerEl.value = prefs.accent;
+  } else {
+    rootStyle.removeProperty("--accent");
+    rootStyle.removeProperty("--accent-soft");
+    rootStyle.removeProperty("--accent-text");
+  }
+
+  const fs = Math.max(13, Math.min(28, Number(prefs.subFontSize || 18)));
+  const bo = Math.max(20, Math.min(160, Number(prefs.subBottomOffset ?? 54)));
+  const bgOp = Math.max(0, Math.min(0.95, Number(prefs.subBgOpacity ?? 0.84)));
+  const rw = Math.max(320, Math.min(520, Number(prefs.rightPaneWidth || 390)));
+  const subCol = prefs.subColor || "#ffffff";
+
+  rootStyle.setProperty("--sub-size", `${fs}px`);
+  rootStyle.setProperty("--sub-bottom", `${bo}px`);
+  rootStyle.setProperty("--sub-color", subCol);
+  rootStyle.setProperty("--sub-bg", `rgba(8, 10, 14, ${bgOp.toFixed(2)})`);
+  rootStyle.setProperty("--right-pane-w", `${rw}px`);
+
   subFontSizeEl.value = String(fs);
   subBottomEl.value = String(bo);
+  subBgOpacityEl.value = String(Math.round(bgOp * 100));
+  rightPaneWidthEl.value = String(rw);
   document.getElementById("sub-font-size-val").textContent = `${fs}px`;
   document.getElementById("sub-bottom-val").textContent = `${bo}px`;
+  document.getElementById("sub-bg-opacity-val").textContent = `${Math.round(bgOp * 100)}%`;
+  document.getElementById("right-pane-width-val").textContent = `${rw}px`;
+
+  document.querySelectorAll("#theme-grid .theme-card").forEach((btn) => {
+    btn.classList.toggle("active", btn.dataset.theme === prefs.theme);
+  });
+  document.querySelectorAll("#accent-swatches .color-swatch").forEach((btn) => {
+    btn.classList.toggle("active", btn.dataset.accent.toLowerCase() === String(prefs.accent || "").toLowerCase());
+  });
+  document.querySelectorAll(".sub-color-btn").forEach((btn) => {
+    btn.classList.toggle("active", btn.dataset.subcolor.toLowerCase() === subCol.toLowerCase());
+  });
+
+  prefReviewerEl.value = prefs.reviewerName || "";
+  prefCustomChipsEl.value = (prefs.customChips || []).join(", ");
+  prefAutoPauseEl.checked = prefs.autoPauseOnApproval !== false;
+  prefShowOsdEl.checked = prefs.showOsd !== false;
+  renderRegenChips();
 }
-applySubStyle(loadSubStyle());
-const onStyleSlide = () => {
-  const next = { fontSize: parseInt(subFontSizeEl.value, 10), bottomOffset: parseInt(subBottomEl.value, 10) };
-  applySubStyle(next);
-  saveSubStyle(next);
+
+function updatePrefs(patch) {
+  const next = { ...prefs, ...patch };
+  applyPrefs(next);
+  savePrefs(next);
+}
+
+applyPrefs(prefs);
+
+document.querySelectorAll("#theme-grid .theme-card").forEach((btn) => {
+  btn.onclick = () => {
+    updatePrefs({ theme: btn.dataset.theme || "midnight" });
+    showOsd(`🎨 已切换主题：${btn.querySelector(".theme-name").textContent}`);
+  };
+});
+document.querySelectorAll("#accent-swatches .color-swatch").forEach((btn) => {
+  btn.onclick = () => updatePrefs({ accent: btn.dataset.accent || "" });
+});
+accentPickerEl.oninput = () => updatePrefs({ accent: accentPickerEl.value });
+document.getElementById("btn-accent-auto").onclick = () => updatePrefs({ accent: "" });
+document.querySelectorAll(".sub-color-btn").forEach((btn) => {
+  btn.onclick = () => updatePrefs({ subColor: btn.dataset.subcolor || "#ffffff" });
+});
+
+subFontSizeEl.oninput = () => updatePrefs({ subFontSize: parseInt(subFontSizeEl.value, 10) });
+subBottomEl.oninput = () => updatePrefs({ subBottomOffset: parseInt(subBottomEl.value, 10) });
+subBgOpacityEl.oninput = () => updatePrefs({ subBgOpacity: parseInt(subBgOpacityEl.value, 10) / 100 });
+rightPaneWidthEl.oninput = () => updatePrefs({ rightPaneWidth: parseInt(rightPaneWidthEl.value, 10) });
+prefReviewerEl.oninput = () => updatePrefs({ reviewerName: prefReviewerEl.value });
+prefCustomChipsEl.onchange = () => {
+  const arr = prefCustomChipsEl.value
+    .split(/[,，\n]/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+  updatePrefs({ customChips: arr.length ? arr : [...DEFAULT_PREFS.customChips] });
 };
-subFontSizeEl.oninput = onStyleSlide;
-subBottomEl.oninput = onStyleSlide;
+prefAutoPauseEl.onchange = () => updatePrefs({ autoPauseOnApproval: prefAutoPauseEl.checked });
+prefShowOsdEl.onchange = () => updatePrefs({ showOsd: prefShowOsdEl.checked });
+
+document.getElementById("btn-reset-appearance").onclick = () => {
+  updatePrefs({ ...DEFAULT_PREFS, customChips: [...DEFAULT_PREFS.customChips] });
+  showOsd("↺ 已恢复默认外观与偏好");
+};
 
 document.getElementById("btn-clear-asr-cache").onclick = async () => {
   liveCache = {};
@@ -1712,12 +1835,23 @@ document.getElementById("help-modal").onclick = (e) => {
 
 let osdTimer = null;
 function showOsd(text) {
-  if (!osdToastEl) return;
+  if (!osdToastEl || !prefs.showOsd) return;
   osdToastEl.textContent = text;
   osdToastEl.classList.add("show");
   if (osdTimer) clearTimeout(osdTimer);
   osdTimer = setTimeout(() => osdToastEl.classList.remove("show"), 900);
 }
+
+function toggleCinemaMode() {
+  const active = document.body.classList.toggle("cinema-mode");
+  const btn = document.getElementById("btn-cinema");
+  if (btn) {
+    btn.classList.toggle("active-toggle", active);
+    btn.textContent = active ? "🖥 退出专注" : "🖥 专注";
+  }
+  showOsd(active ? "🖥 进入影院专注模式" : "🖥 恢复分栏工作台");
+}
+document.getElementById("btn-cinema").onclick = toggleCinemaMode;
 
 function seekBy(deltaSec) {
   if (player.style.display === "none") return;
@@ -1818,6 +1952,7 @@ function runShortcutAction(actionId) {
     case "speedReset": adjustSpeed(0); break;
     case "frameBack": stepFrame(-1); break;
     case "frameForward": stepFrame(1); break;
+    case "toggleCinema": toggleCinemaMode(); break;
     case "prevSeg": stepSegment(-1); showOsd("⏮ 上一分场"); break;
     case "nextSeg": stepSegment(1); showOsd("⏭ 下一分场"); break;
     case "prevEp":
@@ -1855,7 +1990,7 @@ function runShortcutAction(actionId) {
       break;
     case "addApprovalNote":
       setNoteMode("approval");
-      captureCurrentTime(true);
+      captureCurrentTime(Boolean(prefs.autoPauseOnApproval));
       approvalInput.focus();
       showOsd(`📍 已抓取 ${approvalTimeInput.value}，请输入审批批注`);
       break;

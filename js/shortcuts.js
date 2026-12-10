@@ -19,7 +19,8 @@ export const SHORTCUT_GROUPS = [
       { id: "speedUp", label: "播放加速 (+0.25x)", desc: "最高 2.5x 倍速过片", defaultKey: "Period" },
       { id: "speedReset", label: "恢复 1.0x 原速", desc: "一键重置正常倍速", defaultKey: "Digit0" },
       { id: "frameBack", label: "逐帧后退 (-1 帧)", desc: "暂停并精细回退 0.04 秒抓穿帮", defaultKey: "Shift+Comma" },
-      { id: "frameForward", label: "逐帧前进 (+1 帧)", desc: "暂停并精细前进 0.04 秒抓穿帮", defaultKey: "Shift+Period" }
+      { id: "frameForward", label: "逐帧前进 (+1 帧)", desc: "暂停并精细前进 0.04 秒抓穿帮", defaultKey: "Shift+Period" },
+      { id: "toggleCinema", label: "影院专注模式", desc: "一键收起左右侧栏，让视频全宽显示", defaultKey: "KeyW" }
     ]
   },
   {
