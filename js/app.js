@@ -1,6 +1,16 @@
 import { extractMono16kAudio } from "./audio-extractor.js";
 import { translateTexts } from "./translator.js";
 import {
+  JY_BRIDGE_START_CMD,
+  buildOfflineExportBundle,
+  checkJianyingBridge,
+  exportViaJianyingBridge,
+  loadJianyingSettings,
+  measureFileDurationSec,
+  saveJianyingSettings,
+  wasBridgeSeenBefore
+} from "./jianying-bridge.js";
+import {
   parseFileEntries,
   readEntriesFromDataTransfer,
   readEntriesFromDirectoryHandle,
@@ -2152,6 +2162,428 @@ var shortcutCtrl = createShortcutController({
 });
 refreshShortcutHints(shortcutCtrl.getBindings());
 setNoteMode(noteMode);
+
+// ===== Jianying Pro 12.0 Bridge & Offline ZIP Export =====
+const jyModalEl = document.getElementById("jianying-modal");
+const jyDotEl = document.getElementById("jy-dot");
+const jyConnBannerEl = document.getElementById("jy-conn-banner");
+const jyConnTextEl = document.getElementById("jy-conn-text");
+const jyConnSubEl = document.getElementById("jy-conn-sub");
+const jyProjectNameEl = document.getElementById("jy-project-name");
+const jyProjectHintEl = document.getElementById("jy-project-hint");
+const jyTimelineNameEl = document.getElementById("jy-timeline-name");
+const jyDupHintEl = document.getElementById("jy-dup-hint");
+const jySubModeEl = document.getElementById("jy-sub-mode");
+const jyDupPolicyEl = document.getElementById("jy-dup-policy");
+const jyAspectEl = document.getElementById("jy-aspect-ratio");
+const jyStripPeriodEl = document.getElementById("jy-strip-period");
+const jyExcludeFlaggedEl = document.getElementById("jy-exclude-flagged");
+const jyExcludeUnresolvedEl = document.getElementById("jy-exclude-unresolved");
+const jyMediaRootEl = document.getElementById("jy-media-root");
+const jyClipSummaryEl = document.getElementById("jy-clip-summary");
+const jyClipListEl = document.getElementById("jy-clip-list");
+const jyResultBoxEl = document.getElementById("jy-result-box");
+const btnJyRunExport = document.getElementById("btn-jy-run-export");
+const btnJyOfflineZip = document.getElementById("btn-jy-offline-zip");
+
+let jyHealthData = null;
+let jyOrderedClips = [];
+
+function getUnresolvedApprovalCount(epCode, segId) {
+  return approvals.filter((a) => !a.resolved && a.epCode === epCode && a.segmentId === segId).length;
+}
+
+function predictNextTimelineVersion(requestedName, existingNames) {
+  const clean = String(requestedName || "EP01").trim() || "EP01";
+  const set = new Set(existingNames || []);
+  if (!set.has(clean)) return clean;
+  const base = clean.replace(/_v\d+$/i, "") || clean;
+  let ver = 2;
+  while (set.has(`${base}_v${ver}`)) ver++;
+  return `${base}_v${ver}`;
+}
+
+function updateJyProjectAndDupHints() {
+  const projName = (jyProjectNameEl.value || "").trim() || currentDramaName || "短剧工程";
+  const tlName = (jyTimelineNameEl.value || "").trim() || "EP01";
+  const projects = (jyHealthData && jyHealthData.online && Array.isArray(jyHealthData.existingProjects))
+    ? jyHealthData.existingProjects
+    : [];
+  const matched = projects.find((p) => p.name === projName);
+  if (matched) {
+    const tls = matched.timelines || [];
+    const preview = tls.length ? `（已有 ${tls.length} 条：${tls.slice(-4).join(", ")}）` : "";
+    jyProjectHintEl.textContent = `🔗 已命中现有剪映工程《${matched.name}》${preview}，将直接追加新时间线页签。`;
+    jyProjectHintEl.classList.remove("warn");
+    if (tls.includes(tlName)) {
+      jyDupHintEl.hidden = false;
+      if (jyDupPolicyEl.value === "overwrite") {
+        jyDupHintEl.textContent = `⚠️ 时间线「${tlName}」已存在：当前策略将覆盖同名时间线（自动备份旧工程索引）。`;
+      } else {
+        const nextName = predictNextTimelineVersion(tlName, tls);
+        jyDupHintEl.textContent = `🛡️ 防覆盖保护生效：时间线「${tlName}」已存在，将自动存为「${nextName}」。`;
+      }
+      jyDupHintEl.classList.add("warn");
+    } else {
+      jyDupHintEl.hidden = true;
+    }
+  } else {
+    jyProjectHintEl.textContent = jyHealthData && jyHealthData.online
+      ? `✨ 剪映目录下尚无《${projName}》，将新建多时间线工程并创建首条时间线「${tlName}」。`
+      : "首次导出将新建剪映草稿工程；同剧后续集自动追加时间线。";
+    jyProjectHintEl.classList.remove("warn");
+    jyDupHintEl.hidden = true;
+  }
+}
+
+async function refreshJianyingHealth() {
+  const res = await checkJianyingBridge({ timeoutMs: 3500 });
+  jyHealthData = res;
+  const online = Boolean(res && res.online);
+  jyDotEl.className = `jy-dot ${online ? "online" : "offline"}`;
+  jyConnBannerEl.className = `jy-banner ${online ? "online" : "offline"}`;
+  if (online) {
+    const jyState = res.jianying && res.jianying.running ? "剪映运行中（追加时间线免重启）" : "剪映未运行（自动注册首页列表）";
+    const ffpState = res.ffprobe ? "ffprobe 就绪" : "未检测到 ffprobe";
+    jyConnTextEl.textContent = `🟢 已连接本机剪映 12.0 引擎（127.0.0.1:18765）`;
+    jyConnSubEl.textContent = `${ffpState} · ${jyState} · 草稿目录：${res.defaultDraftRoot || ""}`;
+  } else {
+    jyConnTextEl.textContent = `⚪ 未检测到本机剪映桥接服务（127.0.0.1:18765）`;
+    jyConnSubEl.textContent = `可点击右侧复制终端启动命令，或直接使用左下角「导出离线交接包 (.zip)」。`;
+  }
+  updateJyProjectAndDupHints();
+  return res;
+}
+
+function persistJyModalSettings() {
+  saveJianyingSettings(currentDramaName, {
+    projectName: jyProjectNameEl.value.trim(),
+    subtitleMode: jySubModeEl.value,
+    duplicatePolicy: jyDupPolicyEl.value,
+    aspectRatio: jyAspectEl.value,
+    stripTrailingPeriod: jyStripPeriodEl.checked,
+    excludeFlagged: jyExcludeFlaggedEl.checked,
+    excludeUnresolved: jyExcludeUnresolvedEl.checked,
+    mediaRoot: jyMediaRootEl.value.trim()
+  });
+}
+
+function rebuildJyClipOrder() {
+  const ep = DATA[curEpIdx];
+  const segs = (ep && ep.segments) ? ep.segments.filter((s) => s.available) : [];
+  const epCode = (ep && ep.ep_code) || "EP01";
+  const exclFlag = jyExcludeFlaggedEl.checked;
+  const exclUnres = jyExcludeUnresolvedEl.checked;
+  jyOrderedClips = segs.map((seg) => {
+    const isFlagged = Boolean(flags[seg.segment_id]);
+    const unresCnt = getUnresolvedApprovalCount(epCode, seg.segment_id);
+    const shouldInclude = !(exclFlag && isFlagged) && !(exclUnres && unresCnt > 0);
+    return {
+      segId: seg.segment_id,
+      selected: shouldInclude,
+      manualOverride: false
+    };
+  });
+}
+
+function reapplyJyFilterRules() {
+  const ep = DATA[curEpIdx];
+  const epCode = (ep && ep.ep_code) || "EP01";
+  const exclFlag = jyExcludeFlaggedEl.checked;
+  const exclUnres = jyExcludeUnresolvedEl.checked;
+  jyOrderedClips.forEach((item) => {
+    if (item.manualOverride) return;
+    const isFlagged = Boolean(flags[item.segId]);
+    const unresCnt = getUnresolvedApprovalCount(epCode, item.segId);
+    item.selected = !(exclFlag && isFlagged) && !(exclUnres && unresCnt > 0);
+  });
+}
+
+function collectSegmentCues(seg) {
+  const tl = targetLangSel.value || "zh-CN";
+  const liveEntry = getLiveEntry(seg);
+  if (liveEntry && Array.isArray(liveEntry.items) && liveEntry.items.length) {
+    return liveEntry.items.map((it) => ({
+      startSec: Number(it.start || 0),
+      endSec: Number(it.end || 0),
+      foreignText: String(it.text || "").trim(),
+      zhText: String(getLiveItemTranslation(it, tl) || "").trim(),
+      speaker: ""
+    }));
+  }
+  if (Array.isArray(seg.dialogues) && seg.dialogues.length) {
+    return seg.dialogues.map((d) => ({
+      startRatio: Number(d.start_ratio || 0),
+      endRatio: Number(d.end_ratio || 0),
+      foreignText: String(d.es || "").trim(),
+      zhText: String(resolveScriptTranslation(d) || d.zh || "").trim(),
+      speaker: String(d.speaker || "").trim()
+    }));
+  }
+  return [];
+}
+
+function renderJyClipList() {
+  const ep = DATA[curEpIdx];
+  const segs = (ep && ep.segments) ? ep.segments : [];
+  const epCode = (ep && ep.ep_code) || "EP01";
+  const segById = new Map(segs.map((s) => [s.segment_id, s]));
+
+  let selectedCount = 0;
+  let flaggedTotal = 0;
+  let unresTotal = 0;
+
+  jyClipListEl.innerHTML = jyOrderedClips.map((item, idx) => {
+    const seg = segById.get(item.segId);
+    if (!seg) return "";
+    const v = getActiveVersion(seg);
+    const isFlagged = Boolean(flags[seg.segment_id]);
+    const unresCnt = getUnresolvedApprovalCount(epCode, seg.segment_id);
+    if (item.selected) selectedCount++;
+    if (isFlagged) flaggedTotal++;
+    if (unresCnt > 0) unresTotal++;
+
+    const liveEntry = getLiveEntry(seg);
+    const liveCnt = (liveEntry && liveEntry.items && liveEntry.items.length) || 0;
+    const scriptCnt = (seg.dialogues && seg.dialogues.length) || 0;
+    const subTag = liveCnt ? `🎧 实听 ${liveCnt} 句` : (scriptCnt ? `📄 剧本 ${scriptCnt} 句` : "无台词");
+    const verLabel = v ? v.label : "原版";
+    const fileLabel = (v && v.file && v.file.name) || seg.segment_id;
+
+    return `<div class="jy-clip-row${item.selected ? "" : " excluded"}" data-idx="${idx}">` +
+      `<input type="checkbox" class="jy-clip-chk" data-idx="${idx}" ${item.selected ? "checked" : ""}>` +
+      `<div class="jy-clip-info">` +
+      `<div class="jy-clip-title">${idx + 1}. ${escHtml(seg.segment_id)} <span style="color:var(--muted);font-weight:400">(${escHtml(verLabel)})</span>` +
+      `${isFlagged ? `<span class="jy-badge flag">⚑ 需重跑</span>` : ""}` +
+      `${unresCnt ? `<span class="jy-badge ap">📋 ${unresCnt}待修</span>` : ""}</div>` +
+      `<div class="jy-clip-sub">${escHtml(fileLabel)} · ${subTag}</div>` +
+      `</div>` +
+      `<div class="jy-clip-actions">` +
+      `<button type="button" class="jy-move-up" data-idx="${idx}" ${idx === 0 ? "disabled" : ""} title="上移">↑</button>` +
+      `<button type="button" class="jy-move-dn" data-idx="${idx}" ${idx === jyOrderedClips.length - 1 ? "disabled" : ""} title="下移">↓</button>` +
+      `</div></div>`;
+  }).join("") || '<div style="font-size:12px;color:var(--muted);padding:8px">当前集暂无可用视频片段。</div>';
+
+  const excludedCount = jyOrderedClips.length - selectedCount;
+  jyClipSummaryEl.textContent =
+    `可用 ${jyOrderedClips.length} 镜 · 本次纳入 ${selectedCount} 镜 · 已剔除 ${excludedCount} 镜（标红 ${flaggedTotal} · 含未修批注 ${unresTotal}）`;
+
+  jyClipListEl.querySelectorAll(".jy-clip-chk").forEach((chk) => {
+    chk.onchange = () => {
+      const i = parseInt(chk.dataset.idx, 10);
+      if (jyOrderedClips[i]) {
+        jyOrderedClips[i].selected = chk.checked;
+        jyOrderedClips[i].manualOverride = true;
+        renderJyClipList();
+      }
+    };
+  });
+  jyClipListEl.querySelectorAll(".jy-move-up").forEach((btn) => {
+    btn.onclick = () => {
+      const i = parseInt(btn.dataset.idx, 10);
+      if (i > 0) {
+        const tmp = jyOrderedClips[i - 1];
+        jyOrderedClips[i - 1] = jyOrderedClips[i];
+        jyOrderedClips[i] = tmp;
+        renderJyClipList();
+      }
+    };
+  });
+  jyClipListEl.querySelectorAll(".jy-move-dn").forEach((btn) => {
+    btn.onclick = () => {
+      const i = parseInt(btn.dataset.idx, 10);
+      if (i >= 0 && i < jyOrderedClips.length - 1) {
+        const tmp = jyOrderedClips[i + 1];
+        jyOrderedClips[i + 1] = jyOrderedClips[i];
+        jyOrderedClips[i] = tmp;
+        renderJyClipList();
+      }
+    };
+  });
+}
+
+function openJianyingModal() {
+  const ep = DATA[curEpIdx];
+  if (!ep || !ep.segments || !ep.segments.some((s) => s.available)) {
+    alert("请先打开包含视频文件的短剧文件夹或视频文件，再导出到剪映。");
+    return;
+  }
+  const saved = loadJianyingSettings(currentDramaName);
+  const defaultProj = currentDramaName && !currentDramaName.startsWith("本地") ? currentDramaName : "短剧剪映工程";
+  jyProjectNameEl.value = saved.projectName || defaultProj;
+  jyTimelineNameEl.value = ep.ep_code || `EP${String(ep.ep || 1).padStart(2, "0")}`;
+  if (saved.subtitleMode) jySubModeEl.value = saved.subtitleMode;
+  if (saved.duplicatePolicy) jyDupPolicyEl.value = saved.duplicatePolicy;
+  if (saved.aspectRatio) jyAspectEl.value = saved.aspectRatio;
+  jyStripPeriodEl.checked = saved.stripTrailingPeriod !== false;
+  jyExcludeFlaggedEl.checked = saved.excludeFlagged !== false;
+  jyExcludeUnresolvedEl.checked = Boolean(saved.excludeUnresolved);
+  jyMediaRootEl.value = saved.mediaRoot || "";
+  jyResultBoxEl.hidden = true;
+  jyResultBoxEl.innerHTML = "";
+
+  rebuildJyClipOrder();
+  renderJyClipList();
+  jyModalEl.hidden = false;
+  refreshJianyingHealth();
+}
+
+function collectSelectedPayloadClips() {
+  const ep = DATA[curEpIdx];
+  const segById = new Map((ep && ep.segments ? ep.segments : []).map((s) => [s.segment_id, s]));
+  const epCode = (ep && ep.ep_code) || "EP01";
+  const selected = [];
+  jyOrderedClips.forEach((item) => {
+    if (!item.selected) return;
+    const seg = segById.get(item.segId);
+    const v = getActiveVersion(seg);
+    if (!seg || !v || !v.file) return;
+    selected.push({
+      seg,
+      v,
+      payloadClip: {
+        segmentId: seg.segment_id,
+        title: seg.title || seg.segment_id,
+        epCode,
+        fileName: v.file.name,
+        relPath: v.relPath || v.file.webkitRelativePath || v.file.name,
+        fileSize: v.file.size || 0,
+        cues: collectSegmentCues(seg)
+      }
+    });
+  });
+  return selected;
+}
+
+document.getElementById("btn-export-jianying").onclick = openJianyingModal;
+document.getElementById("btn-close-jianying").onclick = () => { jyModalEl.hidden = true; };
+jyModalEl.onclick = (e) => { if (e.target === jyModalEl) jyModalEl.hidden = true; };
+document.getElementById("btn-jy-refresh").onclick = () => refreshJianyingHealth();
+document.getElementById("btn-jy-copy-cmd").onclick = async () => {
+  try {
+    await navigator.clipboard.writeText(JY_BRIDGE_START_CMD);
+    showOsd("📋 已复制剪映桥接启动命令，请在终端粘贴运行");
+  } catch (_e) {
+    prompt("请复制以下命令并在终端运行：", JY_BRIDGE_START_CMD);
+  }
+};
+
+[jyProjectNameEl, jyTimelineNameEl, jyDupPolicyEl].forEach((el) => {
+  el.oninput = () => { persistJyModalSettings(); updateJyProjectAndDupHints(); };
+  el.onchange = () => { persistJyModalSettings(); updateJyProjectAndDupHints(); };
+});
+[jySubModeEl, jyAspectEl, jyStripPeriodEl, jyMediaRootEl].forEach((el) => {
+  el.onchange = persistJyModalSettings;
+});
+[jyExcludeFlaggedEl, jyExcludeUnresolvedEl].forEach((el) => {
+  el.onchange = () => {
+    persistJyModalSettings();
+    reapplyJyFilterRules();
+    renderJyClipList();
+  };
+});
+
+btnJyRunExport.onclick = async () => {
+  const selected = collectSelectedPayloadClips();
+  if (!selected.length) {
+    alert("请至少保留 1 个视频片段后再导出。");
+    return;
+  }
+  persistJyModalSettings();
+  btnJyRunExport.disabled = true;
+  jyResultBoxEl.hidden = false;
+  jyResultBoxEl.className = "jy-result-box";
+  jyResultBoxEl.textContent = "⏳ 正在连接本机剪映引擎并用 ffprobe 重算各分镜时间轴...";
+
+  try {
+    const payload = {
+      dramaName: currentDramaName,
+      projectName: jyProjectNameEl.value.trim() || currentDramaName,
+      timelineName: jyTimelineNameEl.value.trim() || "EP01",
+      subtitleMode: jySubModeEl.value,
+      duplicatePolicy: jyDupPolicyEl.value,
+      aspectRatio: jyAspectEl.value,
+      stripTrailingPeriod: jyStripPeriodEl.checked,
+      mediaRoot: jyMediaRootEl.value.trim(),
+      asrLang: asrLangSel.value === "auto" ? "es" : asrLangSel.value,
+      targetLang: targetLangSel.value || "zh-CN",
+      clips: selected.map((x) => x.payloadClip)
+    };
+    const res = await exportViaJianyingBridge(payload);
+    jyResultBoxEl.className = "jy-result-box ok";
+    const dupText = res.renamedForDuplicate
+      ? `（原名「${escHtml(res.requestedTimelineName)}」已存在，已自动保留为 <b>${escHtml(res.actualTimelineName)}</b>）`
+      : "";
+    jyResultBoxEl.innerHTML =
+      `<div>✅ <b>${res.mode === "created" ? "已新建剪映 12.0 多时间线工程" : "已成功追加新时间线"}</b></div>` +
+      `<div>• 工程目录：<code>${escHtml(res.projectDir)}</code></div>` +
+      `<div>• 时间线页签：<b>${escHtml(res.actualTimelineName)}</b>${dupText}（共 ${res.timelineCount} 条时间线 · ${res.clipCount} 镜 · ${res.durationSec}s）</div>` +
+      `<div>• 字幕轨道：外语主轨 <b>${res.foreignSubCount}</b> 条 · 中文参考副轨 <b>${res.zhSubCount}</b> 条</div>` +
+      `<div style="color:var(--muted);margin-top:3px">${escHtml(res.registrationNote || "")}</div>`;
+    showOsd(`🎬 已写入剪映：${res.projectName} · ${res.actualTimelineName}`);
+    refreshJianyingHealth();
+  } catch (err) {
+    jyResultBoxEl.className = "jy-result-box err";
+    jyResultBoxEl.innerHTML =
+      `<div>⚠️ <b>写入剪映失败</b>：${escHtml(err.message)}</div>` +
+      `<div style="color:var(--muted);margin-top:4px">如果尚未启动本机桥接，请先点右上角「📋 复制启动命令」在终端运行，或先点左侧「📦 导出离线交接包 (.zip)」。</div>`;
+    refreshJianyingHealth();
+  } finally {
+    btnJyRunExport.disabled = false;
+  }
+};
+
+btnJyOfflineZip.onclick = async () => {
+  const selected = collectSelectedPayloadClips();
+  if (!selected.length) {
+    alert("请至少保留 1 个视频片段后再导出。");
+    return;
+  }
+  btnJyOfflineZip.disabled = true;
+  jyResultBoxEl.hidden = false;
+  jyResultBoxEl.className = "jy-result-box";
+  jyResultBoxEl.textContent = "⏳ 正在本地读取各镜头精确时长并重算双语时间轴偏移...";
+
+  try {
+    const clipsWithDuration = [];
+    for (const { seg, v, payloadClip } of selected) {
+      const dur = await measureFileDurationSec(v.file, seg.duration || 5);
+      clipsWithDuration.push({ ...payloadClip, durationSec: dur });
+    }
+    const bundle = buildOfflineExportBundle({
+      dramaName: currentDramaName,
+      projectName: jyProjectNameEl.value.trim() || currentDramaName,
+      timelineName: jyTimelineNameEl.value.trim() || "EP01",
+      clipsWithDuration,
+      subtitleMode: jySubModeEl.value,
+      stripTrailingPeriod: jyStripPeriodEl.checked,
+      asrLang: asrLangSel.value === "auto" ? "es" : asrLangSel.value,
+      targetLang: targetLangSel.value || "zh-CN"
+    });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(bundle.zipBlob);
+    a.download = bundle.fileName;
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 600);
+
+    jyResultBoxEl.className = "jy-result-box ok";
+    jyResultBoxEl.innerHTML =
+      `<div>📦 <b>离线交接包已生成并开始下载</b>：<code>${escHtml(bundle.fileName)}</code></div>` +
+      `<div>• 内含文件：${bundle.fileNames.map((n) => `<code>${escHtml(n)}</code>`).join(" · ")}</div>` +
+      `<div>• 总时长 <b>${bundle.durationSec}s</b>（外语字幕 ${bundle.foreignCount} 条 · 中文字幕 ${bundle.zhCount} 条）</div>`;
+    showOsd(`📦 已导出离线交接包 (${bundle.durationSec}s)`);
+  } catch (err) {
+    jyResultBoxEl.className = "jy-result-box err";
+    jyResultBoxEl.textContent = `⚠️ 生成离线包失败：${err.message}`;
+  } finally {
+    btnJyOfflineZip.disabled = false;
+  }
+};
+
+if (wasBridgeSeenBefore()) {
+  refreshJianyingHealth();
+}
 
 updateStats();
 loadCurrent();

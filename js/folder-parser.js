@@ -325,7 +325,7 @@ export async function parseFileEntries(rawEntries, rootLabel = "") {
     const stemPath = relPath.replace(VIDEO_EXT_RE, "");
     if (!videosByFolder[folder]) videosByFolder[folder] = {};
     if (!videosByFolder[folder][baseId]) videosByFolder[folder][baseId] = [];
-    videosByFolder[folder][baseId].push({ verNum, url, file, name: file.name, stemPath });
+    videosByFolder[folder][baseId].push({ verNum, url, file, name: file.name, relPath, stemPath });
   });
 
   const hasFinalPromptName = promptFiles.some((x) => x.file.name.includes("最终优化视频提示词"));
@@ -391,7 +391,8 @@ export async function parseFileEntries(rawEntries, rootLabel = "") {
         const versions = entriesSorted.map((e) => ({
           label: e.verNum === 1 ? "原版" : `v${e.verNum} 新版`,
           src: e.url,
-          file: e.file
+          file: e.file,
+          relPath: e.relPath || e.name
         }));
         const available = versions.length > 0;
         if (available) ready++;
@@ -416,7 +417,8 @@ export async function parseFileEntries(rawEntries, rootLabel = "") {
         const versions = entriesSorted.map((e) => ({
           label: e.verNum === 1 ? "原版" : `v${e.verNum} 新版`,
           src: e.url,
-          file: e.file
+          file: e.file,
+          relPath: e.relPath || e.name
         }));
         const lastEntry = entriesSorted[entriesSorted.length - 1];
         let dlgs = [];

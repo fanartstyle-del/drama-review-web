@@ -1,0 +1,296 @@
+// Client for local Jianying 12.0 bridge (http://127.0.0.1:18765) + pure-browser offline .zip fallback.
+
+export const JY_BRIDGE_URL = "http://127.0.0.1:18765";
+export const JY_BRIDGE_START_CMD =
+  "cd /Users/artstyle/.gemini/antigravity/scratch/jianying-drama-editor && uv run jyedit bridge";
+const JY_SEEN_KEY = "drama_web_jy_bridge_seen";
+const JY_SETTINGS_PREFIX = "drama_web_jy_cfg_v1::";
+
+export function markBridgeSeen(seen) {
+  try {
+    if (seen) localStorage.setItem(JY_SEEN_KEY, "1");
+    else localStorage.removeItem(JY_SEEN_KEY);
+  } catch (_e) {}
+}
+
+export function wasBridgeSeenBefore() {
+  try {
+    return localStorage.getItem(JY_SEEN_KEY) === "1";
+  } catch (_e) {
+    return false;
+  }
+}
+
+export function loadJianyingSettings(dramaName) {
+  const key = `${JY_SETTINGS_PREFIX}${encodeURIComponent(String(dramaName || "__default__"))}`;
+  try {
+    const raw = JSON.parse(localStorage.getItem(key) || "null");
+    if (raw && typeof raw === "object") return raw;
+  } catch (_e) {}
+  return {};
+}
+
+export function saveJianyingSettings(dramaName, cfg) {
+  const key = `${JY_SETTINGS_PREFIX}${encodeURIComponent(String(dramaName || "__default__"))}`;
+  try {
+    localStorage.setItem(key, JSON.stringify(cfg || {}));
+  } catch (_e) {}
+}
+
+export async function checkJianyingBridge({ timeoutMs = 1500, draftRoot = "" } = {}) {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+  try {
+    const qs = draftRoot ? `?draftRoot=${encodeURIComponent(draftRoot)}` : "";
+    const resp = await fetch(`${JY_BRIDGE_URL}/health${qs}`, {
+      method: "GET",
+      mode: "cors",
+      cache: "no-store",
+      signal: ctrl.signal
+    });
+    const data = await resp.json().catch(() => null);
+    if (!resp.ok || !data || !data.ok) {
+      return { online: false, error: (data && data.error) || `HTTP ${resp.status}` };
+    }
+    markBridgeSeen(true);
+    return { online: true, ...data };
+  } catch (err) {
+    return {
+      online: false,
+      error: err && err.name === "AbortError" ? "连接超时" : String((err && err.message) || err || "未启动本地桥接服务")
+    };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export async function exportViaJianyingBridge(payload) {
+  const resp = await fetch(`${JY_BRIDGE_URL}/api/export-to-jianying`, {
+    method: "POST",
+    mode: "cors",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload)
+  });
+  const data = await resp.json().catch(() => null);
+  if (!resp.ok || !data || !data.ok) {
+    throw new Error((data && data.error) || `桥接服务返回 HTTP ${resp.status}`);
+  }
+  markBridgeSeen(true);
+  return data;
+}
+
+export async function measureFileDurationSec(file, fallbackSec = 0) {
+  if (!file) return Math.max(0.5, Number(fallbackSec || 0));
+  return new Promise((resolve) => {
+    const url = URL.createObjectURL(file);
+    const v = document.createElement("video");
+    let done = false;
+    const finish = (val) => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      v.removeAttribute("src");
+      v.load();
+      URL.revokeObjectURL(url);
+      resolve(Number.isFinite(val) && val > 0 ? Number(val.toFixed(3)) : Math.max(0.5, Number(fallbackSec || 5)));
+    };
+    const timer = setTimeout(() => finish(fallbackSec), 2500);
+    v.preload = "metadata";
+    v.onloadedmetadata = () => finish(v.duration);
+    v.onerror = () => finish(fallbackSec);
+    v.src = url;
+  });
+}
+
+export function stripTrailingPeriodForExport(text) {
+  const s = String(text || "").replace(/\s+/g, " ").trim();
+  if (!s || s.endsWith("...") || s.endsWith("..") || s.endsWith("…")) return s;
+  if (s.endsWith(".") || s.endsWith("。")) return s.slice(0, -1).trimEnd();
+  return s;
+}
+
+function fmtSrtTimeSec(sec) {
+  const totalMs = Math.max(0, Math.round(sec * 1000));
+  const ms = totalMs % 1000;
+  const s = Math.floor(totalMs / 1000) % 60;
+  const m = Math.floor(totalMs / 60000) % 60;
+  const h = Math.floor(totalMs / 3600000);
+  const p2 = (n) => String(n).padStart(2, "0");
+  const p3 = (n) => String(n).padStart(3, "0");
+  return `${p2(h)}:${p2(m)}:${p2(s)},${p3(ms)}`;
+}
+
+function clampTrackAndFormatSrt(rows) {
+  const sorted = rows.slice().sort((a, b) => a.startSec - b.startSec);
+  for (let i = 0; i < sorted.length - 1; i++) {
+    if (sorted[i].endSec > sorted[i + 1].startSec) {
+      sorted[i].endSec = Math.max(sorted[i].startSec + 0.15, sorted[i + 1].startSec - 0.02);
+    }
+  }
+  return sorted
+    .map((r, idx) => `${idx + 1}\n${fmtSrtTimeSec(r.startSec)} --> ${fmtSrtTimeSec(r.endSec)}\n${r.text}\n`)
+    .join("\n");
+}
+
+// Pure-browser CRC32 + STORE-mode ZIP builder (zero dependencies).
+const CRC_TABLE = (() => {
+  const tbl = new Uint32Array(256);
+  for (let n = 0; n < 256; n++) {
+    let c = n;
+    for (let k = 0; k < 8; k++) c = (c & 1) ? (0xedb88320 ^ (c >>> 1)) : (c >>> 1);
+    tbl[n] = c >>> 0;
+  }
+  return tbl;
+})();
+
+function crc32(bytes) {
+  let c = 0xffffffff;
+  for (let i = 0; i < bytes.length; i++) c = CRC_TABLE[(c ^ bytes[i]) & 0xff] ^ (c >>> 8);
+  return (c ^ 0xffffffff) >>> 0;
+}
+
+export function createZipBlob(entries) {
+  const enc = new TextEncoder();
+  const localParts = [];
+  const centralParts = [];
+  let offset = 0;
+
+  entries.forEach(({ name, content }) => {
+    const nameBytes = enc.encode(name);
+    const dataBytes = content instanceof Uint8Array ? content : enc.encode(String(content || ""));
+    const crc = crc32(dataBytes);
+
+    const lh = new Uint8Array(30 + nameBytes.length);
+    const ldv = new DataView(lh.buffer);
+    ldv.setUint32(0, 0x04034b50, true);
+    ldv.setUint16(4, 20, true);
+    ldv.setUint16(6, 0x0800, true); // UTF-8 filename flag
+    ldv.setUint16(8, 0, true); // compression: STORE
+    ldv.setUint32(14, crc, true);
+    ldv.setUint32(18, dataBytes.length, true);
+    ldv.setUint32(22, dataBytes.length, true);
+    ldv.setUint16(26, nameBytes.length, true);
+    lh.set(nameBytes, 30);
+
+    localParts.push(lh, dataBytes);
+
+    const cd = new Uint8Array(46 + nameBytes.length);
+    const cdv = new DataView(cd.buffer);
+    cdv.setUint32(0, 0x02014b50, true);
+    cdv.setUint16(4, 20, true);
+    cdv.setUint16(6, 20, true);
+    cdv.setUint16(8, 0x0800, true);
+    cdv.setUint16(10, 0, true);
+    cdv.setUint32(16, crc, true);
+    cdv.setUint32(20, dataBytes.length, true);
+    cdv.setUint32(24, dataBytes.length, true);
+    cdv.setUint16(28, nameBytes.length, true);
+    cdv.setUint32(42, offset, true);
+    cd.set(nameBytes, 46);
+
+    centralParts.push(cd);
+    offset += lh.length + dataBytes.length;
+  });
+
+  const cdLen = centralParts.reduce((s, p) => s + p.length, 0);
+  const eocd = new Uint8Array(22);
+  const edv = new DataView(eocd.buffer);
+  edv.setUint32(0, 0x06054b50, true);
+  edv.setUint16(8, entries.length, true);
+  edv.setUint16(10, entries.length, true);
+  edv.setUint32(12, cdLen, true);
+  edv.setUint32(16, offset, true);
+
+  return new Blob([...localParts, ...centralParts, eocd], { type: "application/zip" });
+}
+
+export function buildOfflineExportBundle({
+  dramaName,
+  projectName,
+  timelineName,
+  clipsWithDuration,
+  subtitleMode = "bilingual",
+  stripTrailingPeriod = true,
+  asrLang = "es",
+  targetLang = "zh-CN"
+}) {
+  let cursor = 0;
+  const foreignRows = [];
+  const zhRows = [];
+  const cutSheetClips = [];
+
+  clipsWithDuration.forEach((clip, idx) => {
+    const dur = Math.max(0.5, Number(clip.durationSec || 0));
+    const shiftedCues = [];
+
+    (clip.cues || []).forEach((cue) => {
+      let localStart = cue.startSec != null ? Number(cue.startSec) : Number(cue.startRatio || 0) * dur;
+      let localEnd = cue.endSec != null ? Number(cue.endSec) : Number(cue.endRatio || 0) * dur;
+      localStart = Math.max(0, Math.min(dur - 0.1, localStart));
+      localEnd = Math.max(localStart + 0.15, Math.min(dur, localEnd));
+      const tlStart = Number((cursor + localStart).toFixed(3));
+      const tlEnd = Number((cursor + localEnd).toFixed(3));
+
+      let fText = String(cue.foreignText || "").replace(/\s+/g, " ").trim();
+      if (fText && stripTrailingPeriod) fText = stripTrailingPeriodForExport(fText);
+      const zText = String(cue.zhText || "").replace(/\s+/g, " ").trim();
+
+      if (fText) foreignRows.push({ startSec: tlStart, endSec: tlEnd, text: fText });
+      if (zText) zhRows.push({ startSec: tlStart, endSec: tlEnd, text: zText });
+      shiftedCues.push({ startSec: tlStart, endSec: tlEnd, foreignText: fText, zhText: zText });
+    });
+
+    cutSheetClips.push({
+      order: idx + 1,
+      segmentId: clip.segmentId,
+      fileName: clip.fileName,
+      relPath: clip.relPath,
+      timelineStartSec: Number(cursor.toFixed(3)),
+      durationSec: Number(dur.toFixed(3)),
+      cueCount: shiftedCues.length,
+      cues: shiftedCues
+    });
+    cursor += dur;
+  });
+
+  const foreignSrt = clampTrackAndFormatSrt(foreignRows);
+  const zhSrt = clampTrackAndFormatSrt(zhRows);
+
+  const safePrefix = String(timelineName || "EP01").replace(/[\\/:*?"<>|]/g, "_");
+  const files = [];
+  if (subtitleMode !== "zh_only" && foreignSrt) {
+    files.push({ name: `${safePrefix}_外语成片主轨.srt`, content: foreignSrt });
+  }
+  if (subtitleMode !== "foreign_only" && zhSrt) {
+    files.push({ name: `${safePrefix}_中文参考副轨.srt`, content: zhSrt });
+  }
+  files.push({
+    name: "cut_sheet.json",
+    content: JSON.stringify(
+      {
+        schema: "drama-review-cut-sheet-v1",
+        exportedAt: new Date().toISOString(),
+        dramaName,
+        projectName,
+        timelineName,
+        subtitleMode,
+        stripTrailingPeriod,
+        asrLang,
+        targetLang,
+        totalDurationSec: Number(cursor.toFixed(3)),
+        clips: cutSheetClips
+      },
+      null,
+      2
+    )
+  });
+
+  return {
+    zipBlob: createZipBlob(files),
+    fileName: `${String(projectName || dramaName || "短剧").replace(/[\\/:*?"<>|]/g, "_")}_${safePrefix}_剪映离线交接包.zip`,
+    durationSec: Number(cursor.toFixed(2)),
+    foreignCount: foreignRows.length,
+    zhCount: zhRows.length,
+    fileNames: files.map((f) => f.name)
+  };
+}

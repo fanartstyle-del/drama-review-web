@@ -66,6 +66,7 @@
       </select>
       <button id="btn-shortcuts" title="查看通用视频快捷键教程与自定义按键绑定 (/)">⌨️ 快捷键</button>
       <button id="btn-appearance" title="切换主题皮肤、强调色与个性化工作台">🎨 外观</button>
+      <button id="btn-export-jianying" title="对接本机剪映 12.0 多时间线工程或导出离线交接包"><span id="jy-dot" class="jy-dot offline"></span>🎬 导入剪映</button>
       <button id="btn-settings" title="模型、协作包导入/导出与更多设置">⚙️ 设置</button>
       <button id="btn-export-flags" class="primary">复制重生清单 (<span id="flag-count">0</span>)</button>
     </div>
@@ -373,6 +374,92 @@
         <label class="chk"><input type="checkbox" id="pref-show-osd" checked> 操作快捷键时显示画面 OSD 提示</label>
         <label class="chk"><input type="checkbox" id="pref-auto-scroll-sub" checked> 播放时侧边台词栏自动跟随滚动</label>
       </div>
+    </div>
+  </div>
+</div>
+
+<div class="modal-mask notranslate" translate="no" id="jianying-modal" hidden>
+  <div class="modal-card jy-modal-card">
+    <div class="modal-head">
+      <strong>🎬 导入剪映专业版 12.0（多时间线工程）</strong>
+      <div style="display:flex;gap:6px">
+        <button type="button" id="btn-jy-refresh">🔄 检测桥接</button>
+        <button type="button" id="btn-close-jianying" class="primary">关闭</button>
+      </div>
+    </div>
+
+    <div id="jy-conn-banner" class="jy-banner offline">
+      <div class="jy-banner-main">
+        <span id="jy-conn-text">⚪ 未检测到本机剪映桥接服务（127.0.0.1:18765）</span>
+        <span id="jy-conn-sub" class="jy-banner-sub">可在本地终端启动桥接一键写入剪映多时间线草稿，或直接点击下方导出离线 .zip 交接包。</span>
+      </div>
+      <button type="button" id="btn-jy-copy-cmd">📋 复制启动命令</button>
+    </div>
+
+    <div class="jy-grid">
+      <div class="settings-card">
+        <div class="settings-title">📁 剪映工程、多时间线与字幕轨</div>
+        <label class="settings-slider">
+          <span>目标剪映工程名（同剧自动追加新时间线）</span>
+          <input type="text" id="jy-project-name" class="settings-input" placeholder="例如：石油大亨的囚爱">
+        </label>
+        <div id="jy-project-hint" class="jy-field-hint">首次导出将新建剪映草稿工程；同剧后续集自动追加时间线。</div>
+
+        <label class="settings-slider">
+          <span>本集时间线页签名称</span>
+          <input type="text" id="jy-timeline-name" class="settings-input" placeholder="例如：EP01">
+        </label>
+        <div id="jy-dup-hint" class="jy-field-hint" hidden></div>
+
+        <div class="jy-two-col">
+          <label class="settings-slider">
+            <span>字幕轨道模式</span>
+            <select id="jy-sub-mode">
+              <option value="bilingual" selected>双语双轨（外语主轨 + 中文参考轨）</option>
+              <option value="foreign_only">仅外语成片主轨</option>
+              <option value="zh_only">仅中文轨</option>
+            </select>
+          </label>
+          <label class="settings-slider">
+            <span>重名时间线策略</span>
+            <select id="jy-dup-policy">
+              <option value="version" selected>自动递增版本 (_v2/_v3 防覆盖)</option>
+              <option value="overwrite">覆盖同名时间线</option>
+            </select>
+          </label>
+        </div>
+
+        <label class="settings-slider">
+          <span>画幅预设</span>
+          <select id="jy-aspect-ratio">
+            <option value="auto" selected>自动匹配视频分辨率方向</option>
+            <option value="9:16">竖屏 9:16 (1080×1920)</option>
+            <option value="16:9">横屏 16:9 (1920×1080)</option>
+          </select>
+        </label>
+
+        <label class="chk"><input type="checkbox" id="jy-strip-period" checked> 外语主轨自动去除句尾单句号（保留 ... / ? / !）</label>
+        <label class="chk"><input type="checkbox" id="jy-exclude-flagged" checked> 自动剔除标红「⚑ 需重跑」的废片镜头</label>
+        <label class="chk"><input type="checkbox" id="jy-exclude-unresolved"> 同时剔除含「待解决审批批注」的镜头</label>
+
+        <label class="settings-slider">
+          <span>本地素材根目录（可选，默认自动检索桌面/影片）</span>
+          <input type="text" id="jy-media-root" class="settings-input" placeholder="例：/Users/artstyle/Desktop">
+        </label>
+      </div>
+
+      <div class="settings-card">
+        <div class="settings-title">🎞 本集入选镜头与拼接顺序（按物理时长重算字幕）</div>
+        <div id="jy-clip-summary" class="jy-summary-bar">-</div>
+        <div id="jy-clip-list" class="jy-clip-list"></div>
+      </div>
+    </div>
+
+    <div id="jy-result-box" class="jy-result-box" hidden></div>
+
+    <div class="jy-modal-footer">
+      <button type="button" id="btn-jy-offline-zip" title="无需本地桥接，在浏览器端重算双语 SRT 偏移并打包下载">📦 导出离线交接包 (.zip)</button>
+      <button type="button" id="btn-jy-run-export" class="primary">🎬 一键写入剪映 12.0</button>
     </div>
   </div>
 </div>

@@ -988,6 +988,116 @@ kbd.sc-kbd {
   background: #000;
 }
 
+.jy-dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  margin-right: 5px;
+  vertical-align: middle;
+}
+.jy-dot.online { background: var(--ok); box-shadow: 0 0 6px var(--ok); }
+.jy-dot.offline { background: var(--muted); opacity: 0.7; }
+.jy-modal-card { width: min(860px, 95vw); max-height: 90vh; overflow-y: auto; }
+.jy-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  margin-bottom: 10px;
+  flex-wrap: wrap;
+}
+.jy-banner.online { border-color: rgba(46, 204, 113, 0.55); background: rgba(46, 204, 113, 0.08); }
+.jy-banner.offline { border-color: rgba(245, 158, 11, 0.45); background: rgba(245, 158, 11, 0.07); }
+.jy-banner-main { display: flex; flex-direction: column; gap: 2px; min-width: 200px; flex: 1; }
+#jy-conn-text { font-size: 12.5px; font-weight: 600; color: var(--text); }
+.jy-banner-sub { font-size: 11px; color: var(--muted); }
+.jy-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.jy-two-col {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.jy-field-hint {
+  font-size: 11px;
+  color: var(--accent-text);
+  line-height: 1.4;
+}
+.jy-field-hint.warn { color: var(--warn); }
+.jy-summary-bar {
+  font-size: 11.5px;
+  color: var(--text);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 6px 8px;
+}
+.jy-clip-list {
+  max-height: 290px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.jy-clip-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  font-size: 11.5px;
+}
+.jy-clip-row.excluded { opacity: 0.55; }
+.jy-clip-info { flex: 1; min-width: 0; }
+.jy-clip-title {
+  font-weight: 600;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.jy-clip-sub { font-size: 10.5px; color: var(--muted); margin-top: 2px; }
+.jy-badge {
+  display: inline-block;
+  padding: 1px 5px;
+  border-radius: 4px;
+  font-size: 10px;
+  margin-left: 4px;
+}
+.jy-badge.flag { background: rgba(239, 68, 68, 0.16); color: var(--danger); }
+.jy-badge.ap { background: rgba(245, 158, 11, 0.16); color: var(--warn); }
+.jy-clip-actions { display: inline-flex; gap: 3px; flex-shrink: 0; }
+.jy-clip-actions button { padding: 2px 6px; font-size: 11px; }
+.jy-result-box {
+  margin-top: 10px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--text);
+}
+.jy-result-box.ok { border-color: rgba(46, 204, 113, 0.55); background: rgba(46, 204, 113, 0.08); }
+.jy-result-box.err { border-color: rgba(239, 68, 68, 0.55); background: rgba(239, 68, 68, 0.08); }
+.jy-modal-footer {
+  margin-top: 12px;
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
 @media (max-width: 980px) {
   html, body { overflow: auto; }
   #drama-review-app { height: auto; min-height: 100vh; }
@@ -995,6 +1105,7 @@ kbd.sc-kbd {
   .sidebar { border-right: none; border-bottom: 1px solid var(--border); display: flex; gap: 6px; overflow-x: auto; overflow-y: hidden; max-height: 80px; }
   .detail-pane { border-left: none; border-top: 1px solid var(--border); }
   .dlg-box { max-height: 280px; }
+  .jy-grid, .jy-two-col { grid-template-columns: 1fr; }
   .empty-state { overflow-y: auto; align-items: center; padding: 12px; }
   .welcome-card { padding: 16px; }
 }
