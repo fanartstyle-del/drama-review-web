@@ -88,7 +88,8 @@ async function ensureReady(modelId, useMirror, preferDevice) {
     currentModelId = modelId;
     currentDevice = device;
     currentMirror = Boolean(useMirror);
-    return { modelId, device };
+    self.postMessage({ type: "ready", modelId, device });
+    return { modelId, device, fresh: true };
   })();
 
   try {
@@ -200,7 +201,9 @@ self.addEventListener("message", async (event) => {
         Boolean(msg.useMirror),
         msg.preferDevice || "auto"
       );
-      self.postMessage({ type: "ready", modelId: info.modelId, device: info.device });
+      if (!info.fresh) {
+        self.postMessage({ type: "ready", modelId: info.modelId, device: info.device });
+      }
     } catch (err) {
       self.postMessage({
         type: "error",

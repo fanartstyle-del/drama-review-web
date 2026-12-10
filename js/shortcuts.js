@@ -17,7 +17,9 @@ export const SHORTCUT_GROUPS = [
       { id: "toggleFullscreen", label: "全屏 / 退出全屏", desc: "保留双语字幕的视频区域全屏", defaultKey: "KeyF" },
       { id: "speedDown", label: "播放减速 (-0.25x)", desc: "最低 0.5x 慢放检查口型", defaultKey: "Comma" },
       { id: "speedUp", label: "播放加速 (+0.25x)", desc: "最高 2.5x 倍速过片", defaultKey: "Period" },
-      { id: "speedReset", label: "恢复 1.0x 原速", desc: "一键重置正常倍速", defaultKey: "Digit0" }
+      { id: "speedReset", label: "恢复 1.0x 原速", desc: "一键重置正常倍速", defaultKey: "Digit0" },
+      { id: "frameBack", label: "逐帧后退 (-1 帧)", desc: "暂停并精细回退 0.04 秒抓穿帮", defaultKey: "Shift+Comma" },
+      { id: "frameForward", label: "逐帧前进 (+1 帧)", desc: "暂停并精细前进 0.04 秒抓穿帮", defaultKey: "Shift+Period" }
     ]
   },
   {

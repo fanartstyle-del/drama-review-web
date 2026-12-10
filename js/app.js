@@ -7,6 +7,24 @@ import {
   readEntriesFromFileList
 } from "./folder-parser.js";
 import { createShortcutController, formatBinding } from "./shortcuts.js";
+import {
+  buildCollabJson,
+  buildHtmlApprovalReport,
+  buildTranscriptCacheKey,
+  clearProjectNotes,
+  idbClearTranscripts,
+  idbGetTranscript,
+  idbPutTranscript,
+  loadProjectApprovals,
+  loadProjectFlags,
+  loadProjectPosition,
+  loadSubStyle,
+  parseCollabJson,
+  saveProjectApprovals,
+  saveProjectFlags,
+  saveProjectPosition,
+  saveSubStyle
+} from "./storage.js";
 
 const KEYS = {
   subSource: "drama_web_sub_source_v1",
@@ -15,12 +33,11 @@ const KEYS = {
   asrLang: "drama_web_asr_lang_v1",
   model: "drama_web_whisper_model_v1",
   mirror: "drama_web_use_mirror_v1",
-  flags: "drama_web_flags_v1",
-  noteMode: "drama_web_note_mode_v1",
-  approvals: "drama_web_approvals_v1"
+  noteMode: "drama_web_note_mode_v1"
 };
 
 let DATA = [];
+let currentDramaName = "__default__";
 let curEpIdx = 0;
 let curSegIdx = 0;
 let selectedVersions = {};
@@ -29,14 +46,9 @@ let activeVttUrl = "";
 let liveCache = {};
 let liveTaskSeq = 1;
 const liveTaskTokens = {};
-let flags = {};
-let approvals = [];
+let flags = loadProjectFlags(currentDramaName);
+let approvals = loadProjectApprovals(currentDramaName);
 let noteMode = "regen";
-try { flags = JSON.parse(localStorage.getItem(KEYS.flags) || "{}"); } catch (_e) {}
-try {
-  const rawAp = JSON.parse(localStorage.getItem(KEYS.approvals) || "[]");
-  if (Array.isArray(rawAp)) approvals = rawAp;
-} catch (_e) {}
 try {
   const nm = localStorage.getItem(KEYS.noteMode);
   if (nm === "regen" || nm === "approval") noteMode = nm;
@@ -324,12 +336,38 @@ async function runLiveTranscribe(seg, { force = false, prefetch = false } = {}) 
   };
 
   if (isCur()) {
-    transStatusEl.textContent = `🎧 正在从本地音轨提取音频并启动 Whisper 实时听译...`;
+    transStatusEl.textContent = `🎧 正在检查本地听译缓存...`;
     renderDialogues();
     updateActiveDialogue();
   }
 
   try {
+    const idbKey = buildTranscriptCacheKey(v.file, asrLangSel.value || "auto", modelSel.value);
+    if (!force && idbKey) {
+      const cachedIdb = await idbGetTranscript(idbKey);
+      if (isStale()) return;
+      if (cachedIdb && Array.isArray(cachedIdb.items)) {
+        entry.items = cachedIdb.items.map((it) => ({ ...it, trMap: it.trMap ? { ...it.trMap } : {} }));
+        entry.elapsed = cachedIdb.elapsed || 0;
+        entry.device = cachedIdb.device || "cache";
+        entry.lang = cachedIdb.lang || "";
+        entry.status = "done";
+        if (subSourceSel.value !== "ext_raw" && entry.items.length) {
+          await translateLiveEntry(entry, targetLangSel.value, { force: false });
+          if (isStale()) return;
+          await idbPutTranscript(idbKey, entry);
+        }
+        if (isCur()) {
+          transStatusEl.textContent = `⚡ 秒出永久缓存（${entry.items.length}句 · 本地 IndexedDB）`;
+          renderDialogues();
+          updateActiveDialogue();
+          syncVideoVttTrack(entry.items, subSourceSel.value);
+          prefetchNextSegment();
+        }
+        return;
+      }
+    }
+
     const extracted = await extractMono16kAudio(v.file);
     if (isStale()) return;
     if (extracted.noAudio || !extracted.audio) {
@@ -363,6 +401,10 @@ async function runLiveTranscribe(seg, { force = false, prefetch = false } = {}) 
       }
       await translateLiveEntry(entry, targetLangSel.value, { force });
       if (isStale()) return;
+    }
+
+    if (idbKey) {
+      await idbPutTranscript(idbKey, entry);
     }
 
     if (isCur()) {
@@ -467,8 +509,23 @@ function renderSidebar() {
 function renderSegList() {
   segListEl.innerHTML = "";
   const ep = DATA[curEpIdx];
-  if (!ep || !ep.segments) return;
+  const filterChk = document.getElementById("filter-issues-only");
+  const filterCntEl = document.getElementById("filter-issues-count");
+  if (!ep || !ep.segments) {
+    if (filterCntEl) filterCntEl.textContent = "";
+    return;
+  }
+  const issuesOnly = Boolean(filterChk && filterChk.checked);
+  let issueSegCount = 0;
+  let rendered = 0;
+
   ep.segments.forEach((seg, idx) => {
+    const segApCount = approvals.filter((a) => !a.resolved && a.segmentId === seg.segment_id).length;
+    const hasIssue = Boolean(flags[seg.segment_id]) || segApCount > 0;
+    if (hasIssue) issueSegCount++;
+    if (issuesOnly && !hasIssue) return;
+
+    rendered++;
     const div = document.createElement("div");
     div.className =
       "seg-item" +
@@ -476,7 +533,6 @@ function renderSegList() {
       (flags[seg.segment_id] ? " flagged" : "");
     const verBadge = (seg.versions && seg.versions.length > 1) ? ` · ${seg.versions.length}版` : "";
     const durLbl = seg.duration ? `${seg.duration}s` : "";
-    const segApCount = approvals.filter((a) => !a.resolved && a.segmentId === seg.segment_id).length;
     const apBadge = segApCount ? `<span class="seg-ap-badge">💬${segApCount}</span>` : "";
     div.innerHTML =
       `<div class="seg-head"><span>${escHtml(seg.segment_id)}${durLbl ? ` (${durLbl}${verBadge})` : (verBadge ? ` (${verBadge.slice(3)})` : "")}${apBadge}</span>` +
@@ -485,6 +541,11 @@ function renderSegList() {
     div.onclick = () => selectSegment(idx);
     segListEl.appendChild(div);
   });
+
+  if (filterCntEl) filterCntEl.textContent = issueSegCount ? `(${issueSegCount})` : "";
+  if (issuesOnly && rendered === 0) {
+    segListEl.innerHTML = '<div style="color:var(--muted);font-size:12px;padding:8px">本集暂无重跑或未解决批注镜头。</div>';
+  }
 }
 
 function renderVersionBar(seg) {
@@ -750,6 +811,7 @@ function loadCurrent(keepVideo = false) {
   renderSegList();
   updateActiveDialogue();
   if (typeof renderApprovalList === "function") renderApprovalList();
+  if (typeof renderTimelinePins === "function") renderTimelinePins();
 }
 
 function selectEpisode(epIdx, segIdx = 0) {
@@ -760,6 +822,7 @@ function selectEpisode(epIdx, segIdx = 0) {
   curEpIdx = Math.max(0, Math.min(DATA.length - 1, epIdx));
   const len = DATA[curEpIdx].segments.length;
   curSegIdx = len ? Math.max(0, Math.min(len - 1, segIdx)) : 0;
+  saveProjectPosition(currentDramaName, curEpIdx, curSegIdx);
   loadCurrent();
   const seg = DATA[curEpIdx].segments[curSegIdx];
   if (seg && seg.available && ["live", "compare", "ext_raw"].includes(subSourceSel.value)) {
@@ -774,6 +837,7 @@ function selectSegment(segIdx) {
   if (!DATA.length || !DATA[curEpIdx]) return;
   const len = DATA[curEpIdx].segments.length;
   curSegIdx = len ? Math.max(0, Math.min(len - 1, segIdx)) : 0;
+  saveProjectPosition(currentDramaName, curEpIdx, curSegIdx);
   loadCurrent();
   const seg = DATA[curEpIdx].segments[curSegIdx];
   if (seg && seg.available && ["live", "compare", "ext_raw"].includes(subSourceSel.value)) {
@@ -805,11 +869,23 @@ async function loadEntries(entries, rootLabel = "") {
   activeObjectUrls = parsed.objectUrls || [];
   liveCache = {};
   DATA = parsed.episodes || [];
-  document.getElementById("app-title").textContent = `《${parsed.rootName}》实时听译审片`;
-  document.title = `《${parsed.rootName}》实时听译审片`;
+  currentDramaName = parsed.rootName || "本地短剧视频";
+  flags = loadProjectFlags(currentDramaName);
+  approvals = loadProjectApprovals(currentDramaName);
+  updateNoteCounts();
+  document.getElementById("app-title").textContent = `《${currentDramaName}》实时听译审片`;
+  document.title = `《${currentDramaName}》实时听译审片`;
   updateStats();
-  const firstEp = DATA.findIndex((e) => e.ready_segments > 0);
-  selectEpisode(firstEp >= 0 ? firstEp : 0, 0);
+
+  const savedPos = loadProjectPosition(currentDramaName);
+  let startEp = DATA.findIndex((e) => e.ready_segments > 0);
+  let startSeg = 0;
+  if (savedPos && savedPos.ep >= 0 && savedPos.ep < DATA.length) {
+    startEp = savedPos.ep;
+    const sLen = (DATA[startEp].segments || []).length;
+    if (savedPos.seg >= 0 && savedPos.seg < sLen) startSeg = savedPos.seg;
+  }
+  selectEpisode(startEp >= 0 ? startEp : 0, startSeg);
 }
 
 // ===== File Pickers & Drag-Drop =====
@@ -871,9 +947,18 @@ document.addEventListener("drop", async (e) => {
 });
 
 // ===== Controls & Events =====
-player.addEventListener("timeupdate", updateActiveDialogue);
-player.addEventListener("loadedmetadata", updateActiveDialogue);
-player.addEventListener("seeked", updateActiveDialogue);
+player.addEventListener("timeupdate", () => {
+  updateActiveDialogue();
+  if (typeof updateTimelinePlayhead === "function") updateTimelinePlayhead();
+});
+player.addEventListener("loadedmetadata", () => {
+  updateActiveDialogue();
+  if (typeof renderTimelinePins === "function") renderTimelinePins();
+});
+player.addEventListener("seeked", () => {
+  updateActiveDialogue();
+  if (typeof updateTimelinePlayhead === "function") updateTimelinePlayhead();
+});
 player.addEventListener("ended", () => {
   subOverlay.style.display = "none";
   if (document.getElementById("loop-one").checked) return;
@@ -1047,12 +1132,15 @@ function updateNoteCounts() {
 }
 
 function saveFlags() {
-  try { localStorage.setItem(KEYS.flags, JSON.stringify(flags)); } catch (_e) {}
+  saveProjectFlags(currentDramaName, flags);
   updateNoteCounts();
 }
 
 function saveApprovals() {
-  try { localStorage.setItem(KEYS.approvals, JSON.stringify(approvals)); } catch (_e) {}
+  const res = saveProjectApprovals(currentDramaName, approvals);
+  if (res && res.strippedThumbs > 0) {
+    showOsd(`ℹ️ 存储接近上限，已自动精简 ${res.strippedThumbs} 张旧截图保留文字批注`);
+  }
   updateNoteCounts();
 }
 
@@ -1233,6 +1321,75 @@ function transferApprovalToRegen(item) {
   showOsd(`🔄 已将 ${item.segmentId} @ ${fmtClockTime(item.timeSec)} 转入重生备注`);
 }
 
+function captureVideoFrameThumb() {
+  try {
+    if (player.style.display === "none" || !player.videoWidth || !player.videoHeight) return "";
+    const maxW = 420;
+    const scale = Math.min(1, maxW / player.videoWidth);
+    const w = Math.max(1, Math.round(player.videoWidth * scale));
+    const h = Math.max(1, Math.round(player.videoHeight * scale));
+    const canvas = document.createElement("canvas");
+    canvas.width = w;
+    canvas.height = h;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return "";
+    ctx.drawImage(player, 0, 0, w, h);
+    return canvas.toDataURL("image/jpeg", 0.72);
+  } catch (_e) {
+    return "";
+  }
+}
+
+function getCurrentSegDuration(seg) {
+  if (Number.isFinite(player.duration) && player.duration > 0) return player.duration;
+  return (seg && seg.duration > 0) ? seg.duration : 10;
+}
+
+function updateTimelinePlayhead() {
+  const playhead = document.getElementById("timeline-playhead");
+  if (!playhead) return;
+  const ep = DATA[curEpIdx];
+  const seg = ep && ep.segments ? ep.segments[curSegIdx] : null;
+  if (!seg || player.style.display === "none") {
+    playhead.style.width = "0%";
+    return;
+  }
+  const dur = getCurrentSegDuration(seg);
+  const pct = Math.max(0, Math.min(100, ((player.currentTime || 0) / dur) * 100));
+  playhead.style.width = `${pct.toFixed(2)}%`;
+}
+
+function renderTimelinePins() {
+  const pinsEl = document.getElementById("timeline-pins");
+  const sumEl = document.getElementById("timeline-summary");
+  if (!pinsEl) return;
+  pinsEl.innerHTML = "";
+  const ep = DATA[curEpIdx];
+  const seg = ep && ep.segments ? ep.segments[curSegIdx] : null;
+  if (!seg) {
+    if (sumEl) sumEl.textContent = "打点 0";
+    updateTimelinePlayhead();
+    return;
+  }
+  const segApprovals = approvals.filter((a) => a.segmentId === seg.segment_id);
+  if (sumEl) sumEl.textContent = `本场打点 ${segApprovals.length}`;
+  const dur = getCurrentSegDuration(seg);
+  segApprovals.forEach((a) => {
+    const pct = Math.max(1, Math.min(99, (Number(a.timeSec || 0) / dur) * 100));
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "timeline-pin" + (a.resolved ? " resolved" : "");
+    btn.style.left = `${pct.toFixed(2)}%`;
+    btn.title = `${fmtClockTime(a.timeSec)} [${a.category}] ${a.comment}`;
+    btn.onclick = (e) => {
+      e.stopPropagation();
+      jumpToApproval(a);
+    };
+    pinsEl.appendChild(btn);
+  });
+  updateTimelinePlayhead();
+}
+
 function addApprovalItem() {
   const ep = DATA[curEpIdx];
   const seg = ep && ep.segments ? ep.segments[curSegIdx] : null;
@@ -1246,6 +1403,8 @@ function addApprovalItem() {
     return;
   }
   const timeSec = parseClockTime(approvalTimeInput.value);
+  const snapChk = document.getElementById("approval-snap-chk");
+  const thumb = (snapChk && snapChk.checked) ? captureVideoFrameThumb() : "";
   const item = {
     id: `ap_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
     epCode: ep.ep_code,
@@ -1254,6 +1413,7 @@ function addApprovalItem() {
     timeSec,
     category: approvalCatSel.value || "画面穿帮",
     comment,
+    thumb,
     resolved: false,
     createdAt: Date.now()
   };
@@ -1268,6 +1428,7 @@ function addApprovalItem() {
   approvalInput.value = "";
   saveApprovals();
   renderApprovalList();
+  renderTimelinePins();
   renderSidebar();
   renderSegList();
   showOsd(`📍 已记录 ${seg.segment_id} @ ${fmtClockTime(timeSec)}`);
@@ -1289,19 +1450,23 @@ function renderApprovalList() {
   if (!list.length) {
     approvalListEl.innerHTML =
       '<div style="color:var(--muted);font-size:11.5px;padding:6px 2px">' +
-      (scope === "seg" ? "本场暂无审批批注，暂停后点「⏱ 抓取当前秒」即可打点。" : "暂无审批批注，支持按集/按分场/按秒精确定位。") +
+      (scope === "seg" ? "本场暂无审批批注，暂停后点「⏱ 抓取」即可打点。" : "暂无审批批注，支持按集/按分场/按秒精确定位。") +
       "</div>";
     return;
   }
 
   approvalListEl.innerHTML = list.map((a) => {
     const loc = `${a.epCode || ""} · ${a.segmentId} · ${fmtClockTime(a.timeSec)}`;
+    const thumbHtml = a.thumb
+      ? `<img class="ap-thumb" src="${a.thumb}" data-ap-thumb="${escHtml(a.id)}" alt="批注截帧" title="点击放大查看">`
+      : "";
     return (
       `<div class="ap-item${a.resolved ? " ap-resolved" : ""}" data-id="${escHtml(a.id)}">` +
       `<div class="ap-head">` +
       `<button type="button" class="ap-time-btn" data-ap-jump="${escHtml(a.id)}" title="点击跳集跳场并定位到该秒播放">📍 ${escHtml(loc)}</button>` +
       `<span class="ap-cat">${escHtml(a.category)}</span>` +
       `</div>` +
+      thumbHtml +
       `<div class="ap-body">${escHtml(a.comment)}</div>` +
       `<div class="ap-ops">` +
       `<button type="button" data-ap-toggle="${escHtml(a.id)}">${a.resolved ? "↩ 标待改" : "✓ 已解决"}</button>` +
@@ -1311,6 +1476,16 @@ function renderApprovalList() {
     );
   }).join("");
 
+  approvalListEl.querySelectorAll("[data-ap-thumb]").forEach((img) => {
+    img.onclick = () => {
+      const item = approvals.find((x) => x.id === img.dataset.apThumb);
+      if (!item || !item.thumb) return;
+      document.getElementById("thumb-modal-img").src = item.thumb;
+      document.getElementById("thumb-modal-cap").textContent =
+        `${item.epCode || ""} · ${item.segmentId} · ${fmtClockTime(item.timeSec)} [${item.category}] ${item.comment}`;
+      document.getElementById("thumb-modal").hidden = false;
+    };
+  });
   approvalListEl.querySelectorAll("[data-ap-jump]").forEach((btn) => {
     btn.onclick = () => {
       const item = approvals.find((x) => x.id === btn.dataset.apJump);
@@ -1324,6 +1499,7 @@ function renderApprovalList() {
       item.resolved = !item.resolved;
       saveApprovals();
       renderApprovalList();
+      renderTimelinePins();
       renderSidebar();
       renderSegList();
     };
@@ -1339,6 +1515,7 @@ function renderApprovalList() {
       approvals = approvals.filter((x) => x.id !== btn.dataset.apDel);
       saveApprovals();
       renderApprovalList();
+      renderTimelinePins();
       renderSidebar();
       renderSegList();
     };
@@ -1373,10 +1550,146 @@ document.getElementById("btn-download-approval").onclick = () => {
   const blob = new Blob([txt], { type: "text/plain;charset=utf-8" });
   const a = document.createElement("a");
   a.href = URL.createObjectURL(blob);
-  a.download = "审片审批批注单.txt";
+  a.download = `${currentDramaName}_审批批注单.txt`;
   document.body.appendChild(a);
   a.click();
   setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500);
+};
+
+document.getElementById("btn-download-approval-html").onclick = () => {
+  if (!approvals.length && !Object.keys(flags).length) {
+    alert("当前还没有任何审批批注或重生备注可导出。");
+    return;
+  }
+  const html = buildHtmlApprovalReport({ dramaName: currentDramaName, flags, approvals });
+  const blob = new Blob([html], { type: "text/html;charset=utf-8" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = `${currentDramaName}_图文审片报告.html`;
+  document.body.appendChild(a);
+  a.click();
+  setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500);
+};
+
+const filterIssuesChk = document.getElementById("filter-issues-only");
+if (filterIssuesChk) filterIssuesChk.onchange = renderSegList;
+
+const timelineTrackEl = document.getElementById("timeline-track");
+if (timelineTrackEl) {
+  timelineTrackEl.onclick = (e) => {
+    const ep = DATA[curEpIdx];
+    const seg = ep && ep.segments ? ep.segments[curSegIdx] : null;
+    if (!seg || player.style.display === "none") return;
+    const rect = timelineTrackEl.getBoundingClientRect();
+    const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / Math.max(1, rect.width)));
+    const dur = getCurrentSegDuration(seg);
+    player.currentTime = ratio * dur;
+    updateTimelinePlayhead();
+    updateActiveDialogue();
+  };
+}
+
+// ===== Settings Modal, Subtitle Appearance & Collab Package =====
+const settingsModalEl = document.getElementById("settings-modal");
+document.getElementById("btn-settings").onclick = () => { settingsModalEl.hidden = false; };
+document.getElementById("btn-close-settings").onclick = () => { settingsModalEl.hidden = true; };
+settingsModalEl.onclick = (e) => { if (e.target === settingsModalEl) settingsModalEl.hidden = true; };
+
+const thumbModalEl = document.getElementById("thumb-modal");
+document.getElementById("btn-close-thumb").onclick = () => { thumbModalEl.hidden = true; };
+thumbModalEl.onclick = (e) => { if (e.target === thumbModalEl) thumbModalEl.hidden = true; };
+
+const subFontSizeEl = document.getElementById("sub-font-size");
+const subBottomEl = document.getElementById("sub-bottom-offset");
+function applySubStyle(style) {
+  const fs = Math.max(13, Math.min(28, Number(style.fontSize || 18)));
+  const bo = Math.max(20, Math.min(160, Number(style.bottomOffset || 54)));
+  document.documentElement.style.setProperty("--sub-size", `${fs}px`);
+  document.documentElement.style.setProperty("--sub-bottom", `${bo}px`);
+  subFontSizeEl.value = String(fs);
+  subBottomEl.value = String(bo);
+  document.getElementById("sub-font-size-val").textContent = `${fs}px`;
+  document.getElementById("sub-bottom-val").textContent = `${bo}px`;
+}
+applySubStyle(loadSubStyle());
+const onStyleSlide = () => {
+  const next = { fontSize: parseInt(subFontSizeEl.value, 10), bottomOffset: parseInt(subBottomEl.value, 10) };
+  applySubStyle(next);
+  saveSubStyle(next);
+};
+subFontSizeEl.oninput = onStyleSlide;
+subBottomEl.oninput = onStyleSlide;
+
+document.getElementById("btn-clear-asr-cache").onclick = async () => {
+  liveCache = {};
+  const ok = await idbClearTranscripts();
+  showOsd(ok ? "🧹 已清空本地永久听译缓存" : "🧹 已清空内存听译缓存");
+};
+
+document.getElementById("btn-export-collab").onclick = () => {
+  if (!approvals.length && !Object.keys(flags).length) {
+    alert("当前剧集还没有重生备注或审批批注。");
+    return;
+  }
+  const jsonText = buildCollabJson({ dramaName: currentDramaName, flags, approvals });
+  const blob = new Blob([jsonText], { type: "application/json;charset=utf-8" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = `${currentDramaName}_审片协作包.json`;
+  document.body.appendChild(a);
+  a.click();
+  setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500);
+};
+
+const collabInputEl = document.getElementById("collab-file-input");
+document.getElementById("btn-import-collab").onclick = () => collabInputEl.click();
+collabInputEl.onchange = async (e) => {
+  const file = e.target.files && e.target.files[0];
+  e.target.value = "";
+  if (!file) return;
+  try {
+    const raw = await file.text();
+    const pkg = parseCollabJson(raw);
+    let addedFlags = 0;
+    Object.keys(pkg.flags).forEach((sid) => {
+      if (!flags[sid]) addedFlags++;
+      flags[sid] = pkg.flags[sid];
+    });
+    const existIds = new Set(approvals.map((a) => a.id));
+    let addedAp = 0;
+    pkg.approvals.forEach((ap) => {
+      if (ap && ap.id && !existIds.has(ap.id)) {
+        approvals.push(ap);
+        existIds.add(ap.id);
+        addedAp++;
+      }
+    });
+    approvals.sort((a, b) => {
+      const c1 = String(a.epCode || "").localeCompare(String(b.epCode || ""), undefined, { numeric: true });
+      if (c1 !== 0) return c1;
+      const c2 = String(a.segmentId || "").localeCompare(String(b.segmentId || ""), undefined, { numeric: true });
+      if (c2 !== 0) return c2;
+      return Number(a.timeSec || 0) - Number(b.timeSec || 0);
+    });
+    saveFlags();
+    saveApprovals();
+    loadCurrent(true);
+    settingsModalEl.hidden = true;
+    showOsd(`📥 已导入 ${addedAp} 条批注 + ${addedFlags} 场重生备注`);
+  } catch (err) {
+    alert(`导入协作包失败：${err.message}`);
+  }
+};
+
+document.getElementById("btn-clear-project-notes").onclick = () => {
+  if (!confirm(`确定要清空《${currentDramaName}》的所有重生备注与审批批注吗？此操作不可撤销。`)) return;
+  flags = {};
+  approvals = [];
+  clearProjectNotes(currentDramaName);
+  updateNoteCounts();
+  loadCurrent(true);
+  settingsModalEl.hidden = true;
+  showOsd("🗑 已清空当前剧集备注");
 };
 
 btnExportFlags.onclick = () => {
@@ -1388,7 +1701,10 @@ speedSel.onchange = () => { player.playbackRate = parseFloat(speedSel.value); };
 document.getElementById("loop-one").onchange = () => { player.loop = document.getElementById("loop-one").checked; };
 document.getElementById("btn-prev").onclick = () => stepSegment(-1);
 document.getElementById("btn-next").onclick = () => stepSegment(1);
-document.getElementById("btn-help").onclick = () => { document.getElementById("help-modal").hidden = false; };
+document.getElementById("btn-help").onclick = () => {
+  settingsModalEl.hidden = true;
+  document.getElementById("help-modal").hidden = false;
+};
 document.getElementById("btn-close-help").onclick = () => { document.getElementById("help-modal").hidden = true; };
 document.getElementById("help-modal").onclick = (e) => {
   if (e.target.id === "help-modal") document.getElementById("help-modal").hidden = true;
@@ -1433,6 +1749,15 @@ function toggleFullscreen() {
     if (reqFn) reqFn.call(target).catch(() => {});
     showOsd("⛶ 进入全屏（保留双语字幕）");
   }
+}
+
+function stepFrame(dir) {
+  if (player.style.display === "none") return;
+  if (!player.paused) player.pause();
+  const dur = Number.isFinite(player.duration) && player.duration > 0 ? player.duration : Infinity;
+  const next = Math.max(0, Math.min(dur, (player.currentTime || 0) + dir * 0.04));
+  player.currentTime = next;
+  showOsd(`🎞 逐帧 ${dir > 0 ? "+1" : "-1"} (${fmtClockTime(next)})`);
 }
 
 function adjustSpeed(deltaOrReset) {
@@ -1491,6 +1816,8 @@ function runShortcutAction(actionId) {
     case "speedDown": adjustSpeed(-0.25); break;
     case "speedUp": adjustSpeed(0.25); break;
     case "speedReset": adjustSpeed(0); break;
+    case "frameBack": stepFrame(-1); break;
+    case "frameForward": stepFrame(1); break;
     case "prevSeg": stepSegment(-1); showOsd("⏮ 上一分场"); break;
     case "nextSeg": stepSegment(1); showOsd("⏭ 下一分场"); break;
     case "prevEp":
