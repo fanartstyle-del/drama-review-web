@@ -426,15 +426,29 @@
       <div class="settings-card">
         <div class="settings-title">📁 剪映工程、多时间线与字幕轨</div>
         <label class="settings-slider">
-          <span>目标剪映工程名（同剧自动追加新时间线）</span>
+          <span>目标剪映草稿工程</span>
+          <select id="jy-project-select">
+            <option value="__new__">✨ 新建剪映草稿工程</option>
+          </select>
+        </label>
+        <label class="settings-slider" id="jy-project-name-wrap">
+          <span>新草稿工程名称（同剧自动追加新时间线）</span>
           <input type="text" id="jy-project-name" class="settings-input" placeholder="例如：石油大亨的囚爱">
         </label>
         <div id="jy-project-hint" class="jy-field-hint">首次导出将新建剪映草稿工程；同剧后续集自动追加时间线。</div>
 
-        <label class="settings-slider">
-          <span>本集时间线页签名称</span>
-          <input type="text" id="jy-timeline-name" class="settings-input" placeholder="例如：EP01">
+        <label class="settings-slider" id="jy-timeline-select-wrap" hidden>
+          <span>选择写入的时间线页签</span>
+          <select id="jy-timeline-select">
+            <option value="__append__">➕ 新建时间线页签（追加到末尾）</option>
+          </select>
         </label>
+        <div id="jy-new-tl-wrap">
+          <label class="settings-slider">
+            <span>新建时间线页签名称</span>
+            <input type="text" id="jy-timeline-name" class="settings-input" placeholder="例如：EP01">
+          </label>
+        </div>
         <div id="jy-dup-hint" class="jy-field-hint" hidden></div>
 
         <div class="jy-two-col">
@@ -446,7 +460,7 @@
               <option value="zh_only">仅中文轨</option>
             </select>
           </label>
-          <label class="settings-slider">
+          <label class="settings-slider" id="jy-dup-policy-wrap">
             <span>重名时间线策略</span>
             <select id="jy-dup-policy">
               <option value="version" selected>自动递增版本 (_v2/_v3 防覆盖)</option>

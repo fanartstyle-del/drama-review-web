@@ -2504,8 +2504,14 @@ const jyDotEl = document.getElementById("jy-dot");
 const jyConnBannerEl = document.getElementById("jy-conn-banner");
 const jyConnTextEl = document.getElementById("jy-conn-text");
 const jyConnSubEl = document.getElementById("jy-conn-sub");
+const jyProjectSelectEl = document.getElementById("jy-project-select");
+const jyProjectNameWrapEl = document.getElementById("jy-project-name-wrap");
 const jyProjectNameEl = document.getElementById("jy-project-name");
 const jyProjectHintEl = document.getElementById("jy-project-hint");
+const jyTimelineSelectWrapEl = document.getElementById("jy-timeline-select-wrap");
+const jyTimelineSelectEl = document.getElementById("jy-timeline-select");
+const jyNewTlWrapEl = document.getElementById("jy-new-tl-wrap");
+const jyDupPolicyWrapEl = document.getElementById("jy-dup-policy-wrap");
 const jyTimelineNameEl = document.getElementById("jy-timeline-name");
 const jyDupHintEl = document.getElementById("jy-dup-hint");
 const jySubModeEl = document.getElementById("jy-sub-mode");
@@ -2538,18 +2544,124 @@ function predictNextTimelineVersion(requestedName, existingNames) {
   return `${base}_v${ver}`;
 }
 
-function updateJyProjectAndDupHints() {
-  const projName = (jyProjectNameEl.value || "").trim() || currentDramaName || "短剧工程";
-  const tlName = (jyTimelineNameEl.value || "").trim() || "EP01";
+function getMatchedJyProject() {
   const projects = (jyHealthData && jyHealthData.online && Array.isArray(jyHealthData.existingProjects))
     ? jyHealthData.existingProjects
     : [];
-  const matched = projects.find((p) => p.name === projName);
+  if (!jyProjectSelectEl) {
+    const name = (jyProjectNameEl.value || "").trim() || currentDramaName || "短剧工程";
+    return projects.find((p) => p.name === name) || null;
+  }
+  if (jyProjectSelectEl.value === "__new__") {
+    const typed = (jyProjectNameEl.value || "").trim();
+    return typed ? (projects.find((p) => p.name === typed) || null) : null;
+  }
+  return projects.find((p) => p.name === jyProjectSelectEl.value) || null;
+}
+
+function getEffectiveJyProjectName() {
+  if (jyProjectSelectEl && jyProjectSelectEl.value && jyProjectSelectEl.value !== "__new__") {
+    return jyProjectSelectEl.value;
+  }
+  return (jyProjectNameEl.value || "").trim() || currentDramaName || "短剧工程";
+}
+
+function populateJyTimelineSelect(preserveValue = "") {
+  if (!jyTimelineSelectEl || !jyTimelineSelectWrapEl) return;
+  const matched = getMatchedJyProject();
+  const isExistingSelected = Boolean(matched && jyProjectSelectEl && jyProjectSelectEl.value === matched.name);
+  if (!isExistingSelected) {
+    jyTimelineSelectEl.innerHTML = '<option value="__append__">➕ 新建时间线页签（追加到末尾）</option>';
+    jyTimelineSelectEl.value = "__append__";
+    jyTimelineSelectWrapEl.hidden = true;
+    if (jyNewTlWrapEl) jyNewTlWrapEl.hidden = false;
+    if (jyDupPolicyWrapEl) jyDupPolicyWrapEl.hidden = false;
+    return;
+  }
+
+  jyTimelineSelectWrapEl.hidden = false;
+  const details = Array.isArray(matched.timelineDetails) && matched.timelineDetails.length
+    ? matched.timelineDetails
+    : (matched.timelines || []).map((name, i) => ({ id: name, name, sizeBytes: 0, likelyEmpty: false, isMain: i === 0 }));
+  const prev = preserveValue || jyTimelineSelectEl.value || "__append__";
+  jyTimelineSelectEl.innerHTML =
+    '<option value="__append__">➕ 新建时间线页签（追加到末尾）</option>' +
+    details.map((d) => {
+      const sz = d.sizeBytes > 1024 ? `${Math.round(d.sizeBytes / 1024)} KB` : `${d.sizeBytes || 0} B`;
+      const stateTag = d.likelyEmpty ? "⬜ 空白" : `🎞 已有内容 · ${sz}`;
+      const mainTag = d.isMain ? " [主线]" : "";
+      return `<option value="${escHtml(d.id)}">${stateTag} · ${escHtml(d.name)}${mainTag}</option>`;
+    }).join("");
+  if (prev !== "__append__" && details.some((d) => d.id === prev)) {
+    jyTimelineSelectEl.value = prev;
+  } else {
+    jyTimelineSelectEl.value = "__append__";
+  }
+  const appendMode = jyTimelineSelectEl.value === "__append__";
+  if (jyNewTlWrapEl) jyNewTlWrapEl.hidden = !appendMode;
+  if (jyDupPolicyWrapEl) jyDupPolicyWrapEl.hidden = !appendMode;
+}
+
+function populateJyProjectSelect(preferredName = "") {
+  if (!jyProjectSelectEl) return;
+  const projects = (jyHealthData && jyHealthData.online && Array.isArray(jyHealthData.existingProjects))
+    ? jyHealthData.existingProjects
+    : [];
+  const desired = preferredName || (jyProjectSelectEl.value && jyProjectSelectEl.value !== "__new__"
+    ? jyProjectSelectEl.value
+    : jyProjectNameEl.value.trim());
+
+  jyProjectSelectEl.innerHTML =
+    '<option value="__new__">✨ 新建剪映草稿工程</option>' +
+    projects.map((p) => {
+      const cnt = (p.timelineDetails && p.timelineDetails.length) || (p.timelines && p.timelines.length) || 0;
+      return `<option value="${escHtml(p.name)}">📁 ${escHtml(p.name)}（已有 ${cnt} 条时间线）</option>`;
+    }).join("");
+
+  if (desired && projects.some((p) => p.name === desired)) {
+    jyProjectSelectEl.value = desired;
+    if (jyProjectNameWrapEl) jyProjectNameWrapEl.hidden = true;
+  } else {
+    jyProjectSelectEl.value = "__new__";
+    if (jyProjectNameWrapEl) jyProjectNameWrapEl.hidden = false;
+  }
+  populateJyTimelineSelect();
+}
+
+function updateJyProjectAndDupHints() {
+  const projName = getEffectiveJyProjectName();
+  const tlName = (jyTimelineNameEl.value || "").trim() || "EP01";
+  const matched = getMatchedJyProject();
+  const appendMode = !jyTimelineSelectEl || jyTimelineSelectEl.value === "__append__" || !matched || jyProjectSelectEl.value === "__new__";
+
+  if (jyProjectNameWrapEl && jyProjectSelectEl) {
+    jyProjectNameWrapEl.hidden = jyProjectSelectEl.value !== "__new__";
+  }
+  if (jyNewTlWrapEl) jyNewTlWrapEl.hidden = !appendMode;
+  if (jyDupPolicyWrapEl) jyDupPolicyWrapEl.hidden = !appendMode;
+
   if (matched) {
+    const details = matched.timelineDetails || [];
     const tls = matched.timelines || [];
     const preview = tls.length ? `（已有 ${tls.length} 条：${tls.slice(-4).join(", ")}）` : "";
-    jyProjectHintEl.textContent = `🔗 已命中现有剪映工程《${matched.name}》${preview}，将直接追加新时间线页签。`;
+    jyProjectHintEl.textContent = `🔗 已命中现有剪映工程《${matched.name}》${preview}`;
     jyProjectHintEl.classList.remove("warn");
+
+    if (!appendMode && jyTimelineSelectEl) {
+      const hitTl = details.find((d) => d.id === jyTimelineSelectEl.value);
+      jyDupHintEl.hidden = false;
+      if (hitTl && hitTl.likelyEmpty) {
+        jyDupHintEl.textContent = `✅ 将直接写入空白时间线「${hitTl.name}」（保留原页签顺序，不新增多余时间线）。`;
+        jyDupHintEl.classList.remove("warn");
+      } else {
+        const hitName = (hitTl && hitTl.name) || jyTimelineSelectEl.value;
+        const szTxt = hitTl && hitTl.sizeBytes ? `（${Math.round(hitTl.sizeBytes / 1024)} KB）` : "";
+        jyDupHintEl.textContent = `⚠️ 「${hitName}」已有剪辑内容${szTxt}：导入会替换该时间线内容（旧文件自动备份到 jyedit_meta/backups）。`;
+        jyDupHintEl.classList.add("warn");
+      }
+      return;
+    }
+
     if (tls.includes(tlName)) {
       jyDupHintEl.hidden = false;
       if (jyDupPolicyEl.value === "overwrite") {
@@ -2571,14 +2683,14 @@ function updateJyProjectAndDupHints() {
   }
 }
 
-async function refreshJianyingHealth() {
+async function refreshJianyingHealth(preferredProj = "") {
   const res = await checkJianyingBridge({ timeoutMs: 3500 });
   jyHealthData = res;
   const online = Boolean(res && res.online);
   jyDotEl.className = `jy-dot ${online ? "online" : "offline"}`;
   jyConnBannerEl.className = `jy-banner ${online ? "online" : "offline"}`;
   if (online) {
-    const jyState = res.jianying && res.jianying.running ? "剪映运行中（追加时间线免重启）" : "剪映未运行（自动注册首页列表）";
+    const jyState = res.jianying && res.jianying.running ? "剪映运行中（写入后退回首页再进即可刷新）" : "剪映未运行（自动注册首页列表）";
     const ffpState = res.ffprobe ? "ffprobe 就绪" : "未检测到 ffprobe";
     jyConnTextEl.textContent = `🟢 已连接本机剪映 12.0 引擎（127.0.0.1:18765）`;
     jyConnSubEl.textContent = `${ffpState} · ${jyState} · 草稿目录：${res.defaultDraftRoot || ""}`;
@@ -2586,12 +2698,14 @@ async function refreshJianyingHealth() {
     jyConnTextEl.textContent = `⚪ 未检测到本机剪映桥接服务（127.0.0.1:18765）`;
     jyConnSubEl.textContent = `可点击右侧复制终端启动命令，或直接使用左下角「导出离线交接包 (.zip)」。`;
   }
+  populateJyProjectSelect(preferredProj);
   updateJyProjectAndDupHints();
   return res;
 }
 
 function persistJyModalSettings() {
   saveJianyingSettings(currentDramaName, {
+    selectedProject: jyProjectSelectEl ? jyProjectSelectEl.value : "__new__",
     projectName: jyProjectNameEl.value.trim(),
     subtitleMode: jySubModeEl.value,
     duplicatePolicy: jyDupPolicyEl.value,
@@ -2760,7 +2874,10 @@ function openJianyingModal() {
   rebuildJyClipOrder();
   renderJyClipList();
   jyModalEl.hidden = false;
-  refreshJianyingHealth();
+  const preferredProj = (saved.selectedProject && saved.selectedProject !== "__new__")
+    ? saved.selectedProject
+    : jyProjectNameEl.value.trim();
+  refreshJianyingHealth(preferredProj);
 }
 
 function collectSelectedPayloadClips() {
@@ -2807,6 +2924,19 @@ document.getElementById("btn-jy-copy-cmd").onclick = async () => {
   el.oninput = () => { persistJyModalSettings(); updateJyProjectAndDupHints(); };
   el.onchange = () => { persistJyModalSettings(); updateJyProjectAndDupHints(); };
 });
+if (jyProjectSelectEl) {
+  jyProjectSelectEl.onchange = () => {
+    populateJyTimelineSelect("__append__");
+    persistJyModalSettings();
+    updateJyProjectAndDupHints();
+  };
+}
+if (jyTimelineSelectEl) {
+  jyTimelineSelectEl.onchange = () => {
+    persistJyModalSettings();
+    updateJyProjectAndDupHints();
+  };
+}
 [jySubModeEl, jyAspectEl, jyStripPeriodEl, jyMediaRootEl].forEach((el) => {
   el.onchange = persistJyModalSettings;
 });
@@ -2830,11 +2960,16 @@ btnJyRunExport.onclick = async () => {
   jyResultBoxEl.className = "jy-result-box";
   jyResultBoxEl.textContent = "⏳ 正在连接本机剪映引擎并用 ffprobe 重算各分镜时间轴...";
 
+  const effectiveProjName = getEffectiveJyProjectName();
+  const useExistingTl = jyProjectSelectEl && jyProjectSelectEl.value !== "__new__" && jyTimelineSelectEl && jyTimelineSelectEl.value !== "__append__";
+  const targetTlId = useExistingTl ? jyTimelineSelectEl.value : "";
+
   try {
     const payload = {
       dramaName: currentDramaName,
-      projectName: jyProjectNameEl.value.trim() || currentDramaName,
+      projectName: effectiveProjName,
       timelineName: jyTimelineNameEl.value.trim() || "EP01",
+      targetTimelineId: targetTlId,
       subtitleMode: jySubModeEl.value,
       duplicatePolicy: jyDupPolicyEl.value,
       aspectRatio: jyAspectEl.value,
@@ -2849,14 +2984,17 @@ btnJyRunExport.onclick = async () => {
     const dupText = res.renamedForDuplicate
       ? `（原名「${escHtml(res.requestedTimelineName)}」已存在，已自动保留为 <b>${escHtml(res.actualTimelineName)}</b>）`
       : "";
+    const modeTitle = res.mode === "created"
+      ? "已新建剪映 12.0 多时间线工程"
+      : (res.mode === "updated_timeline" ? `已写入选定时间线「${escHtml(res.actualTimelineName)}」` : "已成功追加新时间线");
     jyResultBoxEl.innerHTML =
-      `<div>✅ <b>${res.mode === "created" ? "已新建剪映 12.0 多时间线工程" : "已成功追加新时间线"}</b></div>` +
+      `<div>✅ <b>${modeTitle}</b></div>` +
       `<div>• 工程目录：<code>${escHtml(res.projectDir)}</code></div>` +
       `<div>• 时间线页签：<b>${escHtml(res.actualTimelineName)}</b>${dupText}（共 ${res.timelineCount} 条时间线 · ${res.clipCount} 镜 · ${res.durationSec}s）</div>` +
       `<div>• 字幕轨道：外语主轨 <b>${res.foreignSubCount}</b> 条 · 中文参考副轨 <b>${res.zhSubCount}</b> 条</div>` +
       `<div style="color:var(--muted);margin-top:3px">${escHtml(res.registrationNote || "")}</div>`;
     showOsd(`🎬 已写入剪映：${res.projectName} · ${res.actualTimelineName}`);
-    refreshJianyingHealth();
+    refreshJianyingHealth(res.projectName);
   } catch (err) {
     jyResultBoxEl.className = "jy-result-box err";
     jyResultBoxEl.innerHTML =
@@ -2885,10 +3023,15 @@ btnJyOfflineZip.onclick = async () => {
       const dur = await measureFileDurationSec(v.file, seg.duration || 5);
       clipsWithDuration.push({ ...payloadClip, durationSec: dur });
     }
+    const matchedProj = getMatchedJyProject();
+    const selTlId = jyTimelineSelectEl ? jyTimelineSelectEl.value : "__append__";
+    const selTl = matchedProj && selTlId !== "__append__"
+      ? (matchedProj.timelineDetails || []).find((d) => d.id === selTlId)
+      : null;
     const bundle = buildOfflineExportBundle({
       dramaName: currentDramaName,
-      projectName: jyProjectNameEl.value.trim() || currentDramaName,
-      timelineName: jyTimelineNameEl.value.trim() || "EP01",
+      projectName: getEffectiveJyProjectName(),
+      timelineName: (selTl && selTl.name) || jyTimelineNameEl.value.trim() || "EP01",
       clipsWithDuration,
       subtitleMode: jySubModeEl.value,
       stripTrailingPeriod: jyStripPeriodEl.checked,
