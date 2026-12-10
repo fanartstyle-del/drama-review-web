@@ -503,6 +503,10 @@
         <label class="chk"><input type="checkbox" id="jy-strip-period" checked> 外语主轨自动去除句尾单句号（保留 ... / ? / !）</label>
         <label class="chk"><input type="checkbox" id="jy-exclude-flagged" checked> 自动剔除标红「⚑ 需重跑」的废片镜头</label>
         <label class="chk"><input type="checkbox" id="jy-exclude-unresolved"> 同时剔除含「待解决审批批注」的镜头</label>
+        <label class="chk" title="当新建草稿或目标工程正在剪映编辑器打开 (.locked) 时，自动安全关闭剪映 → 写入最新时间线 → 自动重新打开剪映">
+          <input type="checkbox" id="jy-auto-refresh" checked>
+          <span>⚡ 自动托管剪映（必要时安全关闭 → 写入 → 自动重开）</span>
+        </label>
 
         <label class="settings-slider">
           <span>本地素材根目录（可选，默认自动检索桌面/影片）</span>

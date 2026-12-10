@@ -94,6 +94,21 @@ export async function exportBatchViaJianyingBridge(payload) {
   return data;
 }
 
+export async function reopenJianyingViaBridge({ restart = false, target = "jianying" } = {}) {
+  const resp = await fetch(`${JY_BRIDGE_URL}/api/jianying/reopen`, {
+    method: "POST",
+    mode: "cors",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ restart: Boolean(restart), target })
+  });
+  const data = await resp.json().catch(() => null);
+  if (!resp.ok || !data || !data.ok) {
+    throw new Error((data && data.error) || `重开剪映返回 HTTP ${resp.status}`);
+  }
+  markBridgeSeen(true);
+  return data;
+}
+
 export async function measureFileDurationSec(file, fallbackSec = 0) {
   if (!file) return Math.max(0.5, Number(fallbackSec || 0));
   return new Promise((resolve) => {

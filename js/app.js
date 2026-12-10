@@ -9,6 +9,7 @@ import {
   exportViaJianyingBridge,
   loadJianyingSettings,
   measureFileDurationSec,
+  reopenJianyingViaBridge,
   saveJianyingSettings,
   wasBridgeSeenBefore
 } from "./jianying-bridge.js";
@@ -2522,6 +2523,7 @@ const jyAspectEl = document.getElementById("jy-aspect-ratio");
 const jyStripPeriodEl = document.getElementById("jy-strip-period");
 const jyExcludeFlaggedEl = document.getElementById("jy-exclude-flagged");
 const jyExcludeUnresolvedEl = document.getElementById("jy-exclude-unresolved");
+const jyAutoRefreshEl = document.getElementById("jy-auto-refresh");
 const jyMediaRootEl = document.getElementById("jy-media-root");
 const jyClipSummaryEl = document.getElementById("jy-clip-summary");
 const jyClipListEl = document.getElementById("jy-clip-list");
@@ -2660,7 +2662,11 @@ function updateJyProjectAndDupHints() {
     const tls = matched.timelines || [];
     const preview = tls.length ? `（已有 ${tls.length} 条：${tls.slice(-4).join(", ")}）` : "";
     if (matched.locked) {
-      jyProjectHintEl.textContent = `🔒 工程《${matched.name}》正在剪映里打开${preview}：请先在剪映点一下「返回首页」再导，避免被自动保存覆盖。`;
+      if (jyAutoRefreshEl && jyAutoRefreshEl.checked) {
+        jyProjectHintEl.textContent = `⚡ 工程《${matched.name}》正在剪映里打开${preview}：已开启自动托管，导出时将自动关闭剪映 → 写入 → 自动重开。`;
+      } else {
+        jyProjectHintEl.textContent = `🔒 工程《${matched.name}》正在剪映里打开${preview}：请先在剪映点一下「返回首页」再导，或开启下方自动托管。`;
+      }
       jyProjectHintEl.classList.add("warn");
     } else {
       jyProjectHintEl.textContent = `🔗 已命中现有剪映工程《${matched.name}》${preview}`;
@@ -2710,7 +2716,10 @@ async function refreshJianyingHealth(preferredProj = "") {
   jyDotEl.className = `jy-dot ${online ? "online" : "offline"}`;
   jyConnBannerEl.className = `jy-banner ${online ? "online" : "offline"}`;
   if (online) {
-    const jyState = res.jianying && res.jianying.running ? "剪映运行中（写入后退回首页再进即可刷新）" : "剪映未运行（自动注册首页列表）";
+    const autoOn = !jyAutoRefreshEl || jyAutoRefreshEl.checked;
+    const jyState = res.jianying && res.jianying.running
+      ? (autoOn ? "剪映运行中（托管模式将按需自动关闭并重开）" : "剪映运行中（写入后退回首页再进即可刷新）")
+      : "剪映未运行（自动注册首页列表）";
     const ffpState = res.ffprobe ? "ffprobe 就绪" : "未检测到 ffprobe";
     jyConnTextEl.textContent = `🟢 已连接本机剪映 12.0 引擎（127.0.0.1:18765）`;
     jyConnSubEl.textContent = `${ffpState} · ${jyState} · 草稿目录：${res.defaultDraftRoot || ""}`;
@@ -2914,6 +2923,7 @@ function persistJyModalSettings() {
     stripTrailingPeriod: jyStripPeriodEl.checked,
     excludeFlagged: jyExcludeFlaggedEl.checked,
     excludeUnresolved: jyExcludeUnresolvedEl.checked,
+    autoRefreshJianying: jyAutoRefreshEl ? jyAutoRefreshEl.checked : true,
     mediaRoot: jyMediaRootEl.value.trim()
   });
 }
@@ -3068,6 +3078,7 @@ function openJianyingModal() {
   jyStripPeriodEl.checked = saved.stripTrailingPeriod !== false;
   jyExcludeFlaggedEl.checked = saved.excludeFlagged !== false;
   jyExcludeUnresolvedEl.checked = Boolean(saved.excludeUnresolved);
+  if (jyAutoRefreshEl) jyAutoRefreshEl.checked = saved.autoRefreshJianying !== false;
   jyMediaRootEl.value = saved.mediaRoot || "";
   jyResultBoxEl.hidden = true;
   jyResultBoxEl.innerHTML = "";
@@ -3178,6 +3189,12 @@ if (jyTimelineSelectEl) {
 [jySubModeEl, jyAspectEl, jyStripPeriodEl, jyMediaRootEl].forEach((el) => {
   el.onchange = persistJyModalSettings;
 });
+if (jyAutoRefreshEl) {
+  jyAutoRefreshEl.onchange = () => {
+    persistJyModalSettings();
+    updateJyProjectAndDupHints();
+  };
+}
 [jyExcludeFlaggedEl, jyExcludeUnresolvedEl].forEach((el) => {
   el.onchange = () => {
     persistJyModalSettings();
@@ -3187,9 +3204,42 @@ if (jyTimelineSelectEl) {
   };
 });
 
+function renderJyAutoRefreshHtml(res) {
+  const ar = (res && res.autoRefresh) || {};
+  const arNote = ar.message
+    ? `<div style="color:${ar.reopened ? "var(--ok, #4ade80)" : "var(--muted)"};margin-top:3px">⚡ ${escHtml(ar.message)}</div>`
+    : "";
+  const regLine = res && res.registrationNote && res.registrationNote !== ar.message
+    ? `<div style="color:var(--muted);margin-top:3px">${escHtml(res.registrationNote)}</div>`
+    : "";
+  return `${arNote}${regLine}<div style="margin-top:8px"><button type="button" id="btn-jy-reopen-app">🔄 重启/唤起剪映</button></div>`;
+}
+
+function bindJyReopenButton() {
+  const btn = document.getElementById("btn-jy-reopen-app");
+  if (!btn) return;
+  btn.onclick = async () => {
+    btn.disabled = true;
+    const orig = btn.textContent;
+    btn.textContent = "⏳ 正在重启/唤起剪映...";
+    try {
+      await reopenJianyingViaBridge({ restart: true });
+      showOsd("🎬 已重启并唤起剪映专业版");
+      btn.textContent = "✅ 已唤起剪映（可再次点击刷新）";
+      setTimeout(() => refreshJianyingHealth(), 800);
+    } catch (e) {
+      showOsd(`⚠️ ${e.message}`);
+      btn.textContent = orig;
+    } finally {
+      btn.disabled = false;
+    }
+  };
+}
+
 btnJyRunExport.onclick = async () => {
   persistJyModalSettings();
   const effectiveProjName = getEffectiveJyProjectName();
+  const autoRefreshFlag = jyAutoRefreshEl ? jyAutoRefreshEl.checked : true;
 
   if (jyExportMode === "batch") {
     const epPayloads = [];
@@ -3215,7 +3265,9 @@ btnJyRunExport.onclick = async () => {
     btnJyRunExport.disabled = true;
     jyResultBoxEl.hidden = false;
     jyResultBoxEl.className = "jy-result-box";
-    jyResultBoxEl.textContent = `⏳ 正在批量写入 ${epPayloads.length} 集到剪映工程《${effectiveProjName}》（逐集 ffprobe 对齐时间轴）...`;
+    jyResultBoxEl.textContent = autoRefreshFlag
+      ? `⏳ 正在批量写入 ${epPayloads.length} 集到《${effectiveProjName}》（若工程打开中将自动关闭并重开剪映）...`
+      : `⏳ 正在批量写入 ${epPayloads.length} 集到剪映工程《${effectiveProjName}》（逐集 ffprobe 对齐时间轴）...`;
 
     try {
       const res = await exportBatchViaJianyingBridge({
@@ -3225,6 +3277,7 @@ btnJyRunExport.onclick = async () => {
         duplicatePolicy: jyDupPolicyEl.value,
         aspectRatio: jyAspectEl.value,
         stripTrailingPeriod: jyStripPeriodEl.checked,
+        autoRefreshJianying: autoRefreshFlag,
         mediaRoot: jyMediaRootEl.value.trim(),
         asrLang: asrLangSel.value === "auto" ? "es" : asrLangSel.value,
         targetLang: targetLangSel.value || "zh-CN",
@@ -3242,7 +3295,8 @@ btnJyRunExport.onclick = async () => {
         `<div>• 工程目录：<code>${escHtml(res.projectDir)}</code></div>` +
         `<ul style="margin:4px 0 4px 18px;padding:0">${rowsHtml}</ul>` +
         errHtml +
-        `<div style="color:var(--muted)">${escHtml(res.registrationNote || "")}</div>`;
+        renderJyAutoRefreshHtml(res);
+      bindJyReopenButton();
       showOsd(`🎬 已批量写入 ${res.succeededCount} 集到《${res.projectName}》`);
       refreshJianyingHealth(res.projectName);
     } catch (err) {
@@ -3265,7 +3319,9 @@ btnJyRunExport.onclick = async () => {
   btnJyRunExport.disabled = true;
   jyResultBoxEl.hidden = false;
   jyResultBoxEl.className = "jy-result-box";
-  jyResultBoxEl.textContent = "⏳ 正在连接本机剪映引擎并用 ffprobe 重算各分镜时间轴...";
+  jyResultBoxEl.textContent = autoRefreshFlag
+    ? "⏳ 正在连接本机剪映引擎（若草稿已打开或新建工程将自动安全关闭 → 写入 → 重开剪映）..."
+    : "⏳ 正在连接本机剪映引擎并用 ffprobe 重算各分镜时间轴...";
 
   const useExistingTl = jyProjectSelectEl && jyProjectSelectEl.value !== "__new__" && jyTimelineSelectEl && jyTimelineSelectEl.value !== "__append__";
   const targetTlId = useExistingTl ? jyTimelineSelectEl.value : "";
@@ -3280,6 +3336,7 @@ btnJyRunExport.onclick = async () => {
       duplicatePolicy: jyDupPolicyEl.value,
       aspectRatio: jyAspectEl.value,
       stripTrailingPeriod: jyStripPeriodEl.checked,
+      autoRefreshJianying: autoRefreshFlag,
       mediaRoot: jyMediaRootEl.value.trim(),
       asrLang: asrLangSel.value === "auto" ? "es" : asrLangSel.value,
       targetLang: targetLangSel.value || "zh-CN",
@@ -3298,7 +3355,8 @@ btnJyRunExport.onclick = async () => {
       `<div>• 工程目录：<code>${escHtml(res.projectDir)}</code></div>` +
       `<div>• 时间线页签：<b>${escHtml(res.actualTimelineName)}</b>${dupText}（共 ${res.timelineCount} 条时间线 · ${res.clipCount} 镜 · ${res.durationSec}s）</div>` +
       `<div>• 字幕轨道：外语主轨 <b>${res.foreignSubCount}</b> 条 · 中文参考副轨 <b>${res.zhSubCount}</b> 条</div>` +
-      `<div style="color:var(--muted);margin-top:3px">${escHtml(res.registrationNote || "")}</div>`;
+      renderJyAutoRefreshHtml(res);
+    bindJyReopenButton();
     showOsd(`🎬 已写入剪映：${res.projectName} · ${res.actualTimelineName}`);
     refreshJianyingHealth(res.projectName);
   } catch (err) {
