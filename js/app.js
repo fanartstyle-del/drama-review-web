@@ -3204,6 +3204,16 @@ if (jyAutoRefreshEl) {
   };
 });
 
+function formatJyExportErrorHint(errMsg, isBatch) {
+  const msg = String(errMsg || "");
+  if (msg.includes("关闭剪映") || msg.includes("exit cleanly") || msg.includes("lock")) {
+    return "提示：请检查剪映是否有未关闭弹窗，或先在剪映按 Cmd+Q 关闭（或点「返回首页」）后再点一次写入；也可取消勾选「自动托管剪映」直接后台写入。";
+  }
+  return isBatch
+    ? "若尚未启动本机桥接，也可点击左侧「📦 导出离线交接包 (.zip)」一次打包全部选中集。"
+    : "如果尚未启动本机桥接，请先点右上角「📋 复制启动命令」在终端运行，或先点左侧「📦 导出离线交接包 (.zip)」。";
+}
+
 function renderJyAutoRefreshHtml(res) {
   const ar = (res && res.autoRefresh) || {};
   const arNote = ar.message
@@ -3303,7 +3313,7 @@ btnJyRunExport.onclick = async () => {
       jyResultBoxEl.className = "jy-result-box err";
       jyResultBoxEl.innerHTML =
         `<div>⚠️ <b>批量写入失败</b>：${escHtml(err.message)}</div>` +
-        `<div style="color:var(--muted);margin-top:4px">若尚未启动本机桥接，也可点击左侧「📦 导出离线交接包 (.zip)」一次打包全部选中集。</div>`;
+        `<div style="color:var(--muted);margin-top:4px">${escHtml(formatJyExportErrorHint(err.message, true))}</div>`;
       refreshJianyingHealth();
     } finally {
       btnJyRunExport.disabled = false;
@@ -3363,7 +3373,7 @@ btnJyRunExport.onclick = async () => {
     jyResultBoxEl.className = "jy-result-box err";
     jyResultBoxEl.innerHTML =
       `<div>⚠️ <b>写入剪映失败</b>：${escHtml(err.message)}</div>` +
-      `<div style="color:var(--muted);margin-top:4px">如果尚未启动本机桥接，请先点右上角「📋 复制启动命令」在终端运行，或先点左侧「📦 导出离线交接包 (.zip)」。</div>`;
+      `<div style="color:var(--muted);margin-top:4px">${escHtml(formatJyExportErrorHint(err.message, false))}</div>`;
     refreshJianyingHealth();
   } finally {
     btnJyRunExport.disabled = false;
