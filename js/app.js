@@ -1,5 +1,5 @@
 import { extractMono16kAudio } from "./audio-extractor.js";
-import { translateOne, translateTexts } from "./translator.js";
+import { isSuspiciousTranslation, translateOne, translateTexts } from "./translator.js";
 import { createUxStudio } from "./ux-studio.js";
 import {
   JY_BRIDGE_START_CMD,
@@ -25,6 +25,7 @@ import {
   saveBatchRenderSettings,
   saveJianyingSettings,
   startBatchExportJob,
+  transcribePcmViaLocalBridge,
   transcribeViaLocalBridge,
   wasBridgeSeenBefore
 } from "./jianying-bridge.js";
@@ -260,9 +261,12 @@ function initWhisperModel() {
   });
 }
 
-function enqueueTranscribe(audio, duration, language) {
-  const task = () =>
-    new Promise((resolve, reject) => {
+function enqueueTranscribe(audio, duration, language, isStaleFn = null, overrideMirror = null) {
+  const task = () => {
+    if (isStaleFn && isStaleFn()) {
+      return Promise.resolve({ skippedStale: true, items: [], elapsed: 0, device: "" });
+    }
+    return new Promise((resolve, reject) => {
       const w = getWorker();
       const reqId = `w_${workerSeq++}_${Date.now()}`;
       workerPending.set(reqId, { resolve, reject });
@@ -274,11 +278,12 @@ function enqueueTranscribe(audio, duration, language) {
           duration,
           language,
           modelId: modelSel.value,
-          useMirror: mirrorEl.checked
+          useMirror: typeof overrideMirror === "boolean" ? overrideMirror : mirrorEl.checked
         },
         [audio.buffer]
       );
     });
+  };
   const chained = workerJobChain.then(task, task);
   workerJobChain = chained.catch(() => {});
   return chained;
@@ -408,6 +413,17 @@ function mapModelIdToLocalSize(modelId) {
   return "base";
 }
 
+let bridgeHealthCheckPromise = null;
+async function ensureBridgeHealthChecked() {
+  if (jyHealthData !== null) return jyHealthData;
+  if (!bridgeHealthCheckPromise) {
+    bridgeHealthCheckPromise = refreshJianyingHealth("", { timeoutMs: 1200 })
+      .catch(() => null)
+      .finally(() => { bridgeHealthCheckPromise = null; });
+  }
+  return bridgeHealthCheckPromise;
+}
+
 function updateLocalAsrHint() {
   const localReady = Boolean(jyHealthData && jyHealthData.online && jyHealthData.fasterWhisperReady);
   const cachedList = (jyHealthData && Array.isArray(jyHealthData.cachedWhisperModels) && jyHealthData.cachedWhisperModels.length)
@@ -444,22 +460,30 @@ function syncAdvancedAsrSettingsUi() {
 }
 
 async function translateLiveEntry(entry, tl, opts = {}) {
-  if (!entry || !entry.items || !entry.items.length) return;
+  if (!entry || !entry.items || !entry.items.length) {
+    return { ok: true, translatedCount: 0, totalCount: 0, engine: "" };
+  }
   const target = tl || targetLangSel.value || "zh-CN";
   const force = Boolean(opts.force);
   const missing = [];
   for (const it of entry.items) {
-    if (it.text && (force || !it.trMap || !it.trMap[target]) && !missing.includes(it.text)) {
+    if (!it.text) continue;
+    const curTr = it.trMap && it.trMap[target];
+    const needRetrans = force || !curTr || isSuspiciousTranslation(it.text, curTr, target);
+    if (needRetrans && !missing.includes(it.text)) {
       missing.push(it.text);
     }
   }
-  if (!missing.length) return;
-  const sl = asrLangSel.value === "auto" ? "auto" : asrLangSel.value;
+  if (!missing.length) {
+    const doneCnt = entry.items.filter((it) => it.text && it.trMap && it.trMap[target]).length;
+    return { ok: true, translatedCount: doneCnt, totalCount: entry.items.length, engine: entry.engine || "cache" };
+  }
+  const sl = asrLangSel.value === "auto" ? (entry.lang || "auto") : asrLangSel.value;
   const res = await translateTexts(missing, sl, target, getTranslateOpts({ force }));
-  if (res && res.ok && res.map) {
+  if (res && res.map) {
     entry.items.forEach((it) => {
       const hit = res.map[it.text];
-      if (hit && hit.text) {
+      if (hit && hit.text && !isSuspiciousTranslation(it.text, hit.text, target)) {
         if (!it.trMap) it.trMap = {};
         it.trMap[target] = hit.text;
       }
@@ -467,6 +491,16 @@ async function translateLiveEntry(entry, tl, opts = {}) {
     if (res.detectedLang) entry.lang = res.detectedLang;
     entry.engine = res.engine || "google";
   }
+  const translatedCount = entry.items.filter(
+    (it) => it.text && it.trMap && it.trMap[target] && !isSuspiciousTranslation(it.text, it.trMap[target], target)
+  ).length;
+  return {
+    ok: translatedCount > 0,
+    translatedCount,
+    totalCount: entry.items.length,
+    engine: (res && res.engine) || entry.engine || "",
+    error: (res && res.error) || ""
+  };
 }
 
 async function runLiveTranscribe(seg, { force = false, prefetch = false } = {}) {
@@ -516,13 +550,18 @@ async function runLiveTranscribe(seg, { force = false, prefetch = false } = {}) 
         entry.device = cachedIdb.device || "cache";
         entry.lang = cachedIdb.lang || "";
         entry.status = "done";
+        let trStats = { translatedCount: entry.items.length, totalCount: entry.items.length };
         if (subSourceSel.value !== "ext_raw" && entry.items.length) {
-          await translateLiveEntry(entry, targetLangSel.value, { force: false });
+          trStats = await translateLiveEntry(entry, targetLangSel.value, { force: false });
           if (isStale()) return;
           await idbPutTranscript(idbKey, entry);
         }
         if (isCur()) {
-          transStatusEl.textContent = `⚡ 秒出永久缓存（${entry.items.length}句 · 本地 IndexedDB）`;
+          if (subSourceSel.value !== "ext_raw" && entry.items.length && trStats.translatedCount < entry.items.length) {
+            transStatusEl.textContent = `⚠️ 缓存已载入 ${entry.items.length} 句，翻译完成 ${trStats.translatedCount}/${entry.items.length} 句（点击重听或 🌐 重试）`;
+          } else {
+            transStatusEl.textContent = `⚡ 秒出永久缓存（${entry.items.length}句 · 本地 IndexedDB）`;
+          }
           renderDialogues();
           updateActiveDialogue();
           syncVideoVttTrack(entry.items, subSourceSel.value);
@@ -532,26 +571,67 @@ async function runLiveTranscribe(seg, { force = false, prefetch = false } = {}) 
       }
     }
 
+    if (asrEngineCfg.engine !== "browser") {
+      await ensureBridgeHealthChecked();
+      if (isStale()) return;
+    }
+
     let usedLocal = false;
-    const shouldTryLocal = asrEngineCfg.engine === "local" || canUseLocalAsr();
+    let extractedCache = null;
+    const localBridgeAvailable = Boolean(jyHealthData && jyHealthData.online && jyHealthData.fasterWhisperReady);
+    const shouldTryLocal = asrEngineCfg.engine === "local" || (asrEngineCfg.engine !== "browser" && localBridgeAvailable);
+    const curEp = DATA.find((e) => (e.segments || []).some((s) => s === seg)) || DATA[curEpIdx];
+    const reqLang = asrLangSel.value || "auto";
+    const reqModel = mapModelIdToLocalSize(modelSel.value);
+    const reqFast = asrEngineCfg.fastMode !== false;
+    const reqPrompt = buildInitialPromptForSeg(seg);
+
     if (shouldTryLocal) {
       localPrefetchInFlight.add(key);
       try {
         if (isCur()) {
           transStatusEl.textContent = `⚡ 本机 faster-whisper 高速识别中...`;
         }
-        const curEp = DATA.find((e) => (e.segments || []).some((s) => s === seg)) || DATA[curEpIdx];
-        const localRes = await transcribeViaLocalBridge({
-          dramaName: currentDramaName === "__default__" ? "" : currentDramaName,
-          fileName: v.name || (v.file && v.file.name) || "",
-          relPath: v.relPath || v.rel_path || "",
-          epCode: (curEp && curEp.ep_code) || "",
-          fileSize: (v.file && v.file.size) || 0,
-          language: asrLangSel.value || "auto",
-          model: mapModelIdToLocalSize(modelSel.value),
-          fastMode: asrEngineCfg.fastMode !== false,
-          initialPrompt: buildInitialPromptForSeg(seg)
-        });
+        let localRes = null;
+        try {
+          localRes = await transcribeViaLocalBridge({
+            dramaName: currentDramaName === "__default__" ? "" : currentDramaName,
+            fileName: v.name || (v.file && v.file.name) || "",
+            relPath: v.relPath || v.rel_path || "",
+            epCode: (curEp && curEp.ep_code) || "",
+            fileSize: (v.file && v.file.size) || 0,
+            language: reqLang,
+            model: reqModel,
+            fastMode: reqFast,
+            initialPrompt: reqPrompt
+          });
+        } catch (_pathErr) {
+          // Path wasn't found under host roots (e.g. external drive or nested folder) -> upload extracted 16kHz PCM directly!
+          if (!localBridgeAvailable) throw _pathErr;
+          if (isCur()) {
+            transStatusEl.textContent = `🎧 正在提取音轨并直传本机 faster-whisper...`;
+          }
+          extractedCache = await extractMono16kAudio(v.file);
+          if (isStale()) return;
+          if (extractedCache.noAudio || !extractedCache.audio) {
+            entry.status = "done";
+            entry.items = [];
+            if (isCur()) {
+              transStatusEl.textContent = extractedCache.silentSkipped
+                ? "ℹ️ 静默或无有效对白，已跳过 Whisper 识别"
+                : "ℹ️ 当前视频无音轨（静音镜头）";
+              renderDialogues();
+              updateActiveDialogue();
+            }
+            return;
+          }
+          localRes = await transcribePcmViaLocalBridge(extractedCache.audio, {
+            language: reqLang,
+            model: reqModel,
+            fastMode: reqFast,
+            initialPrompt: reqPrompt
+          });
+        }
         if (isStale()) return;
         usedLocal = true;
         if (localRes.skippedSilence) {
@@ -582,7 +662,7 @@ async function runLiveTranscribe(seg, { force = false, prefetch = false } = {}) 
     }
 
     if (!usedLocal) {
-      const extracted = await extractMono16kAudio(v.file);
+      const extracted = extractedCache || await extractMono16kAudio(v.file);
       if (isStale()) return;
       if (extracted.noAudio || !extracted.audio) {
         entry.status = "done";
@@ -598,11 +678,24 @@ async function runLiveTranscribe(seg, { force = false, prefetch = false } = {}) 
       }
 
       if (isCur()) {
-        transStatusEl.textContent = `🎧 85Hz 降噪提取完毕 (${extracted.duration.toFixed(1)}s)，Whisper 识别中...`;
+        transStatusEl.textContent = `🎧 85Hz 降噪提取完毕 (${extracted.duration.toFixed(1)}s)，浏览器 Whisper 识别中...`;
       }
 
-      const res = await enqueueTranscribe(extracted.audio, extracted.duration, asrLangSel.value || "auto");
-      if (isStale()) return;
+      let res;
+      const audioBackupForRetry = !mirrorEl.checked ? new Float32Array(extracted.audio) : null;
+      try {
+        res = await enqueueTranscribe(extracted.audio, extracted.duration, reqLang, isStale);
+      } catch (workerErr) {
+        if (!isStale() && audioBackupForRetry && !mirrorEl.checked) {
+          if (isCur()) {
+            transStatusEl.textContent = `🌐 主通道受阻，自动切换国内镜像重试 Whisper 识别...`;
+          }
+          res = await enqueueTranscribe(audioBackupForRetry, extracted.duration, reqLang, isStale, true);
+        } else {
+          throw workerErr;
+        }
+      }
+      if (isStale() || (res && res.skippedStale)) return;
 
       entry.items = (res.items || []).map((it) => ({ ...it, trMap: {} }));
       entry.elapsed = res.elapsed || 0;
@@ -610,13 +703,14 @@ async function runLiveTranscribe(seg, { force = false, prefetch = false } = {}) 
       entry.status = "done";
     }
 
+    let trStats = { translatedCount: entry.items.length, totalCount: entry.items.length };
     if (subSourceSel.value !== "ext_raw" && entry.items.length) {
       if (isCur()) {
         transStatusEl.textContent = `🌐 已识别 ${entry.items.length} 句，正在批量翻译...`;
         renderDialogues();
         updateActiveDialogue();
       }
-      await translateLiveEntry(entry, targetLangSel.value, { force });
+      trStats = await translateLiveEntry(entry, targetLangSel.value, { force });
       if (isStale()) return;
     }
 
@@ -628,7 +722,11 @@ async function runLiveTranscribe(seg, { force = false, prefetch = false } = {}) 
       const devLbl = entry.device === "local-ct2"
         ? "本机 CTranslate2"
         : (entry.device === "webgpu" ? "WebGPU" : "WASM");
-      transStatusEl.textContent = `✅ 听译完成（${entry.items.length}句 · ${entry.elapsed}s · ${devLbl}）`;
+      if (subSourceSel.value !== "ext_raw" && entry.items.length && trStats.translatedCount < entry.items.length) {
+        transStatusEl.textContent = `⚠️ 已识别 ${entry.items.length} 句，翻译仅成功 ${trStats.translatedCount}/${entry.items.length} 句（可点「🎧 重听」或 🌐 重试）`;
+      } else {
+        transStatusEl.textContent = `✅ 听译完成（${entry.items.length}句 · ${entry.elapsed}s · ${devLbl}）`;
+      }
       renderDialogues();
       updateActiveDialogue();
       syncVideoVttTrack(entry.items, subSourceSel.value);
@@ -647,7 +745,10 @@ async function runLiveTranscribe(seg, { force = false, prefetch = false } = {}) 
 }
 
 function prefetchNextSegment() {
-  if (!["live", "compare", "ext_raw"].includes(subSourceSel.value)) return;
+  const curEp = DATA[curEpIdx];
+  const curSeg = curEp && curEp.segments ? curEp.segments[curSegIdx] : null;
+  const curHasScript = Boolean(curSeg && curSeg.dialogues && curSeg.dialogues.length);
+  if (!["live", "compare", "ext_raw"].includes(subSourceSel.value) && curHasScript) return;
   const crossEp = Boolean(document.getElementById("cross-ep") && document.getElementById("cross-ep").checked);
   const candidates = [];
   for (let ei = curEpIdx; ei < DATA.length && candidates.length < 3; ei++) {
@@ -656,7 +757,10 @@ function prefetchNextSegment() {
     const segs = (ep && ep.segments) || [];
     const startSi = ei === curEpIdx ? curSegIdx + 1 : 0;
     for (let si = startSi; si < segs.length && candidates.length < 3; si++) {
-      if (segs[si] && segs[si].available) candidates.push(segs[si]);
+      const cand = segs[si];
+      if (!cand || !cand.available) continue;
+      if (subSourceSel.value === "script" && cand.dialogues && cand.dialogues.length) continue;
+      candidates.push(cand);
     }
   }
   if (!candidates.length) return;
@@ -1039,7 +1143,8 @@ function renderDialogues() {
   const sameSeg = segKey === lastRenderedDlgSegKey;
   const prevScrollTop = sameSeg ? dlgBox.scrollTop : 0;
   const liveEntry = getLiveEntry(seg);
-  const showLive = ["live", "compare", "ext_raw"].includes(subSource);
+  const hasScriptDialogues = Boolean(seg.dialogues && seg.dialogues.length);
+  const showLive = ["live", "compare", "ext_raw"].includes(subSource) || !hasScriptDialogues;
   let html = "";
 
   if (showLive) {
@@ -1342,7 +1447,8 @@ function updateActiveDialogue({ forceScroll = false, instantScroll = false, time
   const dur = (Number.isFinite(player.duration) && player.duration > 0) ? player.duration : (seg.duration || 1);
   const ratio = Math.min(1, Math.max(0, t / dur));
   const liveEntry = getLiveEntry(seg);
-  const useLive = ["live", "compare", "ext_raw"].includes(subSource);
+  const hasScriptDialogues = Boolean(seg.dialogues && seg.dialogues.length);
+  const useLive = ["live", "compare", "ext_raw"].includes(subSource) || !hasScriptDialogues;
   const useScript = subSource === "script" || subSource === "compare" || !useLive;
 
   let activeIdx = -1;
@@ -1518,7 +1624,8 @@ function selectEpisode(epIdx, segIdx = 0) {
   saveProjectPosition(currentDramaName, curEpIdx, curSegIdx);
   loadCurrent();
   const seg = DATA[curEpIdx].segments[curSegIdx];
-  if (seg && seg.available && ["live", "compare", "ext_raw"].includes(subSourceSel.value)) {
+  const needsLiveAsr = ["live", "compare", "ext_raw"].includes(subSourceSel.value) || !(seg && seg.dialogues && seg.dialogues.length);
+  if (seg && seg.available && needsLiveAsr) {
     runLiveTranscribe(seg, { force: false, prefetch: false });
   }
   if (["script", "compare"].includes(subSourceSel.value)) {
@@ -1539,7 +1646,8 @@ function selectSegment(segIdx) {
   }
   loadCurrent();
   const seg = DATA[curEpIdx].segments[curSegIdx];
-  if (seg && seg.available && ["live", "compare", "ext_raw"].includes(subSourceSel.value)) {
+  const needsLiveAsr = ["live", "compare", "ext_raw"].includes(subSourceSel.value) || !(seg && seg.dialogues && seg.dialogues.length);
+  if (seg && seg.available && needsLiveAsr) {
     runLiveTranscribe(seg, { force: false, prefetch: false });
   }
 }
@@ -1819,6 +1927,12 @@ async function loadEntries(entries, rootLabel = "", { persistSource = null, exis
       }
     });
   });
+  const hasAnyScript = DATA.some((ep) => (ep.segments || []).some((seg) => seg.dialogues && seg.dialogues.length));
+  if (subSourceSel.value === "script" && !hasAnyScript) {
+    subSourceSel.value = "live";
+    try { localStorage.setItem(KEYS.subSource, "live"); } catch (_e) {}
+    showOsd("🎧 本剧无外挂剧本，已自动开启实时听译");
+  }
   updateNoteCounts();
   document.getElementById("app-title").textContent = `《${currentDramaName}》实时听译审片`;
   document.title = `《${currentDramaName}》实时听译审片`;
@@ -2128,7 +2242,12 @@ document.getElementById("btn-preload-model").onclick = () => {
 document.getElementById("btn-retranscribe").onclick = () => {
   const ep = DATA[curEpIdx];
   const seg = ep && ep.segments ? ep.segments[curSegIdx] : null;
-  if (seg) runLiveTranscribe(seg, { force: true, prefetch: false });
+  if (!seg) return;
+  if (subSourceSel.value === "script") {
+    subSourceSel.value = (seg.dialogues && seg.dialogues.length) ? "compare" : "live";
+    try { localStorage.setItem(KEYS.subSource, subSourceSel.value); } catch (_e) {}
+  }
+  runLiveTranscribe(seg, { force: true, prefetch: false });
 };
 
 document.getElementById("btn-export-srt").onclick = () => {
@@ -4105,6 +4224,10 @@ function runShortcutAction(actionId) {
       const ep = DATA[curEpIdx];
       const seg = ep && ep.segments ? ep.segments[curSegIdx] : null;
       if (seg) {
+        if (subSourceSel.value === "script") {
+          subSourceSel.value = (seg.dialogues && seg.dialogues.length) ? "compare" : "live";
+          try { localStorage.setItem(KEYS.subSource, subSourceSel.value); } catch (_e) {}
+        }
         runLiveTranscribe(seg, { force: true, prefetch: false });
         showOsd("🎧 重新听译当前场");
       }
@@ -4739,8 +4862,8 @@ function updateJyProjectAndDupHints() {
   }
 }
 
-async function refreshJianyingHealth(preferredProj = "") {
-  const res = await checkJianyingBridge({ timeoutMs: 3500 });
+async function refreshJianyingHealth(preferredProj = "", { timeoutMs = 3500 } = {}) {
+  const res = await checkJianyingBridge({ timeoutMs });
   jyHealthData = res;
   const online = Boolean(res && res.online);
   jyDotEl.className = `jy-dot ${online ? "online" : "offline"}`;
@@ -6381,9 +6504,7 @@ btnJyOfflineZip.onclick = async () => {
   }
 };
 
-if (wasBridgeSeenBefore()) {
-  refreshJianyingHealth();
-}
+ensureBridgeHealthChecked();
 
 updateStats();
 loadCurrent();

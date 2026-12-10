@@ -194,6 +194,40 @@ export async function transcribeViaLocalBridge(payload) {
   }
 }
 
+export async function transcribePcmViaLocalBridge(
+  float32Audio,
+  { language = "auto", model = "base", fastMode = true, initialPrompt = "" } = {}
+) {
+  if (!float32Audio || !float32Audio.byteLength) {
+    return { ok: true, engine: `faster-whisper-${model}`, model, cues: [], skippedSilence: true, elapsedMs: 0 };
+  }
+  const qs = new URLSearchParams();
+  if (language && language !== "auto") qs.set("language", String(language));
+  qs.set("model", String(model || "base"));
+  qs.set("fastMode", fastMode ? "1" : "0");
+  if (initialPrompt) qs.set("initialPrompt", String(initialPrompt).slice(0, 220));
+
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 90000);
+  try {
+    const resp = await fetch(`${JY_BRIDGE_URL}/api/transcribe-pcm?${qs.toString()}`, {
+      method: "POST",
+      mode: "cors",
+      headers: { "Content-Type": "application/octet-stream" },
+      body: new Uint8Array(float32Audio.buffer, float32Audio.byteOffset, float32Audio.byteLength),
+      signal: ctrl.signal
+    });
+    const data = await resp.json().catch(() => null);
+    if (!resp.ok || !data || !data.ok) {
+      throw new Error((data && data.error) || `本机 PCM 转写返回 HTTP ${resp.status}`);
+    }
+    markBridgeSeen(true);
+    return data;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 export function loadBatchRenderSettings(projectName) {
   const key = `${JY_BATCH_RENDER_PREFIX}${encodeURIComponent(String(projectName || "__default__"))}`;
   try {

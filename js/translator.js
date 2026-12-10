@@ -11,13 +11,19 @@ try {
   transCache = JSON.parse(localStorage.getItem(TRANS_CACHE_KEY) || "{}");
 } catch (_e) {}
 
-function isSuspiciousTranslation(orig, tr, tl) {
+export function isSuspiciousTranslation(orig, tr, tl) {
   const o = String(orig || "").trim();
   const t = String(tr || "").trim();
   if (!t) return true;
   if (/\uFFFD|<html|<body/i.test(t)) return true;
   if (String(tl || "").startsWith("zh")) {
-    const isLatinMultiWord = /^[A-Za-zÀ-ÖØ-öø-ÿ0-9\s.,!?'"¿¡:;()-]+$/.test(o) && o.length >= 12 && o.includes(" ");
+    const hasForeignLetters = /[A-Za-zÀ-ÖØ-öø-ÿ\u0400-\u04ff\u3040-\u30ff\uac00-\ud7af]/.test(o);
+    const isShortCode = /^[A-Z0-9_-]{1,8}$/.test(o);
+    const hasChinese = /[\u4e00-\u9fff\u3400-\u4dbf]/.test(t);
+    if (hasForeignLetters && !isShortCode && o.length >= 3 && !hasChinese) {
+      return true;
+    }
+    const isLatinMultiWord = /^[A-Za-zÀ-ÖØ-öø-ÿ0-9\s.,!?'"¿¡:;()-]+$/.test(o) && o.length >= 8 && o.includes(" ");
     if (isLatinMultiWord && t.toLowerCase() === o.toLowerCase()) return true;
   }
   return false;
@@ -169,15 +175,41 @@ async function translateOneMyMemory(text, sl, tl) {
 }
 
 async function translateOneDirect(text, sl, tl) {
-  try {
-    return await translateOneGoogle(text, sl, tl);
-  } catch (_e1) {
-    try {
-      return await translateOneGoogle(text, sl, tl);
-    } catch (_e2) {
-      return await translateOneMyMemory(text, sl, tl);
+  const detectedGuess = detectClientLang(text);
+  const candidates = [];
+  if (sl && sl !== "auto") {
+    candidates.push(sl);
+  } else {
+    candidates.push("auto");
+    if (detectedGuess && detectedGuess !== "auto" && !isSameLanguage(detectedGuess, tl)) {
+      candidates.push(detectedGuess);
     }
   }
+  let best = null;
+  let lastErr = null;
+  for (const candSl of candidates) {
+    try {
+      const res = await translateOneGoogle(text, candSl, tl);
+      if (res && res.text && !isSuspiciousTranslation(text, res.text, tl)) {
+        return res;
+      }
+      if (res && res.text && !best) best = res;
+    } catch (e1) {
+      lastErr = e1;
+    }
+    try {
+      const memSl = candSl === "auto" ? (detectedGuess || "es") : candSl;
+      const resMem = await translateOneMyMemory(text, memSl, tl);
+      if (resMem && resMem.text && !isSuspiciousTranslation(text, resMem.text, tl)) {
+        return resMem;
+      }
+      if (resMem && resMem.text && !best) best = resMem;
+    } catch (e2) {
+      lastErr = e2;
+    }
+  }
+  if (best && !isSuspiciousTranslation(text, best.text, tl)) return best;
+  throw lastErr || new Error("Translation returned empty or non-target language");
 }
 
 function escapeRegExp(s) {
@@ -328,7 +360,7 @@ export async function translateTexts(texts, sl = "auto", tl = "zh-CN", opts = {}
       continue;
     }
     const key = `${cachePrefix}::${t}`;
-    if (!force && transCache[key] && transCache[key].text) {
+    if (!force && transCache[key] && transCache[key].text && !isSuspiciousTranslation(t, transCache[key].text, tl)) {
       map[t] = transCache[key];
     } else if (!missing.includes(t)) {
       missing.push(t);
@@ -344,11 +376,13 @@ export async function translateTexts(texts, sl = "auto", tl = "zh-CN", opts = {}
   let engine = "google";
   const saveRecord = (orig, rawTr, langVal) => {
     const unlocked = unlockGlossaryTerms(rawTr || orig, lockedByOrig[orig]?.replacements || []);
+    if (!rawTr || isSuspiciousTranslation(orig, unlocked, tl)) {
+      return false;
+    }
     const row = { text: unlocked, lang: langVal || detectedLang };
     map[orig] = row;
-    if (!isSuspiciousTranslation(orig, unlocked, tl)) {
-      transCache[`${cachePrefix}::${orig}`] = row;
-    }
+    transCache[`${cachePrefix}::${orig}`] = row;
+    return true;
   };
 
   if (llmConfig) {
@@ -358,56 +392,72 @@ export async function translateTexts(texts, sl = "auto", tl = "zh-CN", opts = {}
       if (llmRes && Array.isArray(llmRes.translations)) {
         detectedLang = llmRes.detectedLang || "";
         engine = llmRes.engine;
-        missing.forEach((orig, idx) => saveRecord(orig, llmRes.translations[idx], detectedLang));
+        const llmMissing = [];
+        missing.forEach((orig, idx) => {
+          if (!saveRecord(orig, llmRes.translations[idx], detectedLang)) llmMissing.push(orig);
+        });
         saveCache();
-        return { ok: true, detectedLang: detectedLang || detectClientLang(missing[0]) || "", map, engine };
+        if (!llmMissing.length) {
+          return { ok: true, detectedLang: detectedLang || detectClientLang(missing[0]) || "", map, engine };
+        }
       }
     } catch (_llmErr) {
       // Fall through cleanly to proxy / Google batch translation.
     }
   }
 
-  const proxyInputs = missing.map((orig) => lockedByOrig[orig].masked);
+  const remaining = missing.filter((orig) => !map[orig]);
+  const fallbackQueue = [];
+  const proxyInputs = remaining.map((orig) => lockedByOrig[orig].masked);
   const proxyRes = await translateBatchViaProxy(proxyInputs, sl, tl);
   if (proxyRes) {
     detectedLang = proxyRes.detectedLang || "";
     engine = proxyRes.engine;
-    missing.forEach((orig, idx) => saveRecord(orig, (proxyRes.translations && proxyRes.translations[idx]) || orig, detectedLang));
-    saveCache();
-    return { ok: true, detectedLang, map, engine };
-  }
-
-  // Batch missing lines into chunks <= 18 lines / <= 1350 chars to avoid N serial HTTP calls.
-  const chunks = [];
-  let curChunk = [];
-  let curChars = 0;
-  for (const orig of missing) {
-    const masked = lockedByOrig[orig].masked;
-    const cost = encodeURIComponent(masked).length + 16;
-    if (curChunk.length >= 18 || (curChunk.length > 0 && curChars + cost > 1350)) {
-      chunks.push(curChunk);
-      curChunk = [];
-      curChars = 0;
-    }
-    curChunk.push(orig);
-    curChars += cost;
-  }
-  if (curChunk.length) chunks.push(curChunk);
-
-  const fallbackQueue = [];
-  await Promise.all(chunks.map(async (chunkOrigs) => {
-    const maskedLines = chunkOrigs.map((o) => lockedByOrig[o].masked);
-    try {
-      const batchRes = await translateBatchGoogle(maskedLines, sl, tl);
-      if (batchRes && Array.isArray(batchRes.translations) && batchRes.translations.length === chunkOrigs.length) {
-        if (!detectedLang && batchRes.detectedLang) detectedLang = batchRes.detectedLang;
-        engine = batchRes.engine || "google-batch";
-        chunkOrigs.forEach((orig, idx) => saveRecord(orig, batchRes.translations[idx], detectedLang));
-        return;
+    remaining.forEach((orig, idx) => {
+      const trVal = proxyRes.translations && proxyRes.translations[idx];
+      if (!saveRecord(orig, trVal, detectedLang)) {
+        fallbackQueue.push(orig);
       }
-    } catch (_batchErr) {}
-    fallbackQueue.push(...chunkOrigs);
-  }));
+    });
+    if (!fallbackQueue.length) {
+      saveCache();
+      return { ok: true, detectedLang, map, engine };
+    }
+  } else {
+    const chunks = [];
+    let curChunk = [];
+    let curChars = 0;
+    for (const orig of remaining) {
+      const masked = lockedByOrig[orig].masked;
+      const cost = encodeURIComponent(masked).length + 16;
+      if (curChunk.length >= 18 || (curChunk.length > 0 && curChars + cost > 1350)) {
+        chunks.push(curChunk);
+        curChunk = [];
+        curChars = 0;
+      }
+      curChunk.push(orig);
+      curChars += cost;
+    }
+    if (curChunk.length) chunks.push(curChunk);
+
+    await Promise.all(chunks.map(async (chunkOrigs) => {
+      const maskedLines = chunkOrigs.map((o) => lockedByOrig[o].masked);
+      try {
+        const batchRes = await translateBatchGoogle(maskedLines, sl, tl);
+        if (batchRes && Array.isArray(batchRes.translations) && batchRes.translations.length === chunkOrigs.length) {
+          if (!detectedLang && batchRes.detectedLang) detectedLang = batchRes.detectedLang;
+          engine = batchRes.engine || "google-batch";
+          chunkOrigs.forEach((orig, idx) => {
+            if (!saveRecord(orig, batchRes.translations[idx], detectedLang)) {
+              fallbackQueue.push(orig);
+            }
+          });
+          return;
+        }
+      } catch (_batchErr) {}
+      fallbackQueue.push(...chunkOrigs);
+    }));
+  }
 
   let nextIdx = 0;
   let lastError = "";
@@ -435,10 +485,14 @@ export async function translateTexts(texts, sl = "auto", tl = "zh-CN", opts = {}
   }
 
   saveCache();
-  if (!Object.keys(map).length && lastError) {
+  const translatedCount = list.filter((x) => {
+    const s = String(x || "").trim();
+    return s && map[s] && map[s].text;
+  }).length;
+  if (!translatedCount && lastError) {
     return { ok: false, error: lastError, map, engine };
   }
-  return { ok: true, detectedLang: detectedLang || detectClientLang(missing[0]) || "", map, engine };
+  return { ok: translatedCount > 0, error: lastError, detectedLang: detectedLang || detectClientLang(missing[0]) || "", map, engine };
 }
 
 export async function translateOne(text, sl = "auto", tl = "zh-CN", opts = {}) {

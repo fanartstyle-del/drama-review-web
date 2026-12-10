@@ -26,41 +26,73 @@ function parsePort() {
   return parseInt(process.env.PORT || "8788", 10);
 }
 
+function detectServerLang(text) {
+  const s = String(text || "").trim();
+  if (!s) return "en";
+  if (/[\u3040-\u30ff]/.test(s)) return "ja";
+  if (/[\uac00-\ud7af]/.test(s)) return "ko";
+  if (/[\u0400-\u04ff]/.test(s)) return "ru";
+  if (/[¿¡ñÑáéíóúüÁÉÍÓÚÜ]/.test(s)) return "es";
+  if (/[çÇàâêîôûéèùëïü]/.test(s)) return "fr";
+  if (/[ãõÃÕêô]/.test(s)) return "pt";
+  return "en";
+}
+
+function isBadZhResult(orig, tr, tl) {
+  if (!tr) return true;
+  if (!String(tl || "").startsWith("zh")) return false;
+  const o = String(orig || "").trim();
+  const hasForeign = /[A-Za-zÀ-ÖØ-öø-ÿ\u0400-\u04ff\u3040-\u30ff\uac00-\ud7af]/.test(o);
+  const isCode = /^[A-Z0-9_-]{1,8}$/.test(o);
+  return hasForeign && !isCode && o.length >= 3 && !/[\u4e00-\u9fff\u3400-\u4dbf]/.test(tr);
+}
+
 async function translateGoogle(text, sl, tl) {
   const ua = { "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36" };
-  const url1 =
-    "https://translate.googleapis.com/translate_a/single?client=gtx" +
-    `&sl=${encodeURIComponent(sl || "auto")}` +
-    `&tl=${encodeURIComponent(tl || "zh-CN")}` +
-    "&dt=t" +
-    `&q=${encodeURIComponent(text)}`;
-  try {
-    const r = await fetch(url1, { headers: ua });
-    if (!r.ok) throw new Error(`Google HTTP ${r.status}`);
-    const data = await r.json();
-    const translated = Array.isArray(data && data[0])
-      ? data[0].map((p) => (Array.isArray(p) && p[0] ? String(p[0]) : "")).join("").trim()
-      : "";
-    const detectedLang = (Array.isArray(data) && typeof data[2] === "string") ? data[2] : "";
-    return { translated: translated || text, detectedLang };
-  } catch (_err) {
-    const url2 =
-      "https://clients5.google.com/translate_a/t?client=dict-chrome-ex" +
-      `&sl=${encodeURIComponent(sl || "auto")}` +
+  const langCandidates = sl && sl !== "auto" ? [sl] : ["auto", detectServerLang(text)];
+  for (const candSl of langCandidates) {
+    const url1 =
+      "https://translate.googleapis.com/translate_a/single?client=gtx" +
+      `&sl=${encodeURIComponent(candSl)}` +
       `&tl=${encodeURIComponent(tl || "zh-CN")}` +
+      "&dt=t" +
       `&q=${encodeURIComponent(text)}`;
-    const r2 = await fetch(url2, { headers: ua });
-    if (!r2.ok) throw new Error(`Google-c5 HTTP ${r2.status}`);
-    const data2 = await r2.json();
-    if (Array.isArray(data2) && Array.isArray(data2[0])) {
-      const tr2 = String(data2[0][0] || "").trim();
-      const det2 = typeof data2[0][1] === "string" ? data2[0][1] : "";
-      if (tr2) return { translated: tr2, detectedLang: det2 };
-    } else if (Array.isArray(data2) && typeof data2[0] === "string") {
-      return { translated: data2[0].trim() || text, detectedLang: sl || "" };
+    try {
+      const r = await fetch(url1, { headers: ua });
+      if (!r.ok) throw new Error(`Google HTTP ${r.status}`);
+      const data = await r.json();
+      const translated = Array.isArray(data && data[0])
+        ? data[0].map((p) => (Array.isArray(p) && p[0] ? String(p[0]) : "")).join("").trim()
+        : "";
+      const detectedLang = (Array.isArray(data) && typeof data[2] === "string") ? data[2] : "";
+      if (translated && !isBadZhResult(text, translated, tl)) {
+        return { translated, detectedLang };
+      }
+      throw new Error("Google returned non-target language");
+    } catch (_err) {
+      const url2 =
+        "https://clients5.google.com/translate_a/t?client=dict-chrome-ex" +
+        `&sl=${encodeURIComponent(candSl)}` +
+        `&tl=${encodeURIComponent(tl || "zh-CN")}` +
+        `&q=${encodeURIComponent(text)}`;
+      const r2 = await fetch(url2, { headers: ua });
+      if (!r2.ok) continue;
+      const data2 = await r2.json();
+      let tr2 = "";
+      let det2 = "";
+      if (Array.isArray(data2) && Array.isArray(data2[0])) {
+        tr2 = String(data2[0][0] || "").trim();
+        det2 = typeof data2[0][1] === "string" ? data2[0][1] : "";
+      } else if (Array.isArray(data2) && typeof data2[0] === "string") {
+        tr2 = data2[0].trim();
+        det2 = candSl === "auto" ? "" : candSl;
+      }
+      if (tr2 && !isBadZhResult(text, tr2, tl)) {
+        return { translated: tr2, detectedLang: det2 };
+      }
     }
-    throw _err;
   }
+  throw new Error("Google failed to return target translation");
 }
 
 async function translateMyMemory(text, sl, tl) {
