@@ -37,7 +37,7 @@ import {
   transcribePcmViaLocalBridge,
   transcribeViaLocalBridge,
   wasBridgeSeenBefore
-} from "./jianying-bridge.js?v=3.7";
+} from "./jianying-bridge.js?v=3.8";
 import {
   parseFileEntries,
   readEntriesFromDataTransfer,
@@ -4983,9 +4983,12 @@ const jyConnAdvEl = document.getElementById("jy-conn-adv");
 const jyBridgeUrlInputEl = document.getElementById("jy-bridge-url-input");
 const btnJyApplyBridgeUrl = document.getElementById("btn-jy-apply-bridge-url");
 const jyProjectSelectEl = document.getElementById("jy-project-select");
+const btnJyImportReload = document.getElementById("btn-jy-import-reload");
 const jyProjectNameWrapEl = document.getElementById("jy-project-name-wrap");
 const jyProjectNameEl = document.getElementById("jy-project-name");
 const jyProjectHintEl = document.getElementById("jy-project-hint");
+const jyReplaceExistingWrapEl = document.getElementById("jy-replace-existing-wrap");
+const jyReplaceExistingEl = document.getElementById("jy-replace-existing");
 const jyTimelineSelectWrapEl = document.getElementById("jy-timeline-select-wrap");
 const jyTimelineSelectEl = document.getElementById("jy-timeline-select");
 const jyNewTlWrapEl = document.getElementById("jy-new-tl-wrap");
@@ -5110,8 +5113,40 @@ function getEffectiveJyProjectName() {
   return (jyProjectNameEl.value || "").trim() || currentDramaName || "短剧工程";
 }
 
-function populateJyTimelineSelect(preserveValue = "") {
+function isJyReplaceExistingEnabled() {
+  return Boolean(jyReplaceExistingEl && jyReplaceExistingEl.checked);
+}
+
+function syncJyReplaceToggleUi() {
+  const matched = getMatchedJyProject();
+  const isExistingSelected = Boolean(matched && jyProjectSelectEl && jyProjectSelectEl.value === matched.name);
+  if (jyReplaceExistingWrapEl) {
+    jyReplaceExistingWrapEl.hidden = !isExistingSelected;
+    jyReplaceExistingWrapEl.classList.toggle("active", isExistingSelected && isJyReplaceExistingEnabled());
+  }
+}
+
+function findMatchingExistingTimeline(details, epCode, epNum, allowNonEmpty = false, usedIds = null) {
+  const list = Array.isArray(details) ? details : [];
+  const codeLow = String(epCode || "").trim().toLowerCase();
+  const candidates = list.filter((d) => {
+    if (!d || (usedIds && usedIds.has(d.id))) return false;
+    return allowNonEmpty || Boolean(d.likelyEmpty);
+  });
+  if (codeLow) {
+    const exact = candidates.find((d) => String(d.name || "").trim().toLowerCase() === codeLow);
+    if (exact) return exact;
+  }
+  if (epNum > 0) {
+    const byNum = candidates.find((d) => extractOrderNumber(d.name) === epNum);
+    if (byNum) return byNum;
+  }
+  return null;
+}
+
+function populateJyTimelineSelect(preserveValue = "", { autoMatchReplace = false } = {}) {
   if (!jyTimelineSelectEl || !jyTimelineSelectWrapEl) return;
+  syncJyReplaceToggleUi();
   const matched = getMatchedJyProject();
   const isExistingSelected = Boolean(matched && jyProjectSelectEl && jyProjectSelectEl.value === matched.name);
   if (!isExistingSelected) {
@@ -5124,6 +5159,7 @@ function populateJyTimelineSelect(preserveValue = "") {
   }
 
   jyTimelineSelectWrapEl.hidden = false;
+  const replaceOn = isJyReplaceExistingEnabled();
   const details = Array.isArray(matched.timelineDetails) && matched.timelineDetails.length
     ? matched.timelineDetails
     : (matched.timelines || []).map((name, i) => ({ id: name, name, sizeBytes: 0, likelyEmpty: false, isMain: i === 0 }));
@@ -5132,15 +5168,27 @@ function populateJyTimelineSelect(preserveValue = "") {
     '<option value="__append__">➕ 新建时间线页签（追加到末尾）</option>' +
     details.map((d) => {
       const sz = d.sizeBytes > 1024 ? `${Math.round(d.sizeBytes / 1024)} KB` : `${d.sizeBytes || 0} B`;
-      const stateTag = d.likelyEmpty ? "⬜ 空白" : `🎞 已有内容 · ${sz}`;
       const mainTag = d.isMain ? " [主线]" : "";
+      if (!replaceOn && !d.likelyEmpty) {
+        return `<option value="${escHtml(d.id)}" disabled>🔒 已有内容（勾选上方“替换”解锁）· ${escHtml(d.name)}${mainTag} · ${sz}</option>`;
+      }
+      const stateTag = d.likelyEmpty ? "⬜ 空白" : `🔁 替换 · ${sz}`;
       return `<option value="${escHtml(d.id)}">${stateTag} · ${escHtml(d.name)}${mainTag}</option>`;
     }).join("");
-  if (prev !== "__append__" && details.some((d) => d.id === prev)) {
-    jyTimelineSelectEl.value = prev;
-  } else {
-    jyTimelineSelectEl.value = "__append__";
+
+  let nextVal = "__append__";
+  const prevItem = prev !== "__append__" ? details.find((d) => d.id === prev) : null;
+  if (prevItem && (replaceOn || prevItem.likelyEmpty)) {
+    nextVal = prevItem.id;
+  } else if (autoMatchReplace && replaceOn) {
+    const ep = DATA[curEpIdx];
+    const epCode = (ep && ep.ep_code) || `EP${String((ep && ep.ep) || curEpIdx + 1).padStart(2, "0")}`;
+    const epNum = Number((ep && ep.ep) || extractOrderNumber(epCode) || curEpIdx + 1);
+    const hit = findMatchingExistingTimeline(details, epCode, epNum, true);
+    if (hit) nextVal = hit.id;
   }
+  jyTimelineSelectEl.value = nextVal;
+
   const appendMode = jyTimelineSelectEl.value === "__append__";
   if (jyNewTlWrapEl) jyNewTlWrapEl.hidden = !appendMode;
   if (jyDupPolicyWrapEl) jyDupPolicyWrapEl.hidden = !appendMode;
@@ -5168,7 +5216,7 @@ function populateJyProjectSelect(preferredName = "") {
     jyProjectSelectEl.value = "__new__";
     if (jyProjectNameWrapEl) jyProjectNameWrapEl.hidden = false;
   }
-  populateJyTimelineSelect();
+  populateJyTimelineSelect("", { autoMatchReplace: isJyReplaceExistingEnabled() });
 }
 
 function updateJyProjectAndDupHints() {
@@ -5208,7 +5256,7 @@ function updateJyProjectAndDupHints() {
       } else {
         const hitName = (hitTl && hitTl.name) || jyTimelineSelectEl.value;
         const szTxt = hitTl && hitTl.sizeBytes ? `（${Math.round(hitTl.sizeBytes / 1024)} KB）` : "";
-        jyDupHintEl.textContent = `⚠️ 「${hitName}」已有剪辑内容${szTxt}：导入会替换该时间线内容（旧文件自动备份到 jyedit_meta/backups）。`;
+        jyDupHintEl.textContent = `🔁 将原地替换已有时间线「${hitName}」${szTxt}（保留原页签顺序，旧版自动备份至 jyedit_meta/backups，可随时点右上角「恢复备份」还原）。`;
         jyDupHintEl.classList.add("warn");
       }
       return;
@@ -5387,13 +5435,20 @@ function computeBatchTimelineAssignments() {
   const matched = getMatchedJyProject();
   const isExisting = Boolean(matched && jyProjectSelectEl && jyProjectSelectEl.value === matched.name);
   const mapMode = jyBatchMapModeEl ? jyBatchMapModeEl.value : "smart_empty";
+  const replaceOn = isJyReplaceExistingEnabled();
   const details = isExisting && Array.isArray(matched.timelineDetails) ? matched.timelineDetails : [];
   const emptySlots = details.filter((d) => d.likelyEmpty);
   const usedIds = new Set();
 
   jyBatchEpisodes.forEach((item) => {
-    if (item.manualTarget && isExisting && details.some((d) => d.id === item.targetTimelineId)) {
-      if (item.targetTimelineId !== "__append__") usedIds.add(item.targetTimelineId);
+    if (item.manualTarget && isExisting && item.targetTimelineId !== "__append__") {
+      const hit = details.find((d) => d.id === item.targetTimelineId);
+      if (hit && (replaceOn || hit.likelyEmpty)) {
+        usedIds.add(hit.id);
+      } else {
+        item.manualTarget = false;
+        item.targetTimelineId = "__append__";
+      }
     }
   });
 
@@ -5408,13 +5463,22 @@ function computeBatchTimelineAssignments() {
     const epCode = (ep && ep.ep_code) || `EP${String(item.epIdx + 1).padStart(2, "0")}`;
     const epNum = Number((ep && ep.ep) || extractOrderNumber(epCode) || item.epIdx + 1);
 
+    if (mapMode === "smart_replace") {
+      const hitAny = findMatchingExistingTimeline(details, epCode, epNum, replaceOn, usedIds);
+      if (hitAny) {
+        item.targetTimelineId = hitAny.id;
+        usedIds.add(hitAny.id);
+      } else {
+        item.targetTimelineId = "__append__";
+      }
+      return;
+    }
+
     if (mapMode === "smart_empty") {
-      const exactMatch = details.find(
-        (d) => !usedIds.has(d.id) && (d.name.toUpperCase() === epCode.toUpperCase() || (d.likelyEmpty && extractOrderNumber(d.name) === epNum))
-      );
-      if (exactMatch) {
-        item.targetTimelineId = exactMatch.id;
-        usedIds.add(exactMatch.id);
+      const hitEmpty = findMatchingExistingTimeline(details, epCode, epNum, false, usedIds);
+      if (hitEmpty) {
+        item.targetTimelineId = hitEmpty.id;
+        usedIds.add(hitEmpty.id);
       } else {
         item.targetTimelineId = "__append__";
       }
@@ -5497,10 +5561,13 @@ function renderJyBatchEpList() {
   const matched = getMatchedJyProject();
   const isExisting = Boolean(matched && jyProjectSelectEl && jyProjectSelectEl.value === matched.name);
   const details = isExisting && Array.isArray(matched.timelineDetails) ? matched.timelineDetails : [];
+  const replaceOn = isJyReplaceExistingEnabled();
 
   let selEps = 0;
   let totalKeptClips = 0;
   let totalMissingLive = 0;
+  let replaceTargetCnt = 0;
+  let appendTargetCnt = 0;
 
   jyBatchEpListEl.innerHTML = jyBatchEpisodes.map((item, idx) => {
     const ep = DATA[item.epIdx];
@@ -5514,6 +5581,9 @@ function renderJyBatchEpList() {
       selEps++;
       totalKeptClips += filteredClips.length;
       totalMissingLive += subStats.missingLiveCnt;
+      const targetDetail = details.find((d) => d.id === item.targetTimelineId);
+      if (targetDetail && !targetDetail.likelyEmpty) replaceTargetCnt++;
+      else if (!targetDetail) appendTargetCnt++;
     }
 
     let subBadge = "";
@@ -5530,8 +5600,11 @@ function renderJyBatchEpList() {
     const tlOpts =
       `<option value="__append__">➕ 新建「${escHtml(epCode)}」</option>` +
       details.map((d) => {
-        const tag = d.likelyEmpty ? "⬜ 空白" : "🎞 已有";
         const sel = item.targetTimelineId === d.id ? "selected" : "";
+        if (!replaceOn && !d.likelyEmpty) {
+          return `<option value="${escHtml(d.id)}" disabled>🔒 已有 · ${escHtml(d.name)}</option>`;
+        }
+        const tag = d.likelyEmpty ? "⬜ 空白" : "🔁 替换";
         return `<option value="${escHtml(d.id)}" ${sel}>${tag} · ${escHtml(d.name)}</option>`;
       }).join("");
 
@@ -5544,8 +5617,9 @@ function renderJyBatchEpList() {
       `</div></div>`;
   }).join("") || '<div style="font-size:12px;color:var(--muted);padding:8px">当前剧集暂无可批量导出的分集。</div>';
 
+  const replaceNote = replaceTargetCnt > 0 ? ` · 🔁 其中 ${replaceTargetCnt} 集将原地替换已有时间线` : "";
   const missingNote = totalMissingLive > 0 ? ` · ⚠️ 所选含 ${totalMissingLive} 镜未实听（可用上方「🎧 补齐缺失听译」）` : " · 🎧 所选分集实听齐全";
-  jyBatchSummaryEl.textContent = `已选 ${selEps}/${jyBatchEpisodes.length} 集 · 共 ${totalKeptClips} 镜将被依次写入同工程对应时间线${selEps ? missingNote : ""}`;
+  jyBatchSummaryEl.textContent = `已选 ${selEps}/${jyBatchEpisodes.length} 集 · 共 ${totalKeptClips} 镜将被依次写入同工程对应时间线${replaceNote}${selEps ? missingNote : ""}`;
 
   jyBatchEpListEl.querySelectorAll(".jy-ep-chk").forEach((chk) => {
     chk.onchange = () => {
@@ -5581,6 +5655,7 @@ function persistJyModalSettings() {
     excludeUnresolved: jyExcludeUnresolvedEl.checked,
     autoRefreshJianying: jyAutoRefreshEl ? jyAutoRefreshEl.checked : true,
     autoAudio: jyAutoAudioEl ? jyAutoAudioEl.checked : false,
+    replaceExistingTimeline: isJyReplaceExistingEnabled(),
     mediaRoot: jyMediaRootEl.value.trim()
   });
 }
@@ -5741,6 +5816,11 @@ function openJianyingModal() {
   jyExcludeUnresolvedEl.checked = Boolean(saved.excludeUnresolved);
   if (jyAutoRefreshEl) jyAutoRefreshEl.checked = saved.autoRefreshJianying !== false;
   if (jyAutoAudioEl) jyAutoAudioEl.checked = Boolean(saved.autoAudio);
+  if (jyReplaceExistingEl) jyReplaceExistingEl.checked = Boolean(saved.replaceExistingTimeline);
+  if (jyBatchMapModeEl) {
+    jyBatchMapModeEl.value = saved.replaceExistingTimeline ? "smart_replace" : "smart_empty";
+  }
+  syncJyReplaceToggleUi();
   jyMediaRootEl.value = saved.mediaRoot || "";
   jyResultBoxEl.hidden = true;
   jyResultBoxEl.innerHTML = "";
@@ -6429,9 +6509,16 @@ if (btnJyRenderCancel) btnJyRenderCancel.onclick = () => runBatchRenderControl("
 if (btnJyRenderRetry) btnJyRenderRetry.onclick = () => runBatchRenderControl("retry_failed", "正在仅重试失败集数");
 if (jyBatchMapModeEl) {
   jyBatchMapModeEl.onchange = () => {
+    if (jyBatchMapModeEl.value === "smart_replace" && jyReplaceExistingEl && !jyReplaceExistingEl.checked) {
+      jyReplaceExistingEl.checked = true;
+      syncJyReplaceToggleUi();
+      populateJyTimelineSelect("", { autoMatchReplace: true });
+      updateJyProjectAndDupHints();
+    }
     jyBatchEpisodes.forEach((x) => { x.manualTarget = false; });
     computeBatchTimelineAssignments();
     renderJyBatchEpList();
+    persistJyModalSettings();
   };
 }
 const btnBatchAll = document.getElementById("btn-jy-batch-all");
@@ -6660,11 +6747,58 @@ if (btnJyBackups && jyBackupsPanelEl) {
 });
 if (jyProjectSelectEl) {
   jyProjectSelectEl.onchange = () => {
-    populateJyTimelineSelect("__append__");
+    populateJyTimelineSelect("", { autoMatchReplace: isJyReplaceExistingEnabled() });
     persistJyModalSettings();
     updateJyProjectAndDupHints();
     computeBatchTimelineAssignments();
     renderJyBatchEpList();
+    if (jyBackupsPanelEl && !jyBackupsPanelEl.hidden) {
+      loadAndRenderJyBackups();
+    }
+  };
+}
+if (btnJyImportReload) {
+  btnJyImportReload.onclick = async () => {
+    btnJyImportReload.disabled = true;
+    const orig = btnJyImportReload.textContent;
+    btnJyImportReload.textContent = "⏳ 刷新中";
+    try {
+      const preferred = jyProjectSelectEl && jyProjectSelectEl.value !== "__new__" ? jyProjectSelectEl.value : "";
+      const res = await refreshJianyingHealth(preferred);
+      const cnt = getAvailableJyProjects().length;
+      if (res && res.online) {
+        showOsd(`🔄 已刷新剪映草稿：共识别 ${cnt} 个工程`);
+      } else if (cnt > 0) {
+        showOsd(`🔄 已刷新本地直读草稿：共 ${cnt} 个工程`);
+      } else {
+        showOsd("⚠️ 未检测到本地剪映桥接，可点「📂 选本地草稿目录」直接读取");
+      }
+    } finally {
+      btnJyImportReload.disabled = false;
+      btnJyImportReload.textContent = orig;
+    }
+  };
+}
+if (jyReplaceExistingEl) {
+  jyReplaceExistingEl.onchange = () => {
+    const replaceOn = isJyReplaceExistingEnabled();
+    syncJyReplaceToggleUi();
+    if (replaceOn) {
+      populateJyTimelineSelect("", { autoMatchReplace: true });
+      if (jyBatchMapModeEl && (jyBatchMapModeEl.value === "smart_empty" || jyBatchMapModeEl.value === "sequential_empty")) {
+        jyBatchMapModeEl.value = "smart_replace";
+      }
+    } else {
+      populateJyTimelineSelect("__append__", { autoMatchReplace: false });
+      if (jyBatchMapModeEl && jyBatchMapModeEl.value === "smart_replace") {
+        jyBatchMapModeEl.value = "smart_empty";
+      }
+      jyBatchEpisodes.forEach((x) => { x.manualTarget = false; });
+    }
+    computeBatchTimelineAssignments();
+    renderJyBatchEpList();
+    updateJyProjectAndDupHints();
+    persistJyModalSettings();
   };
 }
 if (jyTimelineSelectEl) {

@@ -7,7 +7,7 @@
 <title>短剧实时听译审片台 · 纯浏览器网页版</title>
 <link rel="icon" type="image/svg+xml" href="./icon.svg">
 <link rel="manifest" href="./manifest.json">
-<link rel="stylesheet" href="./styles.css?v=3.7">
+<link rel="stylesheet" href="./styles.css?v=3.8">
 </head>
 <body>
 <div id="drama-review-app">
@@ -644,15 +644,23 @@
         <div class="settings-title">📁 剪映工程、多时间线与字幕轨</div>
         <label class="settings-slider">
           <span>目标剪映草稿工程</span>
-          <select id="jy-project-select">
-            <option value="__new__">✨ 新建剪映草稿工程</option>
-          </select>
+          <div style="display:flex;gap:6px;align-items:center">
+            <select id="jy-project-select" style="flex:1;min-width:0">
+              <option value="__new__">✨ 新建剪映草稿工程</option>
+            </select>
+            <button type="button" id="btn-jy-import-reload" title="重新检测本机剪映并刷新草稿工程与时间线列表">🔄 刷新</button>
+          </div>
         </label>
         <label class="settings-slider" id="jy-project-name-wrap">
           <span>新草稿工程名称（同剧自动追加新时间线）</span>
           <input type="text" id="jy-project-name" class="settings-input" placeholder="例如：石油大亨的囚爱">
         </label>
         <div id="jy-project-hint" class="jy-field-hint">首次导出将新建剪映草稿工程；同剧后续集自动追加时间线。</div>
+
+        <label class="chk jy-replace-toggle" id="jy-replace-existing-wrap" hidden title="开启后可在单集或批量导入时直接原地替换工程里已有的时间线内容（旧版自动备份，随时可还原）；不勾选则保护已有时间线不被覆盖">
+          <input type="checkbox" id="jy-replace-existing">
+          <span>🔁 替换已有项目时间线（可选 · 原地覆盖并自动备份旧版）</span>
+        </label>
 
         <div id="jy-single-tl-section">
           <label class="settings-slider" id="jy-timeline-select-wrap" hidden>
@@ -675,6 +683,7 @@
             <span>批量时间线分配方式</span>
             <select id="jy-batch-map-mode">
               <option value="smart_empty" selected>✨ 智能按集号匹配空白时间线（未匹配则追加）</option>
+              <option value="smart_replace">🔁 按集号匹配并替换已有时间线（含已有内容，未匹配则追加）</option>
               <option value="sequential_empty">📑 按顺序依次填入现有空白时间线</option>
               <option value="append_ep">➕ 全部按集号（EP01/EP02...）追加新建时间线</option>
             </select>
@@ -1067,6 +1076,6 @@
   </div>
 </div>
 
-<script type="module" src="./js/app.js?v=3.7"></script>
+<script type="module" src="./js/app.js?v=3.8"></script>
 </body>
 </html>
