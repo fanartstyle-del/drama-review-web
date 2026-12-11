@@ -173,6 +173,36 @@ header {
   background: rgba(245, 158, 11, 0.12);
 }
 
+.full-trans-pill {
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-weight: 500;
+  white-space: nowrap;
+  transition: border-color 0.15s ease, color 0.15s ease, opacity 0.15s ease;
+}
+.full-trans-pill[hidden] { display: none; }
+.full-trans-pill.running {
+  color: var(--accent-text, #93c5fd);
+  border-color: color-mix(in srgb, var(--accent) 50%, transparent);
+  background: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--accent) 26%, transparent) var(--pct, 0%),
+    var(--panel-2) var(--pct, 0%)
+  );
+}
+.full-trans-pill.paused {
+  color: #fbbf24;
+  border-color: rgba(245, 158, 11, 0.48);
+  background: rgba(245, 158, 11, 0.12);
+}
+.full-trans-pill.done {
+  color: var(--ok);
+  border-color: rgba(46, 204, 113, 0.42);
+  background: rgba(46, 204, 113, 0.12);
+}
+
 .toolbar {
   display: flex;
   align-items: center;
@@ -449,6 +479,25 @@ body.cinema-mode .detail-pane {
 .ep-badge { font-size: 11px; color: var(--muted); }
 .ep-badge.full { color: var(--ok); }
 .ep-badge.partial { color: var(--warn); }
+.ep-right-meta { display: inline-flex; align-items: center; gap: 4px; flex-shrink: 0; }
+.ep-trans-badge {
+  font-size: 10px;
+  line-height: 1;
+  padding: 2px 5px;
+  border-radius: 999px;
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  color: var(--muted);
+}
+.ep-trans-badge.done {
+  color: var(--ok);
+  border-color: rgba(46, 204, 113, 0.45);
+  background: rgba(46, 204, 113, 0.12);
+}
+.ep-trans-badge.partial {
+  color: var(--accent-text, #93c5fd);
+  border-color: color-mix(in srgb, var(--accent) 45%, transparent);
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+}
 .ep-flag-dot {
   display: inline-block;
   width: 7px;

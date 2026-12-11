@@ -7,7 +7,7 @@
 <title>短剧实时听译审片台 · 纯浏览器网页版</title>
 <link rel="icon" type="image/svg+xml" href="./icon.svg">
 <link rel="manifest" href="./manifest.json">
-<link rel="stylesheet" href="./styles.css?v=7.5">
+<link rel="stylesheet" href="./styles.css?v=7.6">
 </head>
 <body>
 <div id="drama-review-app">
@@ -18,6 +18,7 @@
         <span id="app-title">短剧实时听译审片台</span>
         <span class="pill" id="global-stats">未加载剧集</span>
         <span class="pill" id="whisper-status" title="浏览器端 Whisper 模型与翻译引擎状态">⚪ Whisper 未载入</span>
+        <button type="button" class="pill full-trans-pill" id="full-drama-trans-pill" hidden title="全剧实时后台听译进度，点击可暂停或继续">⚡ 全剧翻译 0/0</button>
         <span class="pill ok pill-subtle" id="privacy-pill" title="所有视频与音轨均在你的本地浏览器内存解析与听译，绝不上传服务器">🔒 100% 本地</span>
       </div>
       <div class="header-utils">
@@ -227,7 +228,7 @@
       <div class="seg-list-bar notranslate" translate="no">
         <span>本集分场</span>
         <div style="display:flex;align-items:center;gap:6px">
-          <button type="button" id="btn-pretranslate-ep" class="dlg-follow-jump" title="后台低并发预识别并翻译本集全部分场，切镜 0ms 秒出">⚡ 预译本集</button>
+          <button type="button" id="btn-pretranslate-ep" class="dlg-follow-jump" title="自动后台实时听译全剧所有集数与分场，点击可暂停/继续">⚡ 全剧翻译</button>
           <label class="chk" title="仅显示标记了重跑或存在未解决审批批注的分场">
             <input type="checkbox" id="filter-issues-only"> 仅看问题镜头 <span id="filter-issues-count"></span>
           </label>
@@ -364,6 +365,9 @@
             <input type="checkbox" id="use-mirror"> 国内镜像
           </label>
         </div>
+        <label class="chk" title="拖入或打开新剧集后，立即自动在后台逐集实时识别并翻译全剧所有分场">
+          <input type="checkbox" id="chk-auto-full-drama-trans" checked> ⚡ 导入剧集后自动实时翻译全剧
+        </label>
         <div id="asr-local-hint" style="font-size:11.5px;color:var(--muted)">检测本机引擎状态中...</div>
         <div class="settings-row">
           <button id="btn-preload-model" type="button">⚡ 预载模型</button>
@@ -1129,6 +1133,6 @@
   </div>
 </div>
 
-<script type="module" src="./js/app.js?v=7.5"></script>
+<script type="module" src="./js/app.js?v=7.6"></script>
 </body>
 </html>

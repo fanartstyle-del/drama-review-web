@@ -148,7 +148,13 @@ const redoStack = [];
 const MAX_UNDO_STEPS = 30;
 const localPrefetchInFlight = new Set();
 const dramaUsePcmDirect = new Set();
+const AUTO_FULL_DRAMA_TRANS_KEY = "drama_web_auto_full_trans_v1";
 let epPretransJob = null;
+let fullDramaTransJob = null;
+let fullDramaSessionSeq = 0;
+let fullDramaStartTimer = null;
+let fullDramaUiRefreshTimer = null;
+let lastJyBatchRefreshMs = 0;
 let epFilterMode = "all";
 let editingCueKey = null;
 let abCompareActive = false;
@@ -173,6 +179,24 @@ const subSourceSel = document.getElementById("sub-source");
 const subModeSel = document.getElementById("sub-mode");
 const targetLangSel = document.getElementById("target-lang");
 const asrLangSel = document.getElementById("asr-lang");
+const btnPretranslateEpEl = document.getElementById("btn-pretranslate-ep");
+const fullDramaTransPillEl = document.getElementById("full-drama-trans-pill");
+const chkAutoFullDramaTransEl = document.getElementById("chk-auto-full-drama-trans");
+
+function isAutoFullDramaTransEnabled() {
+  try {
+    return localStorage.getItem(AUTO_FULL_DRAMA_TRANS_KEY) !== "0";
+  } catch (_e) {
+    return true;
+  }
+}
+
+function setAutoFullDramaTransEnabled(enabled) {
+  try {
+    localStorage.setItem(AUTO_FULL_DRAMA_TRANS_KEY, enabled ? "1" : "0");
+  } catch (_e) {}
+  if (chkAutoFullDramaTransEl) chkAutoFullDramaTransEl.checked = Boolean(enabled);
+}
 const modelSel = document.getElementById("whisper-model");
 const mirrorEl = document.getElementById("use-mirror");
 const speedSel = document.getElementById("speed-sel");
@@ -539,6 +563,7 @@ function syncAdvancedAsrSettingsUi() {
   if (llmBaseUrlEl) llmBaseUrlEl.value = (llmTranslateCfg && llmTranslateCfg.baseUrl) || "https://api.deepseek.com/v1";
   if (llmModelEl) llmModelEl.value = (llmTranslateCfg && llmTranslateCfg.model) || "deepseek-chat";
   if (llmApiKeyEl) llmApiKeyEl.value = (llmTranslateCfg && llmTranslateCfg.apiKey) || "";
+  if (chkAutoFullDramaTransEl) chkAutoFullDramaTransEl.checked = isAutoFullDramaTransEnabled();
   updateLocalAsrHint();
 }
 
@@ -651,6 +676,7 @@ async function runLiveTranscribe(seg, { force = false, prefetch = false } = {}) 
           syncVideoVttTrack(entry.items, subSourceSel.value);
           prefetchNextSegment();
         }
+        scheduleFullDramaProgressUiSync();
         return;
       }
     }
@@ -852,6 +878,7 @@ async function runLiveTranscribe(seg, { force = false, prefetch = false } = {}) 
       updateActiveDialogue();
       syncVideoVttTrack(entry.items, subSourceSel.value);
     }
+    scheduleFullDramaProgressUiSync();
   } catch (err) {
     if (isStale()) return;
     entry.status = "error";
@@ -861,10 +888,12 @@ async function runLiveTranscribe(seg, { force = false, prefetch = false } = {}) 
       renderDialogues();
       updateActiveDialogue();
     }
+    scheduleFullDramaProgressUiSync();
   }
 }
 
 function prefetchNextSegment() {
+  if (fullDramaTransJob && fullDramaTransJob.running && !fullDramaTransJob.paused) return;
   const curEp = DATA[curEpIdx];
   const curSeg = curEp && curEp.segments ? curEp.segments[curSegIdx] : null;
   const curHasScript = Boolean(curSeg && curSeg.dialogues && curSeg.dialogues.length);
@@ -1032,18 +1061,20 @@ function renderSidebar() {
     shown++;
     const div = document.createElement("div");
     div.className = "ep-item" + (idx === curEpIdx ? " active" : "");
+    div.dataset.epIdx = String(idx);
     const hasFlag = ep.segments.some((s) => flags[s.segment_id]);
     const openApCount = approvals.filter((a) => !a.resolved && (a.epCode === ep.ep_code || ep.segments.some((s) => s.segment_id === a.segmentId))).length;
     const badgeCls = ep.ready_segments === ep.total_segments ? "full" : (ep.ready_segments > 0 ? "partial" : "");
     div.innerHTML =
       `<span><span class="ep-status-dot ${revState}" title="${revState === "approved" ? "已审通过" : (revState === "issue" ? "有待修问题" : "待审中")}"></span>${escHtml(ep.ep_code)}${hasFlag ? '<span class="ep-flag-dot"></span>' : ""}${openApCount ? `<span class="ep-ap-dot">💬${openApCount}</span>` : ""}</span>` +
-      `<span class="ep-badge ${badgeCls}">${ep.ready_segments}/${ep.total_segments}</span>`;
+      `<span class="ep-right-meta"><span class="ep-trans-badge" data-ep-trans="${idx}" hidden></span><span class="ep-badge ${badgeCls}">${ep.ready_segments}/${ep.total_segments}</span></span>`;
     div.onclick = () => selectEpisode(idx, 0);
     epListEl.appendChild(div);
   });
   if (DATA.length && shown === 0) {
     epListEl.innerHTML = '<div style="font-size:11.5px;color:var(--muted);padding:8px">当前筛选条件下暂无分集。</div>';
   }
+  if (typeof updateSidebarTransBadges === "function") updateSidebarTransBadges();
 }
 
 document.querySelectorAll("#ep-filter-pills .ep-f-btn").forEach((btn) => {
@@ -2011,6 +2042,7 @@ async function deleteDramasByIds(ids, { alsoClearNotes = false } = {}) {
   await refreshLibraryUI();
 
   if (removedActive) {
+    if (typeof cancelFullDramaTranslation === "function") cancelFullDramaTranslation();
     activeObjectUrls.forEach((u) => { try { URL.revokeObjectURL(u); } catch (_e) {} });
     activeObjectUrls = [];
     liveCache = {};
@@ -2042,7 +2074,8 @@ async function deleteDramasByIds(ids, { alsoClearNotes = false } = {}) {
 }
 
 async function loadEntries(entries, rootLabel = "", { persistSource = null, existingDramaId = "", skipSave = false } = {}) {
-  if (typeof cancelEpisodePretranslate === "function") cancelEpisodePretranslate();
+  if (typeof cancelFullDramaTranslation === "function") cancelFullDramaTranslation();
+  else if (typeof cancelEpisodePretranslate === "function") cancelEpisodePretranslate();
   const parsed = await parseFileEntries(entries, rootLabel);
   if (!parsed.ok) {
     alert(parsed.error || "未能解析出视频文件");
@@ -2131,6 +2164,9 @@ async function loadEntries(entries, rootLabel = "", { persistSource = null, exis
     if (savedPos.seg >= 0 && savedPos.seg < sLen) startSeg = savedPos.seg;
   }
   selectEpisode(startEp >= 0 ? startEp : 0, startSeg);
+  if (typeof scheduleAutoFullDramaTranslation === "function") {
+    scheduleAutoFullDramaTranslation({ delayMs: 280 });
+  }
   return true;
 }
 
@@ -2426,6 +2462,9 @@ targetLangSel.onchange = async () => {
     await translateScriptDialoguesIfNeeded();
   }
   loadCurrent(true);
+  if (isAutoFullDramaTransEnabled() && DATA.length) {
+    scheduleAutoFullDramaTranslation({ delayMs: 120 });
+  }
 };
 
 asrLangSel.onchange = () => {
@@ -2434,6 +2473,9 @@ asrLangSel.onchange = () => {
   const seg = ep && ep.segments ? ep.segments[curSegIdx] : null;
   if (seg && ["live", "compare", "ext_raw"].includes(subSourceSel.value)) {
     runLiveTranscribe(seg, { force: false, prefetch: false });
+  }
+  if (isAutoFullDramaTransEnabled() && DATA.length) {
+    scheduleAutoFullDramaTranslation({ delayMs: 180 });
   }
 };
 
@@ -4975,73 +5017,425 @@ function runShortcutAction(actionId) {
   }
 }
 
-const btnPretranslateEpEl = document.getElementById("btn-pretranslate-ep");
-
-function cancelEpisodePretranslate() {
-  if (epPretransJob) {
-    epPretransJob.cancelled = true;
-    epPretransJob = null;
+function isSegmentLiveReadyForTarget(seg, tl) {
+  if (!seg || !seg.available) return true;
+  const ex = liveCache[getLiveKey(seg)];
+  if (!ex || ex.status !== "done") return false;
+  if (subSourceSel.value === "ext_raw") return true;
+  const target = tl || targetLangSel.value || "zh-CN";
+  for (const it of ex.items || []) {
+    if (!it || !it.text) continue;
+    const tr = it.trMap && it.trMap[target];
+    if (!tr || isSuspiciousTranslation(it.text, tr, target)) return false;
   }
-  if (btnPretranslateEpEl) {
-    btnPretranslateEpEl.textContent = "⚡ 预译本集";
-    btnPretranslateEpEl.classList.remove("active");
-  }
+  return true;
 }
 
-async function toggleEpisodePretranslate() {
-  if (epPretransJob) {
-    cancelEpisodePretranslate();
-    showOsd("⏹ 已停止后台预译本集");
-    return;
-  }
-  const ep = DATA[curEpIdx];
-  if (!ep || !Array.isArray(ep.segments) || !ep.segments.length) {
-    showOsd("ℹ️ 请先加载剧集视频后再预译");
-    return;
-  }
-  await ensureBridgeHealthChecked();
-  const pending = ep.segments.filter((s) => {
-    if (!s || !s.available) return false;
-    const ex = liveCache[getLiveKey(s)];
-    return !(ex && ex.status === "done");
-  });
-  if (!pending.length) {
-    showOsd("✅ 本集所有分场均已完成听译缓存");
-    return;
-  }
-  const job = { cancelled: false, total: pending.length, done: 0 };
-  epPretransJob = job;
-  const updateBtn = () => {
-    if (!btnPretranslateEpEl || epPretransJob !== job) return;
-    btnPretranslateEpEl.textContent = `⏹ 预译中 ${job.done}/${job.total}`;
-    btnPretranslateEpEl.classList.add("active");
-  };
-  updateBtn();
-  const workersCount = canUseLocalAsr() ? 2 : 1;
-  let cursor = 0;
-  async function worker() {
-    while (!job.cancelled && epPretransJob === job && cursor < pending.length) {
-      const seg = pending[cursor++];
-      try {
-        await runLiveTranscribe(seg, { force: false, prefetch: true });
-      } catch (_err) {}
-      job.done++;
-      updateBtn();
+function getFullDramaTransStats(tl) {
+  const target = tl || targetLangSel.value || "zh-CN";
+  let total = 0;
+  let done = 0;
+  let loading = 0;
+  for (const ep of DATA) {
+    for (const seg of (ep && ep.segments) || []) {
+      if (!seg || !seg.available) continue;
+      total++;
+      const ex = liveCache[getLiveKey(seg)];
+      if (ex && ex.status === "loading") loading++;
+      else if (isSegmentLiveReadyForTarget(seg, target)) done++;
     }
   }
-  await Promise.all(Array.from({ length: Math.min(workersCount, pending.length) }, () => worker()));
-  if (epPretransJob === job) {
-    const finishedCount = job.done;
-    cancelEpisodePretranslate();
-    showOsd(`⚡ 本集后台预译完成（已处理 ${finishedCount} 场，切换镜号零等待）`);
+  return { total, done, loading };
+}
+
+function updateSidebarTransBadges() {
+  if (!epListEl) return;
+  const tl = targetLangSel.value || "zh-CN";
+  epListEl.querySelectorAll(".ep-trans-badge[data-ep-trans]").forEach((badge) => {
+    const idx = parseInt(badge.dataset.epTrans, 10);
+    const ep = DATA[idx];
+    if (!ep || !Array.isArray(ep.segments)) {
+      badge.hidden = true;
+      return;
+    }
+    let ready = 0;
+    let done = 0;
+    for (const seg of ep.segments) {
+      if (!seg || !seg.available) continue;
+      ready++;
+      if (isSegmentLiveReadyForTarget(seg, tl)) done++;
+    }
+    if (!ready || done === 0) {
+      badge.hidden = true;
+      return;
+    }
+    badge.hidden = false;
+    if (done >= ready) {
+      badge.className = "ep-trans-badge done";
+      badge.textContent = "🎧✓";
+      badge.title = `${ep.ep_code || ""} 全场实时翻译已完成 (${done}/${ready})`;
+    } else {
+      badge.className = "ep-trans-badge partial";
+      badge.textContent = `🎧${done}/${ready}`;
+      badge.title = `${ep.ep_code || ""} 已完成实时翻译 ${done}/${ready} 场`;
+    }
+  });
+}
+
+function updateFullDramaTransUi() {
+  const tl = targetLangSel.value || "zh-CN";
+  const stats = getFullDramaTransStats(tl);
+  const job = fullDramaTransJob;
+  const pct = stats.total > 0 ? Math.min(100, Math.round((stats.done * 100) / stats.total)) : 0;
+
+  if (fullDramaTransPillEl) {
+    if (!DATA.length || !stats.total) {
+      fullDramaTransPillEl.hidden = true;
+      fullDramaTransPillEl.className = "pill full-trans-pill";
+    } else if (job && job.running && !job.paused) {
+      fullDramaTransPillEl.hidden = false;
+      fullDramaTransPillEl.className = "pill full-trans-pill running";
+      fullDramaTransPillEl.style.setProperty("--pct", `${Math.max(4, pct)}%`);
+      const epTag = job.currentEpCode ? `${job.currentEpCode} · ` : "";
+      fullDramaTransPillEl.textContent = `⚡ 全剧翻译中 ${epTag}${stats.done}/${stats.total} (${pct}%)`;
+      fullDramaTransPillEl.title = "后台正在实时听译并翻译全剧所有集数，点击可暂停";
+    } else if (job && job.paused) {
+      fullDramaTransPillEl.hidden = false;
+      fullDramaTransPillEl.className = "pill full-trans-pill paused";
+      fullDramaTransPillEl.style.removeProperty("--pct");
+      fullDramaTransPillEl.textContent = `⏸ 全剧翻译已暂停 ${stats.done}/${stats.total}`;
+      fullDramaTransPillEl.title = "点击继续后台实时翻译剩余集数";
+    } else if (stats.done >= stats.total) {
+      fullDramaTransPillEl.hidden = false;
+      fullDramaTransPillEl.className = "pill full-trans-pill done";
+      fullDramaTransPillEl.style.removeProperty("--pct");
+      fullDramaTransPillEl.textContent = `✅ 全剧已译 ${stats.done}/${stats.total} 场`;
+      fullDramaTransPillEl.title = "全剧所有集数与分场均已完成实时翻译缓存";
+    } else if (stats.done > 0) {
+      fullDramaTransPillEl.hidden = false;
+      fullDramaTransPillEl.className = "pill full-trans-pill paused";
+      fullDramaTransPillEl.style.removeProperty("--pct");
+      fullDramaTransPillEl.textContent = `⚡ 全剧已译 ${stats.done}/${stats.total}（点此继续）`;
+      fullDramaTransPillEl.title = "点击在后台补全其余集数的实时翻译";
+    } else {
+      fullDramaTransPillEl.hidden = true;
+    }
+  }
+
+  if (btnPretranslateEpEl) {
+    if (job && job.running && !job.paused) {
+      btnPretranslateEpEl.textContent = `⏹ 全剧翻译 ${stats.done}/${stats.total}`;
+      btnPretranslateEpEl.classList.add("active");
+    } else if (job && job.paused) {
+      btnPretranslateEpEl.textContent = `▶ 继续全剧 (${stats.done}/${stats.total})`;
+      btnPretranslateEpEl.classList.remove("active");
+    } else if (stats.total > 0 && stats.done >= stats.total) {
+      btnPretranslateEpEl.textContent = "✅ 全剧已译";
+      btnPretranslateEpEl.classList.remove("active");
+    } else {
+      btnPretranslateEpEl.textContent = "⚡ 全剧翻译";
+      btnPretranslateEpEl.classList.remove("active");
+    }
   }
 }
 
-if (btnPretranslateEpEl) btnPretranslateEpEl.onclick = toggleEpisodePretranslate;
+function scheduleFullDramaProgressUiSync() {
+  if (fullDramaUiRefreshTimer) return;
+  fullDramaUiRefreshTimer = setTimeout(() => {
+    fullDramaUiRefreshTimer = null;
+    updateSidebarTransBadges();
+    updateFullDramaTransUi();
+    if (jyModalEl && !jyModalEl.hidden && jyExportMode === "batch") {
+      const now = Date.now();
+      if (now - lastJyBatchRefreshMs > 450) {
+        lastJyBatchRefreshMs = now;
+        if (typeof renderJyBatchEpList === "function") renderJyBatchEpList();
+      }
+    }
+  }, 120);
+}
+
+function cancelFullDramaTranslation() {
+  if (fullDramaStartTimer) {
+    clearTimeout(fullDramaStartTimer);
+    fullDramaStartTimer = null;
+  }
+  fullDramaSessionSeq++;
+  if (fullDramaTransJob) {
+    fullDramaTransJob.cancelled = true;
+    fullDramaTransJob.running = false;
+    fullDramaTransJob = null;
+  }
+  epPretransJob = null;
+  updateSidebarTransBadges();
+  updateFullDramaTransUi();
+}
+
+function pauseFullDramaTranslation() {
+  if (!fullDramaTransJob || !fullDramaTransJob.running) return;
+  fullDramaSessionSeq++;
+  fullDramaTransJob.cancelled = true;
+  fullDramaTransJob.running = false;
+  fullDramaTransJob.paused = true;
+  epPretransJob = null;
+  updateFullDramaTransUi();
+  showOsd("⏸ 已暂停后台全剧实时翻译（再次点击即可续传）");
+}
+
+function pickNextFullDramaTarget(attemptedKeys, tl) {
+  if (!Array.isArray(DATA) || !DATA.length) return null;
+  const order = [];
+  const startEp = Math.max(0, Math.min(DATA.length - 1, curEpIdx));
+  const curSegs = (DATA[startEp] && DATA[startEp].segments) || [];
+  const startSeg = Math.max(0, Math.min(Math.max(0, curSegs.length - 1), curSegIdx));
+
+  // Dynamic priority: active segment onward -> later episodes -> earlier episodes -> earlier segments in active ep
+  for (let si = startSeg; si < curSegs.length; si++) {
+    order.push({ epIdx: startEp, ep: DATA[startEp], seg: curSegs[si] });
+  }
+  for (let ei = startEp + 1; ei < DATA.length; ei++) {
+    for (const seg of (DATA[ei] && DATA[ei].segments) || []) {
+      order.push({ epIdx: ei, ep: DATA[ei], seg });
+    }
+  }
+  for (let ei = 0; ei < startEp; ei++) {
+    for (const seg of (DATA[ei] && DATA[ei].segments) || []) {
+      order.push({ epIdx: ei, ep: DATA[ei], seg });
+    }
+  }
+  for (let si = 0; si < startSeg; si++) {
+    order.push({ epIdx: startEp, ep: DATA[startEp], seg: curSegs[si] });
+  }
+
+  let sawLoading = false;
+  for (const item of order) {
+    const seg = item.seg;
+    if (!seg || !seg.available) continue;
+    const key = getLiveKey(seg);
+    if (attemptedKeys.has(key)) continue;
+    if (isSegmentLiveReadyForTarget(seg, tl)) continue;
+    const ex = liveCache[key];
+    if (ex && ex.status === "loading") {
+      sawLoading = true;
+      continue;
+    }
+    return { ...item, key };
+  }
+  return sawLoading ? { deferredLoading: true } : null;
+}
+
+async function translateAllDramaScriptDialogues(job, tl) {
+  const texts = [];
+  const seen = new Set();
+  for (const ep of DATA) {
+    for (const seg of (ep && ep.segments) || []) {
+      for (const d of (seg && seg.dialogues) || []) {
+        if (!d || !d.es) continue;
+        const cached = d.trMap && d.trMap[tl];
+        const hasZh = tl === "zh-CN" && d.zh && !isSuspiciousTranslation(d.es, d.zh, "zh-CN");
+        if ((!cached || isSuspiciousTranslation(d.es, cached, tl)) && !hasZh && !seen.has(d.es)) {
+          seen.add(d.es);
+          texts.push(d.es);
+        }
+      }
+    }
+  }
+  if (!texts.length) return;
+  const BATCH = 40;
+  for (let i = 0; i < texts.length; i += BATCH) {
+    if (job.cancelled || fullDramaSessionSeq !== job.session) return;
+    const chunk = texts.slice(i, i + BATCH);
+    try {
+      const res = await translateTexts(chunk, "auto", tl, getTranslateOpts());
+      if (job.cancelled || fullDramaSessionSeq !== job.session) return;
+      if (res && res.ok && res.map) {
+        let curTouched = false;
+        const curEp = DATA[curEpIdx];
+        const curSeg = curEp && curEp.segments ? curEp.segments[curSegIdx] : null;
+        for (const ep of DATA) {
+          for (const seg of (ep && ep.segments) || []) {
+            for (const d of (seg && seg.dialogues) || []) {
+              const hit = res.map[d.es];
+              if (hit && hit.text) {
+                if (!d.trMap) d.trMap = {};
+                d.trMap[tl] = hit.text;
+                if (seg === curSeg) curTouched = true;
+              }
+            }
+          }
+        }
+        if (curTouched) {
+          renderDialogues();
+          updateActiveDialogue();
+        }
+      }
+    } catch (_e) {}
+  }
+}
+
+async function startFullDramaTranslation({ auto = false } = {}) {
+  if (!DATA.length) {
+    if (!auto) showOsd("ℹ️ 请先拖入或打开剧集后再开始全剧翻译");
+    return;
+  }
+  if (fullDramaStartTimer) {
+    clearTimeout(fullDramaStartTimer);
+    fullDramaStartTimer = null;
+  }
+  if (fullDramaTransJob && fullDramaTransJob.running) {
+    return;
+  }
+  if (asrEngineCfg.engine !== "browser") {
+    await ensureBridgeHealthChecked();
+  }
+  const tl = targetLangSel.value || "zh-CN";
+  const initialStats = getFullDramaTransStats(tl);
+  if (!initialStats.total) return;
+
+  const session = ++fullDramaSessionSeq;
+  const job = {
+    session,
+    running: true,
+    paused: false,
+    cancelled: false,
+    currentEpCode: (DATA[curEpIdx] && DATA[curEpIdx].ep_code) || "",
+    done: initialStats.done,
+    total: initialStats.total
+  };
+  fullDramaTransJob = job;
+  epPretransJob = job;
+  updateFullDramaTransUi();
+
+  if (auto && initialStats.done < initialStats.total) {
+    showOsd(`⚡ 已自动开启后台全剧实时翻译（${DATA.length} 集 · 共 ${initialStats.total} 场）`);
+  }
+
+  // Stage 1: Batch-translate all external script / SRT lines across the entire drama immediately
+  if (subSourceSel.value !== "ext_raw") {
+    await translateAllDramaScriptDialogues(job, tl);
+  }
+  if (job.cancelled || fullDramaSessionSeq !== session) return;
+
+  // Stage 2: Continuous dynamic-priority audio transcription + translation across every episode
+  const attemptedKeys = new Set();
+  const workersCount = canUseLocalAsr() ? 2 : 1;
+
+  async function worker() {
+    while (!job.cancelled && fullDramaSessionSeq === session && fullDramaTransJob === job) {
+      const activeTl = targetLangSel.value || "zh-CN";
+      const pick = pickNextFullDramaTarget(attemptedKeys, activeTl);
+      if (!pick) break;
+      if (pick.deferredLoading) {
+        await new Promise((r) => setTimeout(r, 250));
+        continue;
+      }
+
+      const { ep, seg, key } = pick;
+      attemptedKeys.add(key);
+      job.currentEpCode = (ep && ep.ep_code) || "";
+      updateFullDramaTransUi();
+
+      try {
+        const existing = liveCache[key];
+        if (existing && existing.status === "done") {
+          if (subSourceSel.value !== "ext_raw") {
+            await translateLiveEntry(existing, activeTl, { force: false });
+            const v = getActiveVersion(seg);
+            const idbKey = v && v.file ? buildTranscriptCacheKey(v.file, asrLangSel.value || "auto", modelSel.value) : "";
+            if (idbKey) await idbPutTranscript(idbKey, existing);
+          }
+          const ce = DATA[curEpIdx];
+          const cs = ce && ce.segments ? ce.segments[curSegIdx] : null;
+          if (cs && getLiveKey(cs) === key) {
+            renderDialogues();
+            updateActiveDialogue();
+            syncVideoVttTrack(existing.items, subSourceSel.value);
+          }
+        } else {
+          await runLiveTranscribe(seg, { force: false, prefetch: true });
+        }
+      } catch (_err) {}
+
+      if (job.cancelled || fullDramaSessionSeq !== session) return;
+      const latest = getFullDramaTransStats(targetLangSel.value || "zh-CN");
+      job.done = latest.done;
+      job.total = latest.total;
+      scheduleFullDramaProgressUiSync();
+      // Yield briefly to keep UI scrolling & video frame scrubbing silky smooth
+      await new Promise((r) => setTimeout(r, 35));
+    }
+  }
+
+  await Promise.all(Array.from({ length: workersCount }, () => worker()));
+
+  if (job.cancelled || fullDramaSessionSeq !== session || fullDramaTransJob !== job) return;
+  job.running = false;
+  job.paused = false;
+  epPretransJob = null;
+  updateSidebarTransBadges();
+  updateFullDramaTransUi();
+  if (jyModalEl && !jyModalEl.hidden && jyExportMode === "batch" && typeof renderJyBatchEpList === "function") {
+    renderJyBatchEpList();
+  }
+  const finalStats = getFullDramaTransStats(targetLangSel.value || "zh-CN");
+  if (!auto && finalStats.total > 0) {
+    showOsd(`✅ 全剧实时听译完成（${DATA.length} 集 · ${finalStats.done}/${finalStats.total} 场）`);
+  } else if (auto && finalStats.total > 0 && finalStats.done >= finalStats.total && initialStats.done < initialStats.total) {
+    showOsd(`✅ 全剧已自动完成实时翻译（${DATA.length} 集 · ${finalStats.done} 场）`);
+  }
+}
+
+function scheduleAutoFullDramaTranslation({ delayMs = 280 } = {}) {
+  if (!isAutoFullDramaTransEnabled() || !DATA.length) return;
+  if (fullDramaStartTimer) clearTimeout(fullDramaStartTimer);
+  const snapSeq = ++fullDramaSessionSeq;
+  if (fullDramaTransJob) {
+    fullDramaTransJob.cancelled = true;
+    fullDramaTransJob.running = false;
+    fullDramaTransJob = null;
+  }
+  fullDramaStartTimer = setTimeout(() => {
+    fullDramaStartTimer = null;
+    if (fullDramaSessionSeq !== snapSeq || !DATA.length || !isAutoFullDramaTransEnabled()) return;
+    startFullDramaTranslation({ auto: true });
+  }, delayMs);
+}
+
+function toggleFullDramaTranslation() {
+  if (fullDramaTransJob && fullDramaTransJob.running && !fullDramaTransJob.paused) {
+    pauseFullDramaTranslation();
+  } else {
+    startFullDramaTranslation({ auto: false });
+  }
+}
+
+function cancelEpisodePretranslate() {
+  cancelFullDramaTranslation();
+}
+
+function toggleEpisodePretranslate() {
+  toggleFullDramaTranslation();
+}
+
+if (btnPretranslateEpEl) btnPretranslateEpEl.onclick = toggleFullDramaTranslation;
+if (fullDramaTransPillEl) fullDramaTransPillEl.onclick = toggleFullDramaTranslation;
+if (chkAutoFullDramaTransEl) {
+  chkAutoFullDramaTransEl.checked = isAutoFullDramaTransEnabled();
+  chkAutoFullDramaTransEl.onchange = () => {
+    const on = chkAutoFullDramaTransEl.checked;
+    setAutoFullDramaTransEnabled(on);
+    if (on && DATA.length && !(fullDramaTransJob && fullDramaTransJob.running)) {
+      startFullDramaTranslation({ auto: true });
+      showOsd("⚡ 已开启导入剧集后自动实时翻译全剧");
+    } else if (!on) {
+      showOsd("已关闭自动实时翻译全剧（仍可随时点「⚡ 全剧翻译」手动启动）");
+    }
+  };
+}
 
 const QUICK_COMMANDS = [
   { key: "cmd_guide", title: "📖 打开全板块操作说明", desc: "分 6 大板块速查导入、逐帧、听译、审批与剪映联动功能", run: () => openGuideModal("all") },
-  { key: "cmd_pretrans", title: "⚡ 后台预译本集全部分场", desc: "趁看当前镜头时并发提前转写并翻译本集其余分场", run: () => toggleEpisodePretranslate() },
+  { key: "cmd_pretrans", title: "⚡ 启动/暂停全剧后台实时翻译", desc: "自动后台连续识别并翻译全剧所有集数与分场（随观看动态优先）", run: () => toggleFullDramaTranslation() },
   { key: "cmd_safe", title: "📐 切换 TikTok/Reels 9:16 安全区框", desc: "预览平台右侧按钮与底部字幕遮挡区", run: () => runShortcutAction("toggleSafeArea") },
   { key: "cmd_zoom", title: "🔍 切换画面局部放大镜 (1x/2x/3x)", desc: "放大检视手部、脸部、道具细节", run: () => runShortcutAction("toggleZoom") },
   { key: "cmd_vocal", title: "🎙 切换 Web Audio 人声清晰增强", desc: "压低 BGM 低频并提亮外语人声频段", run: () => document.getElementById("btn-vocal-boost")?.click() },
