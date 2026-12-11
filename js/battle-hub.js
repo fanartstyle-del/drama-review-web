@@ -7,12 +7,12 @@ import {
 import { sfx } from "./battle-sfx.js?v=6.5";
 import { createBattleNet } from "./battle-net.js?v=6.5";
 import { createBattleSocial } from "./battle-social.js?v=6.5";
-import { SOLO_GAMES } from "./games-solo.js?v=7.1";
-import { MP_GAMES } from "./games-mp.js?v=7.1";
-import { GAMES_3D } from "./games-3d.js?v=7.1";
-import { GAMES_PIXEL } from "./games-pixel.js?v=7.1";
-import { GAMES_DOOM } from "./games-doom.js?v=7.1";
-import { VAMPIRE_GAMES } from "./games-vampire.js?v=7.1";
+import { SOLO_GAMES } from "./games-solo.js?v=7.2";
+import { MP_GAMES } from "./games-mp.js?v=7.2";
+import { GAMES_3D } from "./games-3d.js?v=7.2";
+import { GAMES_PIXEL } from "./games-pixel.js?v=7.2";
+import { GAMES_DOOM } from "./games-doom.js?v=7.2";
+import { VAMPIRE_GAMES } from "./games-vampire.js?v=7.2";
 
 const BEST_KEY_PREFIX = "drama_battle_best_v1_";
 const CHAT_PREFS_KEY = "drama_battle_chat_prefs_v1";
@@ -43,7 +43,7 @@ const GAMES_CATALOG = [
   // 像素经典 毁灭战士 1 & 2 与 吸血鬼幸存者（置顶展示）
   { id: "doom1_px", name: "毁灭战士 1 · 1993 中文版", icon: "🔫", engine: "pixel", cats: ["3d", "pixel", "solo", "mp"], mp: true, maxPlayers: 2, keywords: "doom crispy wad", desc: "经典 1993 怀旧射击全中文战备台 + 底部状态栏汉化！支持全视角、磁吸锁敌，以及 2 人真同图合作/死斗联机！" },
   { id: "doom2_px", name: "毁灭战士 2 · 32关中文版", icon: "🔥", engine: "pixel", cats: ["3d", "pixel", "solo", "mp"], mp: true, maxPlayers: 2, keywords: "doom2 freedoom wad", desc: "全 32 关中文选关直通 + 状态栏中文覆盖！支持 2 人同图合作 / 死斗联机、全方位自由视角与磁吸准星！" },
-  { id: "vampire_vs", name: "吸血鬼幸存者", icon: "🦇", engine: "pixel", cats: ["pixel", "solo", "mp"], mp: true, maxPlayers: 2, keywords: "vampire survivors", desc: "纯正像素哥特肉鸽割草！4 职业 + 6 武器 6 超武进化 + 首领宝箱 + 金库永久强化，支持 2 人真同图合作复活！" },
+  { id: "vampire_vs", name: "吸血鬼幸存者", icon: "🦇", engine: "pixel", cats: ["pixel", "solo", "mp"], mp: true, maxPlayers: 2, keywords: "vampire survivors", desc: "三大经典地图 + 6 职业 + 10 武器 10 超武进化 + 五连光柱宝箱抽奖 + 哥特配乐 + 双人同图合作复活！" },
   // 5 真 3D 立体游戏
   { id: "doom3d", name: "3D 迷宫射击", icon: "🔫", engine: "3d", cats: ["3d", "solo", "mp"], mp: true, maxPlayers: 2, keywords: "fps wolf3d", desc: "真光线投射 3D 第一人称迷宫射击，立体怪潮 + 雷达小地图，支持联机击杀对决！" },
   { id: "tunnel3d", name: "3D 赛博极速隧道", icon: "🚀", engine: "3d", cats: ["3d", "solo", "mp"], mp: true, maxPlayers: 2, desc: "3D 透视旋转光环隧道极速穿行，收集蓝色晶体并刷新跨网极速记录！" },
