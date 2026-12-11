@@ -321,6 +321,8 @@ export async function renderEpisodeToVideoBlob({
   let audioCtx = null;
   let audioDest = null;
   let videoGainNode = null;
+  let keepAliveOsc = null;
+  let keepAliveGain = null;
   let stream = null;
   let recorder = null;
   let activeUrl = "";
@@ -357,6 +359,15 @@ export async function renderEpisodeToVideoBlob({
         stream.getTracks().forEach((tr) => tr.stop());
       } catch (_e) {}
       stream = null;
+    }
+    if (keepAliveOsc) {
+      try { keepAliveOsc.stop(); } catch (_e) {}
+      try { keepAliveOsc.disconnect(); } catch (_e) {}
+      keepAliveOsc = null;
+    }
+    if (keepAliveGain) {
+      try { keepAliveGain.disconnect(); } catch (_e) {}
+      keepAliveGain = null;
     }
     if (audioCtx) {
       try { audioCtx.close(); } catch (_e) {}
@@ -416,6 +427,15 @@ export async function renderEpisodeToVideoBlob({
         audioDest = audioCtx.createMediaStreamDestination();
         sourceNode.connect(videoGainNode);
         videoGainNode.connect(audioDest);
+        // Ultra-quiet oscillator keeps MediaRecorder audio clock continuous even when clip 0 is muted
+        try {
+          keepAliveOsc = audioCtx.createOscillator();
+          keepAliveGain = audioCtx.createGain();
+          keepAliveGain.gain.value = 0.00001;
+          keepAliveOsc.connect(keepAliveGain);
+          keepAliveGain.connect(audioDest);
+          keepAliveOsc.start();
+        } catch (_oscErr) {}
         for (const atr of audioDest.stream.getAudioTracks()) {
           tracks.push(atr);
         }

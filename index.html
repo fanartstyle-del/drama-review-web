@@ -7,7 +7,7 @@
 <title>短剧实时听译审片台 · 纯浏览器网页版</title>
 <link rel="icon" type="image/svg+xml" href="./icon.svg">
 <link rel="manifest" href="./manifest.json">
-<link rel="stylesheet" href="./styles.css?v=8.2">
+<link rel="stylesheet" href="./styles.css?v=8.3">
 </head>
 <body>
 <div id="drama-review-app">
@@ -891,6 +891,11 @@
             </label>
           </div>
 
+          <div id="jy-render-params-bar" class="jy-render-params-bar">
+            <span id="jy-render-params-status" class="jy-render-params-status ok">✅ 参数状态：完全沿用剪映原始分辨率 / 帧率 / 编码 / 码率 / 封装格式</span>
+            <button type="button" id="btn-jy-render-reset-keep" hidden title="一键清空旧覆盖项，全部恢复为保持剪映原始参数">↺ 全部恢复保持剪映默认</button>
+          </div>
+
           <label class="chk"><input type="checkbox" id="jy-render-sub-suffix" checked> 关闭字幕导出时自动加 <code>_无字幕</code> 后缀</label>
           <label class="chk"><input type="checkbox" id="jy-render-sub-restore" checked> 导出后自动恢复字幕轨原始显示状态</label>
           <label class="chk"><input type="checkbox" id="jy-render-flatten" checked> 扁平直出并清理剪映套娃子文件夹与封面图</label>
@@ -1184,6 +1189,6 @@
   </div>
 </div>
 
-<script type="module" src="./js/app.js?v=8.2"></script>
+<script type="module" src="./js/app.js?v=8.3"></script>
 </body>
 </html>

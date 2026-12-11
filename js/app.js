@@ -1,7 +1,7 @@
-import { extractMono16kAudio } from "./audio-extractor.js?v=8.2";
-import { isSuspiciousTranslation, translateOne, translateTexts } from "./translator.js?v=8.2";
-import { createUxStudio } from "./ux-studio.js?v=8.2";
-import { isBattleUnlocked, markBattleUnlocked, verifyBattlePass } from "./battle-auth.js?v=8.2";
+import { extractMono16kAudio } from "./audio-extractor.js?v=8.3";
+import { isSuspiciousTranslation, translateOne, translateTexts } from "./translator.js?v=8.3";
+import { createUxStudio } from "./ux-studio.js?v=8.3";
+import { isBattleUnlocked, markBattleUnlocked, verifyBattlePass } from "./battle-auth.js?v=8.3";
 import {
   JY_BRIDGE_START_CMD,
   buildOfflineBatchExportBundle,
@@ -51,7 +51,7 @@ import {
   transcribePcmViaLocalBridge,
   transcribeViaLocalBridge,
   wasBridgeSeenBefore
-} from "./jianying-bridge.js?v=8.2";
+} from "./jianying-bridge.js?v=8.3";
 import {
   checkFileExistsInDirHandle,
   extractLocalDraftEpisodeClips,
@@ -64,7 +64,7 @@ import {
   supportsBrowserDirExport,
   triggerBrowserBlobDownload,
   writeBlobToDirHandle
-} from "./browser-batch-exporter.js?v=8.2";
+} from "./browser-batch-exporter.js?v=8.3";
 import {
   parseFileEntries,
   readEntriesFromDataTransfer,
@@ -73,7 +73,7 @@ import {
   readHandlesFromDataTransfer,
   resolveDroppedDramas,
   snapshotDataTransfer
-} from "./folder-parser.js?v=8.2";
+} from "./folder-parser.js?v=8.3";
 import {
   checkDramaPermission,
   getActiveDramaId,
@@ -84,8 +84,8 @@ import {
   libTouchDrama,
   requestDramaEntries,
   setActiveDramaId
-} from "./library.js?v=8.2";
-import { createShortcutController, formatBinding } from "./shortcuts.js?v=8.2";
+} from "./library.js?v=8.3";
+import { createShortcutController, formatBinding } from "./shortcuts.js?v=8.3";
 import {
   DEFAULT_PREFS,
   buildCollabJson,
@@ -122,7 +122,7 @@ import {
   saveProjectReviews,
   saveProjectScriptEdits,
   saveProjectTrims
-} from "./storage.js?v=8.2";
+} from "./storage.js?v=8.3";
 
 const KEYS = {
   subSource: "drama_web_sub_source_v1",
@@ -262,7 +262,7 @@ let workerJobChain = Promise.resolve();
 
 function getWorker() {
   if (worker) return worker;
-  worker = new Worker(new URL("./whisper-worker.js?v=8.2", import.meta.url), { type: "module" });
+  worker = new Worker(new URL("./whisper-worker.js?v=8.3", import.meta.url), { type: "module" });
   worker.addEventListener("message", (event) => {
     const msg = event.data;
     if (!msg) return;
@@ -5956,6 +5956,9 @@ const btnJyCalibUndo = document.getElementById("btn-jy-calib-undo");
 const btnJyCalibClear = document.getElementById("btn-jy-calib-clear");
 const btnJyCalibSave = document.getElementById("btn-jy-calib-save");
 const btnJyCalibSaveTest = document.getElementById("btn-jy-calib-save-test");
+const jyRenderParamsBarEl = document.getElementById("jy-render-params-bar");
+const jyRenderParamsStatusEl = document.getElementById("jy-render-params-status");
+const btnJyRenderResetKeep = document.getElementById("btn-jy-render-reset-keep");
 
 const JY_RENDER_SEL_STORAGE_KEY = "drama_web_jy_render_sel_v1";
 const JY_BATCH_SEL_STORAGE_KEY = "drama_web_jy_batch_sel_v1";
@@ -6406,8 +6409,14 @@ async function refreshJianyingHealth(preferredProj = "", { timeoutMs = 4500, bac
       ? "本机同源代理 /api/jy-bridge"
       : String(res.bridgeBase || "http://127.0.0.1:18765").replace(/^https?:\/\//, "");
     const projCnt = Array.isArray(res.existingProjects) ? res.existingProjects.length : 0;
-    jyConnTextEl.textContent = `🟢 已连接本机剪映 12.0 引擎（${endpointLabel} · 已识别 ${projCnt} 个草稿工程）`;
-    jyConnSubEl.textContent = `${ffpState} · ${jyState} · 草稿目录：${res.defaultDraftRoot || customDraftRoot || ""}`;
+    const rawVer = String(res.bridgeVersion || res.version || "").trim();
+    const verNum = parseFloat(rawVer);
+    const verBadge = rawVer ? ` · v${rawVer}` : "";
+    const upgradeTip = (!rawVer || (!Number.isNaN(verNum) && verNum < 8.3))
+      ? " · ⚠️ 建议重新下载右侧新版助手并运行启动脚本（自动覆盖升级）"
+      : "";
+    jyConnTextEl.textContent = `🟢 已连接本机剪映 12.0 引擎（${endpointLabel}${verBadge} · 已识别 ${projCnt} 个草稿工程）`;
+    jyConnSubEl.textContent = `${ffpState} · ${jyState} · 草稿目录：${res.defaultDraftRoot || customDraftRoot || ""}${upgradeTip}`;
     if (jyDraftRootInputEl && !customDraftRoot && res.defaultDraftRoot) {
       jyDraftRootInputEl.placeholder = `自动检测：${res.defaultDraftRoot}`;
     }
@@ -7269,6 +7278,7 @@ function applyBatchRenderSavedSettings() {
   if (jyRenderSkipEl) jyRenderSkipEl.checked = saved.skipExisting !== false;
   if (jyRenderAwakeEl) jyRenderAwakeEl.checked = saved.keepAwake !== false;
   if (jyRenderDryRunEl) jyRenderDryRunEl.checked = Boolean(saved.dryRun);
+  if (typeof renderExportParamsGuardBar === "function") renderExportParamsGuardBar();
 }
 
 function persistBatchRenderSettings() {
@@ -7955,12 +7965,38 @@ function updateBatchRenderPreviewNow() {
   renderBatchExportList();
 }
 
+function renderExportParamsGuardBar() {
+  if (!jyRenderParamsStatusEl) return;
+  const overrides = [];
+  const resV = jyRenderResEl ? jyRenderResEl.value : "keep";
+  const fpsV = jyRenderFpsEl ? jyRenderFpsEl.value : "keep";
+  const codV = jyRenderCodecEl ? jyRenderCodecEl.value : "keep";
+  const brV = jyRenderBitrateEl ? jyRenderBitrateEl.value : "keep";
+  const fmtV = jyRenderFmtEl ? jyRenderFmtEl.value : "keep";
+  if (resV && resV !== "keep") overrides.push(`分辨率:${resV.toUpperCase()}`);
+  if (fpsV && fpsV !== "keep") overrides.push(`帧率:${fpsV}fps`);
+  if (codV && codV !== "keep") overrides.push(`编码:${codV.toUpperCase()}`);
+  if (brV && brV !== "keep") overrides.push(`码率:${brV}`);
+  if (fmtV && fmtV !== "keep") overrides.push(`封装:${fmtV.toUpperCase()}`);
+
+  if (!overrides.length) {
+    jyRenderParamsStatusEl.className = "jy-render-params-status ok";
+    jyRenderParamsStatusEl.textContent = "✅ 参数状态：完全沿用剪映原始分辨率 / 帧率 / 编码 / 码率 / 封装格式";
+    if (btnJyRenderResetKeep) btnJyRenderResetKeep.hidden = true;
+  } else {
+    jyRenderParamsStatusEl.className = "jy-render-params-status warn";
+    jyRenderParamsStatusEl.textContent = `⚙️ 已自定义覆盖：${overrides.join(" · ")}（非剪映原参数）`;
+    if (btnJyRenderResetKeep) btnJyRenderResetKeep.hidden = false;
+  }
+}
+
 [jyRenderOutputDirEl, jyRenderNamingEl, jyRenderSubModeEl, jyRenderFmtEl, jyRenderSubSuffixEl].forEach((el) => {
   if (!el) return;
   el.onchange = () => {
     persistBatchRenderSettings();
     updateBatchRenderPreviewNow();
     renderSubtitleCalibrationBar();
+    renderExportParamsGuardBar();
     refreshBatchRenderTimelines(true);
   };
   if (el.tagName === "INPUT" && el.type === "text") {
@@ -8191,8 +8227,24 @@ if (btnJyClearSubEye) {
   jyRenderSubRestoreEl, jyRenderFlattenEl, jyRenderQcEl, jyRenderSkipEl, jyRenderAwakeEl, jyRenderDryRunEl
 ].forEach((el) => {
   if (!el) return;
-  el.onchange = persistBatchRenderSettings;
+  el.onchange = () => {
+    persistBatchRenderSettings();
+    renderExportParamsGuardBar();
+  };
 });
+if (btnJyRenderResetKeep) {
+  btnJyRenderResetKeep.onclick = () => {
+    [jyRenderResEl, jyRenderFpsEl, jyRenderCodecEl, jyRenderBitrateEl, jyRenderFmtEl].forEach((el) => {
+      if (el) el.value = "keep";
+    });
+    persistBatchRenderSettings();
+    updateBatchRenderPreviewNow();
+    renderExportParamsGuardBar();
+    refreshBatchRenderTimelines(true);
+    showOsd("✅ 已全部恢复为保持剪映原始导出参数");
+  };
+}
+renderExportParamsGuardBar();
 
 const btnRenderAll = document.getElementById("btn-jy-render-all");
 if (btnRenderAll) {
@@ -8972,7 +9024,7 @@ async function startBrowserBatchRenderJob({
   const resolution = jyRenderResEl ? jyRenderResEl.value : "keep";
   const fps = jyRenderFpsEl ? jyRenderFpsEl.value : "keep";
   const bitrate = jyRenderBitrateEl ? jyRenderBitrateEl.value : "keep";
-  const reqFmt = jyRenderFmtEl ? jyRenderFmtEl.value : "mp4";
+  const reqFmt = jyRenderFmtEl ? jyRenderFmtEl.value : "keep";
   const skipExisting = !jyRenderSkipEl || jyRenderSkipEl.checked;
   const dryRun = Boolean(jyRenderDryRunEl && jyRenderDryRunEl.checked);
 
