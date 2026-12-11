@@ -1,6 +1,7 @@
 import { extractMono16kAudio } from "./audio-extractor.js";
 import { isSuspiciousTranslation, translateOne, translateTexts } from "./translator.js";
 import { createUxStudio } from "./ux-studio.js";
+import { isBattleUnlocked, markBattleUnlocked, verifyBattlePass } from "./battle-auth.js";
 import {
   JY_BRIDGE_START_CMD,
   buildOfflineBatchExportBundle,
@@ -3584,6 +3585,56 @@ document.getElementById("btn-settings").onclick = () => {
 document.getElementById("btn-close-settings").onclick = () => { settingsModalEl.hidden = true; };
 settingsModalEl.onclick = (e) => { if (e.target === settingsModalEl) settingsModalEl.hidden = true; };
 
+const battlePassModalEl = document.getElementById("battle-pass-modal");
+const battlePassInputEl = document.getElementById("battle-pass-input");
+const battlePassErrorEl = document.getElementById("battle-pass-error");
+const battlePassCardEl = battlePassModalEl?.querySelector(".battle-pass-card");
+
+function openBattlePassModal() {
+  if (isBattleUnlocked()) {
+    window.location.href = "./battle.html";
+    return;
+  }
+  if (!battlePassModalEl) return;
+  settingsModalEl.hidden = true;
+  if (battlePassInputEl) battlePassInputEl.value = "";
+  if (battlePassErrorEl) battlePassErrorEl.hidden = true;
+  battlePassModalEl.hidden = false;
+  setTimeout(() => battlePassInputEl?.focus(), 40);
+}
+
+function submitBattlePass() {
+  const val = battlePassInputEl ? battlePassInputEl.value : "";
+  if (verifyBattlePass(val)) {
+    markBattleUnlocked();
+    if (battlePassModalEl) battlePassModalEl.hidden = true;
+    window.location.href = "./battle.html";
+    return;
+  }
+  if (battlePassErrorEl) battlePassErrorEl.hidden = false;
+  if (battlePassCardEl) {
+    battlePassCardEl.classList.remove("shake");
+    void battlePassCardEl.offsetWidth;
+    battlePassCardEl.classList.add("shake");
+  }
+  battlePassInputEl?.select();
+}
+
+document.getElementById("btn-battle-secret")?.addEventListener("click", openBattlePassModal);
+document.getElementById("btn-battle-pass-cancel")?.addEventListener("click", () => {
+  if (battlePassModalEl) battlePassModalEl.hidden = true;
+});
+battlePassModalEl?.addEventListener("click", (e) => {
+  if (e.target === battlePassModalEl) battlePassModalEl.hidden = true;
+});
+document.getElementById("btn-battle-pass-ok")?.addEventListener("click", submitBattlePass);
+battlePassInputEl?.addEventListener("keydown", (e) => {
+  if (e.key === "Enter") {
+    e.preventDefault();
+    submitBattlePass();
+  }
+});
+
 const appearanceModalEl = document.getElementById("appearance-modal");
 document.getElementById("btn-appearance").onclick = () => { appearanceModalEl.hidden = false; };
 document.getElementById("btn-close-appearance").onclick = () => { appearanceModalEl.hidden = true; };
@@ -4842,6 +4893,8 @@ window.addEventListener("keydown", (e) => {
     closeGlobalSearch();
   } else if (e.key === "Escape" && helpModalEl && !helpModalEl.hidden) {
     closeGuideModal();
+  } else if (e.key === "Escape" && battlePassModalEl && !battlePassModalEl.hidden) {
+    battlePassModalEl.hidden = true;
   }
 });
 

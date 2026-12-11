@@ -2,6 +2,7 @@
 import http from "node:http";
 import fs from "node:fs";
 import path from "node:path";
+import crypto from "node:crypto";
 import { fileURLToPath } from "node:url";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -24,6 +25,14 @@ function parsePort() {
     if (Number.isFinite(n) && n > 0) return n;
   }
   return parseInt(process.env.PORT || "8788", 10);
+}
+
+function parseHost() {
+  const idx = process.argv.indexOf("--host");
+  if (idx >= 0 && process.argv[idx + 1]) {
+    return String(process.argv[idx + 1]).trim() || "127.0.0.1";
+  }
+  return process.env.HOST || "127.0.0.1";
 }
 
 const UA_HEADER = { "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36" };
@@ -210,10 +219,430 @@ function sendJson(res, code, payload) {
   res.end(buf);
 }
 
+// ===== Battle Mode Strict Same-Site Online Multiplayer Engine =====
+const BATTLE_SITE_SIG = "drama-battle-v1";
+const battleUsers = new Map(); // token -> { token, id, nick, avatar, gameId, roomId, lastSeen, sseRes }
+const battleRooms = new Map(); // code -> { code, gameId, hostId, status, maxPlayers, players: [{ id, nick, avatar, token }], createdAt }
+
+function normalizeLoopbackHost(h) {
+  return String(h || "").toLowerCase().replace(/^localhost(?=:|\/|$)/, "127.0.0.1");
+}
+
+function isSameSiteRequest(req) {
+  const origin = req.headers.origin;
+  const host = req.headers.host;
+  if (!origin) {
+    // Allow direct curl/SSE/same-host requests without Origin, or check Referer if present.
+    const ref = req.headers.referer;
+    if (!ref || !host) return true;
+    try {
+      const refUrl = new URL(ref);
+      return normalizeLoopbackHost(refUrl.host) === normalizeLoopbackHost(host);
+    } catch (_e) {
+      return false;
+    }
+  }
+  if (!host) return false;
+  try {
+    const originUrl = new URL(origin);
+    return normalizeLoopbackHost(originUrl.host) === normalizeLoopbackHost(host);
+  } catch (_e) {
+    return false;
+  }
+}
+
+function sendSseEvent(sseRes, eventName, payload) {
+  if (!sseRes || sseRes.writableEnded) return false;
+  try {
+    sseRes.write(`event: ${eventName}\ndata: ${JSON.stringify(payload)}\n\n`);
+    return true;
+  } catch (_e) {
+    return false;
+  }
+}
+
+function sanitizeNick(nick, fallback = "玩家") {
+  const clean = String(nick || "").replace(/[\r\n\t<>]/g, "").trim().slice(0, 18);
+  return clean || fallback;
+}
+
+function sanitizeAvatar(avatar) {
+  const clean = String(avatar || "").trim().slice(0, 6);
+  return clean || "⚡";
+}
+
+function buildPresencePayload() {
+  const users = [];
+  for (const u of battleUsers.values()) {
+    users.push({
+      id: u.id,
+      nick: u.nick,
+      avatar: u.avatar,
+      gameId: u.gameId || "",
+      roomId: u.roomId || ""
+    });
+  }
+  const rooms = [];
+  for (const r of battleRooms.values()) {
+    rooms.push({
+      code: r.code,
+      gameId: r.gameId,
+      hostId: r.hostId,
+      status: r.status,
+      maxPlayers: r.maxPlayers,
+      players: r.players.map((p) => ({ id: p.id, nick: p.nick, avatar: p.avatar }))
+    });
+  }
+  return { users, rooms, onlineCount: users.length };
+}
+
+function serializeRoom(room) {
+  if (!room) return null;
+  return {
+    code: room.code,
+    gameId: room.gameId,
+    hostId: room.hostId,
+    status: room.status,
+    maxPlayers: room.maxPlayers,
+    players: room.players.map((p) => ({ id: p.id, nick: p.nick, avatar: p.avatar }))
+  };
+}
+
+function broadcastPresence() {
+  const payload = buildPresencePayload();
+  for (const u of battleUsers.values()) {
+    if (u.sseRes) sendSseEvent(u.sseRes, "presence", payload);
+  }
+}
+
+function broadcastRoomEvent(room, eventName, payload, excludeToken = "") {
+  if (!room) return;
+  for (const member of room.players) {
+    if (excludeToken && member.token === excludeToken) continue;
+    const u = battleUsers.get(member.token);
+    if (u && u.sseRes) sendSseEvent(u.sseRes, eventName, payload);
+  }
+}
+
+function detachUserFromRoom(user) {
+  if (!user || !user.roomId) return null;
+  const room = battleRooms.get(user.roomId);
+  user.roomId = "";
+  if (!room) return null;
+  room.players = room.players.filter((p) => p.id !== user.id);
+  if (room.players.length === 0) {
+    battleRooms.delete(room.code);
+    return null;
+  }
+  if (room.hostId === user.id) {
+    room.hostId = room.players[0].id;
+  }
+  if (room.players.length < 2 && room.status === "playing") {
+    room.status = "waiting";
+  }
+  broadcastRoomEvent(room, "room_state", serializeRoom(room));
+  return room;
+}
+
+function genRoomCode() {
+  for (let i = 0; i < 40; i++) {
+    const code = String(Math.floor(1000 + Math.random() * 9000));
+    if (!battleRooms.has(code)) return code;
+  }
+  return crypto.randomBytes(2).toString("hex").toUpperCase();
+}
+
+function getAuthedUser(token) {
+  if (!token) return null;
+  const u = battleUsers.get(String(token));
+  if (!u) return null;
+  u.lastSeen = Date.now();
+  return u;
+}
+
+setInterval(() => {
+  const now = Date.now();
+  let changed = false;
+  for (const [token, u] of battleUsers.entries()) {
+    if (u.sseRes && !u.sseRes.writableEnded) {
+      try {
+        u.sseRes.write(": ping\n\n");
+        u.lastSeen = now;
+      } catch (_e) {
+        u.sseRes = null;
+      }
+    }
+    if (!u.sseRes && now - u.lastSeen > 45000) {
+      detachUserFromRoom(u);
+      battleUsers.delete(token);
+      changed = true;
+    }
+  }
+  if (changed) broadcastPresence();
+}, 15000).unref();
+
 const server = http.createServer(async (req, res) => {
   const urlObj = new URL(req.url || "/", "http://127.0.0.1");
   if (req.method === "GET" && urlObj.pathname === "/api/health") {
-    sendJson(res, 200, { ok: true, service: "drama-review-web", translate_proxy: true });
+    sendJson(res, 200, { ok: true, service: "drama-review-web", translate_proxy: true, battle_mp: true });
+    return;
+  }
+
+  if (urlObj.pathname.startsWith("/api/battle/")) {
+    if (!isSameSiteRequest(req)) {
+      sendJson(res, 403, { ok: false, error: "仅允许本网站在线用户接入联机服务" });
+      return;
+    }
+    try {
+      if (req.method === "POST" && urlObj.pathname === "/api/battle/auth") {
+        const body = await readJsonBody(req);
+        if (String(body.siteSig || "") !== BATTLE_SITE_SIG) {
+          sendJson(res, 403, { ok: false, error: "无效的站点联机签名" });
+          return;
+        }
+        const token = crypto.randomBytes(16).toString("hex");
+        const id = "P" + crypto.randomBytes(3).toString("hex").toUpperCase();
+        const user = {
+          token,
+          id,
+          nick: sanitizeNick(body.nick, `玩家${id.slice(-3)}`),
+          avatar: sanitizeAvatar(body.avatar),
+          gameId: String(body.gameId || "").slice(0, 24),
+          roomId: "",
+          lastSeen: Date.now(),
+          sseRes: null
+        };
+        battleUsers.set(token, user);
+        broadcastPresence();
+        sendJson(res, 200, {
+          ok: true,
+          token,
+          user: { id: user.id, nick: user.nick, avatar: user.avatar },
+          presence: buildPresencePayload()
+        });
+        return;
+      }
+
+      if (req.method === "GET" && urlObj.pathname === "/api/battle/events") {
+        const token = urlObj.searchParams.get("token") || "";
+        const user = getAuthedUser(token);
+        if (!user) {
+          sendJson(res, 401, { ok: false, error: "联机会话无效或已过期" });
+          return;
+        }
+        res.writeHead(200, {
+          "Content-Type": "text/event-stream; charset=utf-8",
+          "Cache-Control": "no-cache, no-transform",
+          "Connection": "keep-alive",
+          "X-Accel-Buffering": "no"
+        });
+        if (user.sseRes && !user.sseRes.writableEnded) {
+          try { user.sseRes.end(); } catch (_e) {}
+        }
+        user.sseRes = res;
+        sendSseEvent(res, "presence", buildPresencePayload());
+        if (user.roomId && battleRooms.has(user.roomId)) {
+          sendSseEvent(res, "room_state", serializeRoom(battleRooms.get(user.roomId)));
+        }
+        req.on("close", () => {
+          if (user.sseRes === res) user.sseRes = null;
+          // Give brief grace on page unload; if room member stays disconnected > 2s, clean up immediately
+          setTimeout(() => {
+            const cur = battleUsers.get(token);
+            if (cur && !cur.sseRes && Date.now() - cur.lastSeen > 2000) {
+              detachUserFromRoom(cur);
+              battleUsers.delete(token);
+              broadcastPresence();
+            }
+          }, 2500).unref();
+        });
+        return;
+      }
+
+      if (req.method === "POST") {
+        const body = await readJsonBody(req);
+        const user = getAuthedUser(body.token);
+        if (!user) {
+          sendJson(res, 401, { ok: false, error: "联机会话无效或已过期" });
+          return;
+        }
+
+        if (urlObj.pathname === "/api/battle/heartbeat") {
+          let dirty = false;
+          if (body.nick !== undefined) {
+            const nextNick = sanitizeNick(body.nick, user.nick);
+            if (nextNick !== user.nick) { user.nick = nextNick; dirty = true; }
+          }
+          if (body.avatar !== undefined) {
+            const nextAv = sanitizeAvatar(body.avatar);
+            if (nextAv !== user.avatar) { user.avatar = nextAv; dirty = true; }
+          }
+          if (body.gameId !== undefined) {
+            const nextGame = String(body.gameId || "").slice(0, 24);
+            if (nextGame !== user.gameId) { user.gameId = nextGame; dirty = true; }
+          }
+          if (dirty) {
+            if (user.roomId && battleRooms.has(user.roomId)) {
+              const room = battleRooms.get(user.roomId);
+              const member = room.players.find((p) => p.id === user.id);
+              if (member) {
+                member.nick = user.nick;
+                member.avatar = user.avatar;
+                broadcastRoomEvent(room, "room_state", serializeRoom(room));
+              }
+            }
+            broadcastPresence();
+          }
+          sendJson(res, 200, { ok: true, presence: buildPresencePayload() });
+          return;
+        }
+
+        if (urlObj.pathname === "/api/battle/room/create") {
+          const gameId = String(body.gameId || "").trim().slice(0, 24);
+          if (!gameId) {
+            sendJson(res, 400, { ok: false, error: "缺少 gameId" });
+            return;
+          }
+          detachUserFromRoom(user);
+          const maxPlayers = Math.max(2, Math.min(4, parseInt(body.maxPlayers || "2", 10) || 2));
+          const code = genRoomCode();
+          const room = {
+            code,
+            gameId,
+            hostId: user.id,
+            status: "waiting",
+            maxPlayers,
+            players: [{ id: user.id, nick: user.nick, avatar: user.avatar, token: user.token }],
+            createdAt: Date.now()
+          };
+          battleRooms.set(code, room);
+          user.roomId = code;
+          user.gameId = gameId;
+          const snap = serializeRoom(room);
+          broadcastRoomEvent(room, "room_state", snap);
+          broadcastPresence();
+          sendJson(res, 200, { ok: true, room: snap });
+          return;
+        }
+
+        if (urlObj.pathname === "/api/battle/room/join") {
+          const code = String(body.code || "").trim().toUpperCase();
+          const gameId = String(body.gameId || "").trim().slice(0, 24);
+          let target = null;
+          if (body.quickMatch && gameId) {
+            for (const r of battleRooms.values()) {
+              if (r.gameId === gameId && r.status === "waiting" && r.players.length < r.maxPlayers) {
+                target = r;
+                break;
+              }
+            }
+            if (!target) {
+              sendJson(res, 404, { ok: false, error: "当前暂无等待中的房间，可点击新建房间" });
+              return;
+            }
+          } else {
+            target = battleRooms.get(code);
+            if (!target) {
+              sendJson(res, 404, { ok: false, error: `未找到房间 ${code}` });
+              return;
+            }
+            if (target.players.length >= target.maxPlayers && !target.players.some((p) => p.id === user.id)) {
+              sendJson(res, 409, { ok: false, error: "房间人数已满" });
+              return;
+            }
+          }
+          if (user.roomId !== target.code) {
+            detachUserFromRoom(user);
+            target.players.push({ id: user.id, nick: user.nick, avatar: user.avatar, token: user.token });
+            user.roomId = target.code;
+            user.gameId = target.gameId;
+          }
+          const snap = serializeRoom(target);
+          broadcastRoomEvent(target, "room_state", snap);
+          broadcastPresence();
+          sendJson(res, 200, { ok: true, room: snap });
+          return;
+        }
+
+        if (urlObj.pathname === "/api/battle/room/leave") {
+          detachUserFromRoom(user);
+          broadcastPresence();
+          sendJson(res, 200, { ok: true });
+          return;
+        }
+
+        if (urlObj.pathname === "/api/battle/room/start") {
+          const room = user.roomId ? battleRooms.get(user.roomId) : null;
+          if (!room) {
+            sendJson(res, 404, { ok: false, error: "当前不在房间中" });
+            return;
+          }
+          if (room.hostId !== user.id) {
+            sendJson(res, 403, { ok: false, error: "仅房主可开始对局" });
+            return;
+          }
+          room.status = "playing";
+          const seed = Math.floor(Math.random() * 1000000000);
+          const snap = serializeRoom(room);
+          broadcastRoomEvent(room, "room_state", snap);
+          broadcastRoomEvent(room, "room_start", { code: room.code, gameId: room.gameId, seed, room: snap });
+          broadcastPresence();
+          sendJson(res, 200, { ok: true, seed, room: snap });
+          return;
+        }
+
+        if (urlObj.pathname === "/api/battle/room/action") {
+          const room = user.roomId ? battleRooms.get(user.roomId) : null;
+          if (!room) {
+            sendJson(res, 404, { ok: false, error: "当前不在房间中" });
+            return;
+          }
+          broadcastRoomEvent(
+            room,
+            "room_action",
+            {
+              code: room.code,
+              fromId: user.id,
+              fromNick: user.nick,
+              payload: body.payload || {}
+            },
+            user.token
+          );
+          sendJson(res, 200, { ok: true });
+          return;
+        }
+
+        if (urlObj.pathname === "/api/battle/chat") {
+          const text = String(body.text || "").replace(/[\r\n]+/g, " ").trim().slice(0, 120);
+          if (!text) {
+            sendJson(res, 400, { ok: false, error: "消息为空" });
+            return;
+          }
+          const msg = {
+            id: Date.now() + "-" + crypto.randomBytes(2).toString("hex"),
+            fromId: user.id,
+            fromNick: user.nick,
+            avatar: user.avatar,
+            roomId: user.roomId || "",
+            text,
+            ts: Date.now()
+          };
+          if (user.roomId && battleRooms.has(user.roomId)) {
+            broadcastRoomEvent(battleRooms.get(user.roomId), "chat", msg);
+          } else {
+            for (const u of battleUsers.values()) {
+              if (u.sseRes) sendSseEvent(u.sseRes, "chat", msg);
+            }
+          }
+          sendJson(res, 200, { ok: true, msg });
+          return;
+        }
+      }
+
+      sendJson(res, 404, { ok: false, error: "未知联机接口" });
+    } catch (err) {
+      sendJson(res, 500, { ok: false, error: String(err && err.message ? err.message : err) });
+    }
     return;
   }
   if (req.method === "POST" && urlObj.pathname === "/api/translate") {
@@ -332,6 +761,7 @@ const server = http.createServer(async (req, res) => {
 });
 
 const port = parsePort();
-server.listen(port, "127.0.0.1", () => {
-  console.log(`[DRAMA-WEB] url=http://127.0.0.1:${port}/`);
+const host = parseHost();
+server.listen(port, host, () => {
+  console.log(`[DRAMA-WEB] url=http://${host}:${port}/`);
 });

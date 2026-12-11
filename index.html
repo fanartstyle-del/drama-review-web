@@ -440,6 +440,10 @@
         </div>
       </div>
     </div>
+    <div class="battle-secret-footer">
+      <span class="jy-banner-sub">v4.0 · Local Workspace</span>
+      <button id="btn-battle-secret" type="button" class="battle-secret-btn" title="输入通行口令进入隐藏小游戏空间">· 战斗爽模式</button>
+    </div>
   </div>
 </div>
 
@@ -1022,6 +1026,21 @@
       <span id="global-search-count" class="jy-banner-sub">输入关键词搜全剧，或直接选快捷指令执行</span>
     </div>
     <div id="global-search-results" class="search-result-list"></div>
+  </div>
+</div>
+
+<div class="modal-mask notranslate" translate="no" id="battle-pass-modal" hidden>
+  <div class="modal-card battle-pass-card">
+    <div class="modal-head">
+      <strong>⚡ 进入隐藏空间 · 战斗爽模式</strong>
+      <button type="button" id="btn-battle-pass-cancel">关闭</button>
+    </div>
+    <div class="battle-pass-desc">请输入通行口令解锁「战斗爽模式」（离线畅玩 10 款开源小游戏，或与本网站在线用户实时联机）。</div>
+    <div class="battle-pass-row">
+      <input type="password" id="battle-pass-input" class="settings-input" placeholder="请输入通行口令..." autocomplete="off">
+      <button type="button" id="btn-battle-pass-ok" class="primary">🔓 进入</button>
+    </div>
+    <div id="battle-pass-error" class="battle-pass-error" hidden>口令不正确，请重试</div>
   </div>
 </div>
 

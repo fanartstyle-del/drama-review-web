@@ -2540,3 +2540,57 @@ mark.search-mark {
 .guide-grid::-webkit-scrollbar-thumb:hover {
   background: color-mix(in srgb, var(--muted) 52%, transparent);
 }
+
+/* ===== v4.0 隐藏战斗爽模式入口与密码框 ===== */
+.battle-secret-footer {
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px dashed color-mix(in srgb, var(--border) 65%, transparent);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.battle-secret-btn {
+  background: transparent;
+  border: 1px solid transparent;
+  color: var(--muted);
+  opacity: 0.42;
+  font-size: 11px;
+  padding: 2px 7px;
+  border-radius: 6px;
+}
+.battle-secret-btn:hover {
+  opacity: 1;
+  color: #7dd3fc;
+  background: rgba(56, 189, 248, 0.12);
+  border-color: rgba(56, 189, 248, 0.35);
+}
+.battle-pass-card {
+  width: min(400px, 92vw);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.battle-pass-desc {
+  font-size: 12px;
+  color: var(--muted);
+  line-height: 1.5;
+}
+.battle-pass-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.battle-pass-row input { flex: 1; }
+.battle-pass-error {
+  font-size: 12px;
+  color: #f87171;
+}
+@keyframes battleShake {
+  0%, 100% { transform: translateX(0); }
+  25% { transform: translateX(-6px); }
+  75% { transform: translateX(6px); }
+}
+.battle-pass-card.shake {
+  animation: battleShake 0.24s ease;
+}

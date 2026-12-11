@@ -1,0 +1,96 @@
+const SFX_STORAGE_KEY = "drama_battle_sfx_v1";
+
+let audioCtx = null;
+let sfxEnabled = true;
+
+try {
+  const saved = localStorage.getItem(SFX_STORAGE_KEY);
+  if (saved === "0") sfxEnabled = false;
+} catch (_e) {}
+
+function ensureCtx() {
+  if (!sfxEnabled) return null;
+  if (!audioCtx) {
+    const Ctor = window.AudioContext || window.webkitAudioContext;
+    if (!Ctor) return null;
+    try {
+      audioCtx = new Ctor();
+    } catch (_e) {
+      return null;
+    }
+  }
+  if (audioCtx.state === "suspended") {
+    audioCtx.resume().catch(() => {});
+  }
+  return audioCtx;
+}
+
+function tone(freq, duration = 0.08, type = "sine", gainVal = 0.09, delay = 0) {
+  const ctx = ensureCtx();
+  if (!ctx) return;
+  const t0 = ctx.currentTime + delay;
+  const osc = ctx.createOscillator();
+  const gain = ctx.createGain();
+  osc.type = type;
+  osc.frequency.setValueAtTime(freq, t0);
+  gain.gain.setValueAtTime(0.0001, t0);
+  gain.gain.exponentialRampToValueAtTime(gainVal, t0 + 0.008);
+  gain.gain.exponentialRampToValueAtTime(0.0001, t0 + duration);
+  osc.connect(gain);
+  gain.connect(ctx.destination);
+  osc.start(t0);
+  osc.stop(t0 + duration + 0.01);
+}
+
+export const sfx = {
+  isEnabled() {
+    return sfxEnabled;
+  },
+  setEnabled(flag) {
+    sfxEnabled = !!flag;
+    try {
+      localStorage.setItem(SFX_STORAGE_KEY, sfxEnabled ? "1" : "0");
+    } catch (_e) {}
+  },
+  play(kind) {
+    if (!sfxEnabled) return;
+    switch (kind) {
+      case "click":
+        tone(560, 0.05, "triangle", 0.07);
+        break;
+      case "drop":
+        tone(340, 0.07, "sine", 0.08);
+        tone(240, 0.07, "sine", 0.06, 0.03);
+        break;
+      case "merge":
+        tone(520, 0.08, "triangle", 0.09);
+        tone(780, 0.11, "triangle", 0.09, 0.05);
+        break;
+      case "clear":
+        tone(523, 0.08, "square", 0.06);
+        tone(659, 0.08, "square", 0.06, 0.06);
+        tone(784, 0.13, "square", 0.07, 0.12);
+        break;
+      case "hit":
+        tone(220, 0.06, "sawtooth", 0.07);
+        break;
+      case "score":
+        tone(880, 0.09, "sine", 0.08);
+        tone(1174, 0.12, "sine", 0.07, 0.06);
+        break;
+      case "win":
+        [523, 659, 784, 1046].forEach((f, idx) => tone(f, 0.14, "triangle", 0.09, idx * 0.08));
+        break;
+      case "lose":
+        [360, 300, 220].forEach((f, idx) => tone(f, 0.15, "sawtooth", 0.07, idx * 0.09));
+        break;
+      case "alarm":
+        tone(440, 0.09, "square", 0.06);
+        tone(330, 0.12, "square", 0.06, 0.09);
+        break;
+      default:
+        tone(480, 0.06, "sine", 0.06);
+        break;
+    }
+  }
+};
