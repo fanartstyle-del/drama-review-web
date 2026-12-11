@@ -1,9 +1,7 @@
 import {
-  changeBattlePass,
   clearBattleUnlock,
   isBattleUnlocked,
   markBattleUnlocked,
-  resetBattlePass,
   verifyBattlePass
 } from "./battle-auth.js";
 import { sfx } from "./battle-sfx.js";
@@ -106,8 +104,6 @@ const settingsModalEl = document.getElementById("battle-settings-modal");
 const setNickEl = document.getElementById("set-nick-input");
 const setAvatarEl = document.getElementById("set-avatar-select");
 const setSfxEl = document.getElementById("set-sfx-toggle");
-const setOldPassEl = document.getElementById("set-old-pass");
-const setNewPassEl = document.getElementById("set-new-pass");
 const setPassMsgEl = document.getElementById("set-pass-msg");
 
 function escHtml(s) {
@@ -464,25 +460,6 @@ document.getElementById("btn-save-profile").onclick = () => {
 setSfxEl.onchange = () => {
   sfx.setEnabled(setSfxEl.checked);
   if (setSfxEl.checked) sfx.play("click");
-};
-
-document.getElementById("btn-change-pass").onclick = () => {
-  const res = changeBattlePass(setOldPassEl.value, setNewPassEl.value);
-  if (res.ok) {
-    setOldPassEl.value = "";
-    setNewPassEl.value = "";
-    setPassMsgEl.textContent = "✅ 新口令已生效并加密保存";
-    sfx.play("score");
-  } else {
-    setPassMsgEl.textContent = "❌ " + res.error;
-    sfx.play("alarm");
-  }
-};
-
-document.getElementById("btn-reset-pass").onclick = () => {
-  resetBattlePass();
-  setPassMsgEl.textContent = "✅ 已恢复为默认通行口令";
-  sfx.play("click");
 };
 
 document.getElementById("btn-relock-battle").onclick = () => {

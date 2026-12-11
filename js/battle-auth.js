@@ -1,7 +1,6 @@
-const PASS_STORAGE_KEY = "drama_battle_pass_hash_v1";
-const SESSION_UNLOCK_KEY = "drama_battle_session_ok_v1";
+const SESSION_UNLOCK_KEY = "drama_battle_session_ok_v2";
 const PASS_SALT = "drama-battle-salt::v4";
-const DEFAULT_PASS = "666888";
+const UNIFIED_PASS_HASH = "1eihtlr0mv7";
 
 /**
  * Pure synchronous salted hash so HTTP (LAN / 127.0.0.1) and HTTPS behave identically
@@ -21,45 +20,10 @@ export function hashBattlePass(raw) {
   return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(36);
 }
 
-const DEFAULT_PASS_HASH = hashBattlePass(DEFAULT_PASS);
-
-export function getStoredPassHash() {
-  try {
-    return localStorage.getItem(PASS_STORAGE_KEY) || DEFAULT_PASS_HASH;
-  } catch (_e) {
-    return DEFAULT_PASS_HASH;
-  }
-}
-
 export function verifyBattlePass(input) {
   const raw = String(input || "").trim();
   if (!raw) return false;
-  return hashBattlePass(raw) === getStoredPassHash();
-}
-
-export function changeBattlePass(oldPass, newPass) {
-  if (!verifyBattlePass(oldPass)) {
-    return { ok: false, error: "原口令不正确" };
-  }
-  const next = String(newPass || "").trim();
-  if (next.length < 4) {
-    return { ok: false, error: "新口令至少需要 4 位字符" };
-  }
-  try {
-    localStorage.setItem(PASS_STORAGE_KEY, hashBattlePass(next));
-    return { ok: true };
-  } catch (_e) {
-    return { ok: false, error: "浏览器存储不可用" };
-  }
-}
-
-export function resetBattlePass() {
-  try {
-    localStorage.removeItem(PASS_STORAGE_KEY);
-    return { ok: true };
-  } catch (_e) {
-    return { ok: false };
-  }
+  return hashBattlePass(raw) === UNIFIED_PASS_HASH;
 }
 
 export function markBattleUnlocked() {
