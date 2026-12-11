@@ -7,7 +7,7 @@
 <title>短剧实时听译审片台 · 纯浏览器网页版</title>
 <link rel="icon" type="image/svg+xml" href="./icon.svg">
 <link rel="manifest" href="./manifest.json">
-<link rel="stylesheet" href="./styles.css?v=8.0">
+<link rel="stylesheet" href="./styles.css?v=8.1">
 </head>
 <body>
 <div id="drama-review-app">
@@ -837,6 +837,15 @@
             </label>
           </div>
 
+          <div id="jy-sub-calib-bar" class="jy-sub-calib-bar" hidden>
+            <div id="jy-sub-strategy-badge" class="jy-sub-strategy-badge"></div>
+            <div class="jy-sub-calib-btns">
+              <button type="button" id="btn-jy-calib-sub-eye" title="截取当前剪映窗口并点击标定字幕轨的眼睛图标位置">🎯 一键校准眼睛图标</button>
+              <button type="button" id="btn-jy-test-sub-eye" title="向剪映窗口发送一次校准位置点击测试切换字幕显隐" hidden>🧪 试切一次</button>
+              <button type="button" id="btn-jy-clear-sub-eye" title="清空已保存的眼睛图标坐标" hidden>清除</button>
+            </div>
+          </div>
+
           <div class="jy-two-col">
             <label class="settings-slider">
               <span>分辨率</span>
@@ -1142,6 +1151,38 @@
   </div>
 </div>
 
-<script type="module" src="./js/app.js?v=8.0"></script>
+<div class="modal-mask notranslate" translate="no" id="jy-sub-calib-modal" hidden>
+  <div class="modal-card jy-calib-modal-card">
+    <div class="modal-head">
+      <strong>🎯 一键校准剪映字幕轨眼睛图标（加密工程兜底）</strong>
+      <div class="jy-calib-head-tools">
+        <button type="button" id="btn-jy-calib-view-crop" class="active">🔍 轨道头放大</button>
+        <button type="button" id="btn-jy-calib-view-full">🖥️ 完整窗口</button>
+        <button type="button" id="btn-jy-calib-recapture">🔄 重新截屏</button>
+        <button type="button" id="btn-jy-calib-close">关闭</button>
+      </div>
+    </div>
+    <div class="jy-calib-tip">
+      请直接点击剪映时间线左侧<b>文本/字幕轨的「👁 眼睛」图标</b>中心；若有多条字幕轨（如双语字幕）可依次多点几个；点击红点可删除。
+    </div>
+    <div id="jy-calib-stage-wrap" class="jy-calib-stage-wrap">
+      <div id="jy-calib-stage" class="jy-calib-stage">
+        <img id="jy-calib-img" alt="剪映字幕轨截图">
+        <div id="jy-calib-pins" class="jy-calib-pins"></div>
+      </div>
+    </div>
+    <div class="jy-calib-footer">
+      <span id="jy-calib-points-info" class="jy-calib-points-info">尚未标注点位</span>
+      <div class="jy-calib-footer-btns">
+        <button type="button" id="btn-jy-calib-undo">↩️ 撤销</button>
+        <button type="button" id="btn-jy-calib-clear">清空</button>
+        <button type="button" id="btn-jy-calib-save">💾 保存点位</button>
+        <button type="button" id="btn-jy-calib-save-test" class="primary">🧪 保存并立即试切</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script type="module" src="./js/app.js?v=8.1"></script>
 </body>
 </html>

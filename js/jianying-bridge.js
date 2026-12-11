@@ -476,6 +476,46 @@ export async function probeBatchExportUi() {
   return data;
 }
 
+export async function captureSubtitleCalibrationSnapshot() {
+  const resp = await bridgeFetch(`/api/batch-export/subtitle-calibration/capture`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({})
+  });
+  const data = await resp.json().catch(() => null);
+  if (!resp.ok || !data || !data.ok) {
+    throw new Error((data && data.error) || `截取剪映界面失败 HTTP ${resp.status}`);
+  }
+  return data;
+}
+
+export async function saveSubtitleCalibration(points) {
+  const resp = await bridgeFetch(`/api/batch-export/subtitle-calibration`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ points: Array.isArray(points) ? points : [] })
+  });
+  const data = await resp.json().catch(() => null);
+  if (!resp.ok || !data || !data.ok) {
+    throw new Error((data && data.error) || `保存字幕眼睛校准点失败 HTTP ${resp.status}`);
+  }
+  return data;
+}
+
+export async function testSubtitleCalibration(points = null) {
+  const body = points !== null ? { points } : {};
+  const resp = await bridgeFetch(`/api/batch-export/subtitle-calibration/test`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body)
+  });
+  const data = await resp.json().catch(() => null);
+  if (!resp.ok || !data || !data.ok) {
+    throw new Error((data && data.error) || `试切字幕眼睛图标失败 HTTP ${resp.status}`);
+  }
+  return data;
+}
+
 export async function pickDirectoryViaBridge({ title = "选择导出目录", initialDir = "" } = {}) {
   const resp = await bridgeFetch(`/api/pick-directory`, {
     method: "POST",
@@ -1065,4 +1105,4 @@ export {
   exportEpisodeLocalDirect,
   listLocalJianyingBackups,
   restoreLocalJianyingBackup
-} from "./jianying-local-writer.js?v=8.0";
+} from "./jianying-local-writer.js?v=8.1";

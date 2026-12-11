@@ -1,11 +1,12 @@
-import { extractMono16kAudio } from "./audio-extractor.js?v=8.0";
-import { isSuspiciousTranslation, translateOne, translateTexts } from "./translator.js?v=8.0";
-import { createUxStudio } from "./ux-studio.js?v=8.0";
-import { isBattleUnlocked, markBattleUnlocked, verifyBattlePass } from "./battle-auth.js?v=8.0";
+import { extractMono16kAudio } from "./audio-extractor.js?v=8.1";
+import { isSuspiciousTranslation, translateOne, translateTexts } from "./translator.js?v=8.1";
+import { createUxStudio } from "./ux-studio.js?v=8.1";
+import { isBattleUnlocked, markBattleUnlocked, verifyBattlePass } from "./battle-auth.js?v=8.1";
 import {
   JY_BRIDGE_START_CMD,
   buildOfflineBatchExportBundle,
   buildOfflineExportBundle,
+  captureSubtitleCalibrationSnapshot,
   checkJianyingBridge,
   clearLocalJianyingDraftDir,
   controlBatchExportJob,
@@ -41,14 +42,16 @@ import {
   saveCustomBridgeUrl,
   saveCustomDraftRoot,
   saveJianyingSettings,
+  saveSubtitleCalibration,
   scanLocalJianyingDraftDir,
   shouldAutoProbeLocalBridge,
   startBatchExportJob,
   supportsLocalDirPicker,
+  testSubtitleCalibration,
   transcribePcmViaLocalBridge,
   transcribeViaLocalBridge,
   wasBridgeSeenBefore
-} from "./jianying-bridge.js?v=8.0";
+} from "./jianying-bridge.js?v=8.1";
 import {
   checkFileExistsInDirHandle,
   extractLocalDraftEpisodeClips,
@@ -61,7 +64,7 @@ import {
   supportsBrowserDirExport,
   triggerBrowserBlobDownload,
   writeBlobToDirHandle
-} from "./browser-batch-exporter.js?v=8.0";
+} from "./browser-batch-exporter.js?v=8.1";
 import {
   parseFileEntries,
   readEntriesFromDataTransfer,
@@ -70,7 +73,7 @@ import {
   readHandlesFromDataTransfer,
   resolveDroppedDramas,
   snapshotDataTransfer
-} from "./folder-parser.js?v=8.0";
+} from "./folder-parser.js?v=8.1";
 import {
   checkDramaPermission,
   getActiveDramaId,
@@ -81,8 +84,8 @@ import {
   libTouchDrama,
   requestDramaEntries,
   setActiveDramaId
-} from "./library.js?v=8.0";
-import { createShortcutController, formatBinding } from "./shortcuts.js?v=8.0";
+} from "./library.js?v=8.1";
+import { createShortcutController, formatBinding } from "./shortcuts.js?v=8.1";
 import {
   DEFAULT_PREFS,
   buildCollabJson,
@@ -119,7 +122,7 @@ import {
   saveProjectReviews,
   saveProjectScriptEdits,
   saveProjectTrims
-} from "./storage.js?v=8.0";
+} from "./storage.js?v=8.1";
 
 const KEYS = {
   subSource: "drama_web_sub_source_v1",
@@ -259,7 +262,7 @@ let workerJobChain = Promise.resolve();
 
 function getWorker() {
   if (worker) return worker;
-  worker = new Worker(new URL("./whisper-worker.js?v=8.0", import.meta.url), { type: "module" });
+  worker = new Worker(new URL("./whisper-worker.js?v=8.1", import.meta.url), { type: "module" });
   worker.addEventListener("message", (event) => {
     const msg = event.data;
     if (!msg) return;
@@ -5772,6 +5775,8 @@ window.addEventListener("keydown", (e) => {
     closeGuideModal();
   } else if (e.key === "Escape" && battlePassModalEl && !battlePassModalEl.hidden) {
     battlePassModalEl.hidden = true;
+  } else if (e.key === "Escape" && jySubCalibModalEl && !jySubCalibModalEl.hidden) {
+    jySubCalibModalEl.hidden = true;
   }
 });
 
@@ -5933,6 +5938,24 @@ const btnJyRenderPause = document.getElementById("btn-jy-render-pause");
 const btnJyRenderResume = document.getElementById("btn-jy-render-resume");
 const btnJyRenderCancel = document.getElementById("btn-jy-render-cancel");
 const btnJyRenderRetry = document.getElementById("btn-jy-render-retry");
+const jySubCalibBarEl = document.getElementById("jy-sub-calib-bar");
+const jySubStrategyBadgeEl = document.getElementById("jy-sub-strategy-badge");
+const btnJyCalibSubEye = document.getElementById("btn-jy-calib-sub-eye");
+const btnJyTestSubEye = document.getElementById("btn-jy-test-sub-eye");
+const btnJyClearSubEye = document.getElementById("btn-jy-clear-sub-eye");
+const jySubCalibModalEl = document.getElementById("jy-sub-calib-modal");
+const jyCalibStageEl = document.getElementById("jy-calib-stage");
+const jyCalibImgEl = document.getElementById("jy-calib-img");
+const jyCalibPinsEl = document.getElementById("jy-calib-pins");
+const jyCalibPointsInfoEl = document.getElementById("jy-calib-points-info");
+const btnJyCalibViewCrop = document.getElementById("btn-jy-calib-view-crop");
+const btnJyCalibViewFull = document.getElementById("btn-jy-calib-view-full");
+const btnJyCalibRecapture = document.getElementById("btn-jy-calib-recapture");
+const btnJyCalibClose = document.getElementById("btn-jy-calib-close");
+const btnJyCalibUndo = document.getElementById("btn-jy-calib-undo");
+const btnJyCalibClear = document.getElementById("btn-jy-calib-clear");
+const btnJyCalibSave = document.getElementById("btn-jy-calib-save");
+const btnJyCalibSaveTest = document.getElementById("btn-jy-calib-save-test");
 
 const JY_RENDER_SEL_STORAGE_KEY = "drama_web_jy_render_sel_v1";
 const JY_BATCH_SEL_STORAGE_KEY = "drama_web_jy_batch_sel_v1";
@@ -5954,6 +5977,56 @@ let browserRenderOutputDirHandle = null;
 let browserRenderMediaDirHandle = null;
 let browserRenderMediaIndex = null;
 let jyBatchTimelineDetailsKey = "";
+let jySubtitleCalibration = { points: [], count: 0 };
+let jyRenderDraftSummary = { plaintextCount: 0, encryptedCount: 0 };
+let jyCalibState = {
+  viewMode: "crop",
+  cropRelBox: { x0: 0.0, y0: 0.42, x1: 0.3, y1: 0.99 },
+  cropImageDataUrl: "",
+  fullImageDataUrl: "",
+  draftPoints: []
+};
+
+function renderSubtitleCalibrationBar() {
+  if (!jySubCalibBarEl || !jySubStrategyBadgeEl) return;
+  const online = Boolean(jyHealthData && jyHealthData.online);
+  const proj = jyRenderProjectEl ? jyRenderProjectEl.value : "";
+  if (!online || !proj || proj === "__browser_drama__") {
+    jySubCalibBarEl.hidden = true;
+    return;
+  }
+  jySubCalibBarEl.hidden = false;
+  const subMode = jyRenderSubModeEl ? jyRenderSubModeEl.value : "keep";
+  const plain = Number((jyRenderDraftSummary && jyRenderDraftSummary.plaintextCount) || 0);
+  const enc = Number((jyRenderDraftSummary && jyRenderDraftSummary.encryptedCount) || 0);
+  const calCnt = Number((jySubtitleCalibration && jySubtitleCalibration.count) || 0);
+
+  if (subMode === "keep") {
+    jySubStrategyBadgeEl.className = "jy-sub-strategy-badge info";
+    jySubStrategyBadgeEl.textContent = "保持草稿原字幕设置；若需无字幕净版，请在上方切换为「关闭字幕（无字幕净版）」";
+  } else if (enc === 0 && plain > 0) {
+    jySubStrategyBadgeEl.className = "jy-sub-strategy-badge ok";
+    jySubStrategyBadgeEl.textContent = subMode === "off"
+      ? `✅ 当前为明文工程（${plain} 条），将自动在草稿层直隐全部字幕轨（100% 生效并自动恢复）`
+      : `✅ 当前为明文工程（${plain} 条），将自动在草稿层强制开启字幕轨`;
+  } else if (enc > 0 && calCnt > 0) {
+    jySubStrategyBadgeEl.className = "jy-sub-strategy-badge ok";
+    jySubStrategyBadgeEl.textContent = plain > 0
+      ? `🎯 混合工程：${plain} 条明文将草稿层直改 · ${enc} 条加密优先点击已校准的 ${calCnt} 个眼睛坐标`
+      : `🎯 当前为加密草稿（${enc} 条）· 已校准 ${calCnt} 个眼睛图标坐标，关闭字幕时优先精准点击`;
+  } else if (enc > 0) {
+    jySubStrategyBadgeEl.className = "jy-sub-strategy-badge warn";
+    jySubStrategyBadgeEl.textContent = plain > 0
+      ? `⚠️ 含 ${enc} 条加密时间线：请点「🎯 一键校准眼睛图标」兜底（${plain} 条明文自动草稿层直改）`
+      : `⚠️ 当前为加密草稿（${enc} 条）：剪映眼睛图标建议点下方「🎯 一键校准」标注一次，关闭字幕 100% 命中`;
+  } else {
+    jySubStrategyBadgeEl.className = "jy-sub-strategy-badge info";
+    jySubStrategyBadgeEl.textContent = "若工程为加密草稿且导出无字幕版，可点下方「🎯 一键校准眼睛图标」标注一次";
+  }
+
+  if (btnJyTestSubEye) btnJyTestSubEye.hidden = calCnt === 0;
+  if (btnJyClearSubEye) btnJyClearSubEye.hidden = calCnt === 0;
+}
 
 function syncRenderMediaDirRowVisibility() {
   if (!jyRenderMediaDirWrapEl) return;
@@ -5969,6 +6042,7 @@ function syncRenderMediaDirRowVisibility() {
       jyRenderMediaDirEl.value = "";
     }
   }
+  renderSubtitleCalibrationBar();
 }
 
 const jyRenderSavedSelections = new Map();
@@ -7059,9 +7133,14 @@ function renderBatchExportPermissions(statusData) {
     if (btnPerm) btnPerm.hidden = true;
     if (btnSr) btnSr.hidden = true;
     if (btnProbe) btnProbe.hidden = true;
+    renderSubtitleCalibrationBar();
     return;
   }
   if (btnProbe) btnProbe.hidden = false;
+  if (statusData && statusData.subtitleCalibration) {
+    jySubtitleCalibration = statusData.subtitleCalibration;
+  }
+  renderSubtitleCalibrationBar();
 
   const installed = Boolean(statusData && statusData.helperInstalled);
   const perms = (statusData && statusData.permissions) || {};
@@ -7256,9 +7335,12 @@ function getRenderJobItemDisplay(tl, jobItem) {
   };
   let badgeClass = "";
   let badgeText = tl.alreadyExported ? "已有成片" : (tl.isEmpty ? "暂无片段" : "待导出");
+  const fmtBadge = tl.draftFormat === "plaintext"
+    ? " · 明文"
+    : (tl.draftFormat === "encrypted" ? " · 加密" : "");
   let subText = tl.clipCount != null
     ? `输出：${tl.targetFilename} · ${tl.clipCount} 镜`
-    : `输出：${tl.targetFilename}`;
+    : `输出：${tl.targetFilename}${fmtBadge}`;
   if (jobItem) {
     badgeClass = jobItem.status || "";
     badgeText = statusLabelMap[jobItem.status] || jobItem.status;
@@ -7358,10 +7440,12 @@ async function refreshBatchRenderTimelines(preserveSelection = false) {
   if (!proj) {
     jyRenderTimelines = [];
     jyRenderSelectedProjectKey = "";
+    jyRenderDraftSummary = { plaintextCount: 0, encryptedCount: 0 };
     if (jyRenderSummaryEl) {
       jyRenderSummaryEl.textContent = "请先在左上角打开短剧文件夹，或选择本地剪映草稿工程。";
     }
     if (jyRenderListEl) jyRenderListEl.innerHTML = "";
+    renderSubtitleCalibrationBar();
     return;
   }
 
@@ -7371,6 +7455,7 @@ async function refreshBatchRenderTimelines(preserveSelection = false) {
 
   if (proj === "__browser_drama__") {
     sourceMode = `browser_drama::${currentDramaName || "default"}`;
+    jyRenderDraftSummary = { plaintextCount: 0, encryptedCount: 0 };
     nextTimelines = DATA.map((ep, idx) => {
       const epCode = (ep && ep.ep_code) || `EP${String((ep && ep.ep) || idx + 1).padStart(2, "0")}`;
       const kept = getFilteredEpisodeClips(ep);
@@ -7390,6 +7475,7 @@ async function refreshBatchRenderTimelines(preserveSelection = false) {
     });
   } else if (!online) {
     sourceMode = "browser_local_draft";
+    jyRenderDraftSummary = { plaintextCount: 0, encryptedCount: 0 };
     const localProj = getAvailableJyProjects().find((p) => p.name === proj);
     if (localProj && Array.isArray(localProj.timelineDetails)) {
       nextTimelines = localProj.timelineDetails.map((d, i) => ({
@@ -7416,6 +7502,11 @@ async function refreshBatchRenderTimelines(preserveSelection = false) {
       });
       if (reqSeq !== jyRenderTimelinesSeq) return;
       nextTimelines = Array.isArray(res.timelines) ? res.timelines : [];
+      jyRenderDraftSummary = {
+        plaintextCount: Number(res.plaintextCount || 0),
+        encryptedCount: Number(res.encryptedCount || 0)
+      };
+      if (res.subtitleCalibration) jySubtitleCalibration = res.subtitleCalibration;
     } catch (err) {
       if (reqSeq !== jyRenderTimelinesSeq) return;
       if (jyRenderSummaryEl) jyRenderSummaryEl.textContent = `加载时间线失败：${err.message}`;
@@ -7462,6 +7553,7 @@ async function refreshBatchRenderTimelines(preserveSelection = false) {
   jyRenderSelectedProjectKey = projKey;
   saveRenderSelectionForProject(projKey);
   renderBatchExportList({ inPlacePreferred: preserveSelection });
+  renderSubtitleCalibrationBar();
 }
 
 function stopBatchRenderPolling() {
@@ -7858,12 +7950,232 @@ function updateBatchRenderPreviewNow() {
   el.onchange = () => {
     persistBatchRenderSettings();
     updateBatchRenderPreviewNow();
+    renderSubtitleCalibrationBar();
     refreshBatchRenderTimelines(true);
   };
   if (el.tagName === "INPUT" && el.type === "text") {
     el.oninput = updateBatchRenderPreviewNow;
   }
 });
+
+function renderCalibPins() {
+  if (!jyCalibPinsEl || !jyCalibPointsInfoEl) return;
+  const pts = jyCalibState.draftPoints || [];
+  const view = jyCalibState.viewMode;
+  const box = jyCalibState.cropRelBox || { x0: 0.0, y0: 0.42, x1: 0.3, y1: 0.99 };
+  const spanX = Math.max(0.01, box.x1 - box.x0);
+  const spanY = Math.max(0.01, box.y1 - box.y0);
+  let hiddenInCrop = 0;
+
+  jyCalibPinsEl.innerHTML = pts.map(([rx, ry], idx) => {
+    let leftPct;
+    let topPct;
+    if (view === "crop") {
+      if (rx < box.x0 || rx > box.x1 || ry < box.y0 || ry > box.y1) {
+        hiddenInCrop += 1;
+        return "";
+      }
+      leftPct = ((rx - box.x0) / spanX) * 100;
+      topPct = ((ry - box.y0) / spanY) * 100;
+    } else {
+      leftPct = rx * 100;
+      topPct = ry * 100;
+    }
+    return `<button type="button" class="jy-calib-pin" data-idx="${idx}" title="点击删除点位 #${idx + 1}" style="left:${leftPct.toFixed(2)}%;top:${topPct.toFixed(2)}%">${idx + 1}</button>`;
+  }).join("");
+
+  jyCalibPinsEl.querySelectorAll(".jy-calib-pin").forEach((pinEl) => {
+    pinEl.onclick = (ev) => {
+      ev.stopPropagation();
+      const idx = Number(pinEl.dataset.idx);
+      if (!Number.isNaN(idx) && idx >= 0 && idx < jyCalibState.draftPoints.length) {
+        jyCalibState.draftPoints.splice(idx, 1);
+        renderCalibPins();
+      }
+    };
+  });
+
+  if (!pts.length) {
+    jyCalibPointsInfoEl.textContent = "尚未标注点位（请在上方截图中点击字幕轨的👁 眼睛图标）";
+  } else {
+    const coordsText = pts
+      .map(([x, y], i) => `#${i + 1}(${(x * 100).toFixed(1)}%,${(y * 100).toFixed(1)}%)`)
+      .join(" ");
+    const outHint = hiddenInCrop > 0 ? ` · ${hiddenInCrop} 个点位在放大区域外（可切「完整窗口」查看）` : "";
+    jyCalibPointsInfoEl.textContent = `已标注 ${pts.length} 个点位：${coordsText}${outHint}`;
+  }
+}
+
+function applyCalibView(mode) {
+  jyCalibState.viewMode = mode === "full" ? "full" : "crop";
+  if (btnJyCalibViewCrop) btnJyCalibViewCrop.classList.toggle("active", jyCalibState.viewMode === "crop");
+  if (btnJyCalibViewFull) btnJyCalibViewFull.classList.toggle("active", jyCalibState.viewMode === "full");
+  if (jyCalibImgEl) {
+    jyCalibImgEl.onload = () => renderCalibPins();
+    jyCalibImgEl.src = jyCalibState.viewMode === "full"
+      ? (jyCalibState.fullImageDataUrl || jyCalibState.cropImageDataUrl || "")
+      : (jyCalibState.cropImageDataUrl || jyCalibState.fullImageDataUrl || "");
+  }
+  renderCalibPins();
+}
+
+async function openSubtitleCalibrationModal() {
+  if (!(jyHealthData && jyHealthData.online)) {
+    showOsd("⚠️ 请先连接本机剪映助手再使用眼睛图标校准");
+    return;
+  }
+  if (btnJyCalibSubEye) btnJyCalibSubEye.disabled = true;
+  if (btnJyCalibRecapture) btnJyCalibRecapture.disabled = true;
+  try {
+    const snap = await captureSubtitleCalibrationSnapshot();
+    jyCalibState.cropRelBox = snap.cropRelBox || { x0: 0.0, y0: 0.42, x1: 0.3, y1: 0.99 };
+    jyCalibState.cropImageDataUrl = snap.cropImageDataUrl || "";
+    jyCalibState.fullImageDataUrl = snap.fullImageDataUrl || "";
+    if (snap.calibration) {
+      jySubtitleCalibration = snap.calibration;
+    }
+    const existingPts = (jySubtitleCalibration && Array.isArray(jySubtitleCalibration.points))
+      ? jySubtitleCalibration.points
+      : [];
+    jyCalibState.draftPoints = existingPts.map(([x, y]) => [Number(x), Number(y)]);
+    if (jySubCalibModalEl) jySubCalibModalEl.hidden = false;
+    applyCalibView(jyCalibState.viewMode || "crop");
+    renderSubtitleCalibrationBar();
+  } catch (err) {
+    showOsd(`⚠️ ${err.message}`);
+  } finally {
+    if (btnJyCalibSubEye) btnJyCalibSubEye.disabled = false;
+    if (btnJyCalibRecapture) btnJyCalibRecapture.disabled = false;
+  }
+}
+
+if (btnJyCalibSubEye) {
+  btnJyCalibSubEye.onclick = () => {
+    jyCalibState.viewMode = "crop";
+    openSubtitleCalibrationModal();
+  };
+}
+if (btnJyCalibRecapture) {
+  btnJyCalibRecapture.onclick = () => openSubtitleCalibrationModal();
+}
+if (btnJyCalibViewCrop) {
+  btnJyCalibViewCrop.onclick = () => applyCalibView("crop");
+}
+if (btnJyCalibViewFull) {
+  btnJyCalibViewFull.onclick = () => applyCalibView("full");
+}
+if (btnJyCalibClose) {
+  btnJyCalibClose.onclick = () => {
+    if (jySubCalibModalEl) jySubCalibModalEl.hidden = true;
+  };
+}
+if (jySubCalibModalEl) {
+  jySubCalibModalEl.onclick = (e) => {
+    if (e.target === jySubCalibModalEl) jySubCalibModalEl.hidden = true;
+  };
+}
+if (jyCalibStageEl) {
+  jyCalibStageEl.onclick = (e) => {
+    if (!jyCalibImgEl || (e.target && e.target.classList && e.target.classList.contains("jy-calib-pin"))) return;
+    const rect = jyCalibImgEl.getBoundingClientRect();
+    if (!rect.width || !rect.height) return;
+    const u = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+    const v = Math.max(0, Math.min(1, (e.clientY - rect.top) / rect.height));
+    let rx = u;
+    let ry = v;
+    if (jyCalibState.viewMode === "crop") {
+      const box = jyCalibState.cropRelBox || { x0: 0.0, y0: 0.42, x1: 0.3, y1: 0.99 };
+      rx = box.x0 + u * (box.x1 - box.x0);
+      ry = box.y0 + v * (box.y1 - box.y0);
+    }
+    if ((jyCalibState.draftPoints || []).length >= 12) {
+      showOsd("⚠️ 最多标注 12 个点位，可点击多余红点删除");
+      return;
+    }
+    jyCalibState.draftPoints.push([Number(rx.toFixed(5)), Number(ry.toFixed(5))]);
+    renderCalibPins();
+  };
+}
+if (btnJyCalibUndo) {
+  btnJyCalibUndo.onclick = () => {
+    if (jyCalibState.draftPoints && jyCalibState.draftPoints.length) {
+      jyCalibState.draftPoints.pop();
+      renderCalibPins();
+    }
+  };
+}
+if (btnJyCalibClear) {
+  btnJyCalibClear.onclick = () => {
+    jyCalibState.draftPoints = [];
+    renderCalibPins();
+  };
+}
+if (btnJyCalibSave) {
+  btnJyCalibSave.onclick = async () => {
+    btnJyCalibSave.disabled = true;
+    try {
+      const res = await saveSubtitleCalibration(jyCalibState.draftPoints || []);
+      if (res && res.calibration) jySubtitleCalibration = res.calibration;
+      renderSubtitleCalibrationBar();
+      if (jySubCalibModalEl) jySubCalibModalEl.hidden = true;
+      showOsd(`✅ 已保存 ${jySubtitleCalibration.count || 0} 个字幕眼睛校准点位`);
+    } catch (err) {
+      showOsd(`⚠️ ${err.message}`);
+    } finally {
+      btnJyCalibSave.disabled = false;
+    }
+  };
+}
+if (btnJyCalibSaveTest) {
+  btnJyCalibSaveTest.onclick = async () => {
+    const pts = jyCalibState.draftPoints || [];
+    if (!pts.length) {
+      showOsd("⚠️ 请先在截图上点击字幕轨的眼睛图标位置");
+      return;
+    }
+    btnJyCalibSaveTest.disabled = true;
+    try {
+      const saved = await saveSubtitleCalibration(pts);
+      if (saved && saved.calibration) jySubtitleCalibration = saved.calibration;
+      renderSubtitleCalibrationBar();
+      const testRes = await testSubtitleCalibration(pts);
+      showOsd(`🧪 已保存并向剪映试切 ${testRes.count || pts.length} 个点位，请看剪映画面字幕是否切换！`);
+    } catch (err) {
+      showOsd(`⚠️ ${err.message}`);
+    } finally {
+      btnJyCalibSaveTest.disabled = false;
+    }
+  };
+}
+if (btnJyTestSubEye) {
+  btnJyTestSubEye.onclick = async () => {
+    btnJyTestSubEye.disabled = true;
+    try {
+      const res = await testSubtitleCalibration(null);
+      showOsd(`🧪 已向剪映发送 ${res.count || 0} 次眼睛图标点击，可再点一次恢复`);
+    } catch (err) {
+      showOsd(`⚠️ ${err.message}`);
+    } finally {
+      btnJyTestSubEye.disabled = false;
+    }
+  };
+}
+if (btnJyClearSubEye) {
+  btnJyClearSubEye.onclick = async () => {
+    btnJyClearSubEye.disabled = true;
+    try {
+      const res = await saveSubtitleCalibration([]);
+      if (res && res.calibration) jySubtitleCalibration = res.calibration;
+      jyCalibState.draftPoints = [];
+      renderSubtitleCalibrationBar();
+      showOsd("🗑️ 已清空字幕眼睛校准点位");
+    } catch (err) {
+      showOsd(`⚠️ ${err.message}`);
+    } finally {
+      btnJyClearSubEye.disabled = false;
+    }
+  };
+}
 [
   jyRenderResEl, jyRenderFpsEl, jyRenderCodecEl, jyRenderBitrateEl,
   jyRenderSubRestoreEl, jyRenderFlattenEl, jyRenderQcEl, jyRenderSkipEl, jyRenderAwakeEl, jyRenderDryRunEl
