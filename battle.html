@@ -207,6 +207,7 @@
       <button type="button" class="cat-btn active" data-stab="friends">👥 好友列表 (<span id="stab-friends-cnt">0</span>)</button>
       <button type="button" class="cat-btn" data-stab="search">➕ 搜索加好友 & 审批 (<span id="stab-req-cnt">0</span>)</button>
       <button type="button" class="cat-btn" data-stab="chat">💬 好友私聊 (<span id="stab-dm-cnt">0</span>)</button>
+      <button type="button" class="cat-btn" data-stab="settings">⚙️ 聊天设置</button>
     </div>
 
     <!-- Tab 1: 好友列表 -->
@@ -241,12 +242,51 @@
         <div class="dm-main">
           <div class="dm-head">
             <span id="dm-active-peer">请在左侧选择一位好友开始聊天</span>
-            <button type="button" id="btn-dm-invite-room" class="btn-ghost" hidden>⚡ 发送当前房间邀请</button>
+            <div style="display:flex;gap:6px;align-items:center">
+              <button type="button" id="btn-dm-invite-room" class="btn-ghost" hidden>⚡ 发送当前房间邀请</button>
+              <button type="button" id="btn-open-chat-settings" class="btn-ghost" title="打开好友聊天设置">⚙️ 设置</button>
+            </div>
           </div>
           <div id="dm-messages" class="dm-messages"></div>
           <div class="dm-input-row">
             <input type="text" id="dm-input" maxlength="200" placeholder="输入给好友的私聊消息..." disabled>
             <button type="button" id="btn-dm-send" class="primary" disabled>发送</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Tab 4: 聊天设置 -->
+    <div id="social-pane-settings" class="social-pane" hidden>
+      <div class="chat-settings-grid">
+        <div class="b-setting-group">
+          <div class="b-group-title">🔔 消息弹窗与提醒方式</div>
+          <label class="b-chk"><input type="checkbox" id="chat-pref-popup" checked> 收到好友新消息/好友申请时在右下角弹出悬浮卡片</label>
+          <label class="b-chk"><input type="checkbox" id="chat-pref-sound" checked> 收到好友私聊或申请时播放提示音效</label>
+          <label class="b-chk"><input type="checkbox" id="chat-pref-privacy"> 隐私防偷窥模式（悬浮弹窗仅提示新消息，隐藏具体正文）</label>
+          <label class="b-chk"><input type="checkbox" id="chat-pref-dnd"> 游戏中免打扰（玩小游戏时仅亮右上角红点，不弹右下角卡片）</label>
+        </div>
+        <div class="b-setting-group">
+          <div class="b-group-title">⌨️ 交互习惯与记录管理</div>
+          <div class="b-row">
+            <span class="b-muted" style="min-width:110px">弹窗停留时长</span>
+            <select id="chat-pref-duration">
+              <option value="4000">4 秒后自动收起</option>
+              <option value="6000" selected>6 秒后自动收起</option>
+              <option value="10000">10 秒后自动收起</option>
+              <option value="0">不自动收起（手动关闭）</option>
+            </select>
+          </div>
+          <div class="b-row">
+            <span class="b-muted" style="min-width:110px">发送快捷键</span>
+            <select id="chat-pref-shortcut">
+              <option value="enter" selected>Enter 直接发送</option>
+              <option value="ctrl_enter">Ctrl / Cmd + Enter 发送</option>
+            </select>
+          </div>
+          <div class="b-row" style="margin-top:6px;justify-content:space-between">
+            <span class="b-muted">清空本机保存的好友历史私聊记录</span>
+            <button type="button" id="btn-clear-all-dms" class="btn-danger-ghost">🗑 清空聊天记录</button>
           </div>
         </div>
       </div>
@@ -302,6 +342,7 @@
   </div>
 </div>
 
+<div id="dm-popup-stack" class="dm-popup-stack"></div>
 <div id="battle-toast" class="battle-toast" hidden></div>
 
 <script type="module" src="./js/battle-hub.js"></script>

@@ -11,6 +11,29 @@ import { SOLO_GAMES } from "./games-solo.js";
 import { MP_GAMES } from "./games-mp.js";
 
 const BEST_KEY_PREFIX = "drama_battle_best_v1_";
+const CHAT_PREFS_KEY = "drama_battle_chat_prefs_v1";
+
+function loadChatPrefs() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(CHAT_PREFS_KEY) || "{}");
+    return {
+      popupEnabled: raw.popupEnabled !== false,
+      chatSound: raw.chatSound !== false,
+      privacyPreview: !!raw.privacyPreview,
+      dndInGame: !!raw.dndInGame,
+      popupDurationSec: raw.popupDurationSec !== undefined ? Number(raw.popupDurationSec) : 6000,
+      sendShortcut: raw.sendShortcut === "ctrl_enter" ? "ctrl_enter" : "enter"
+    };
+  } catch (_e) {
+    return { popupEnabled: true, chatSound: true, privacyPreview: false, dndInGame: false, popupDurationSec: 6000, sendShortcut: "enter" };
+  }
+}
+
+function saveChatPrefs(next) {
+  try { localStorage.setItem(CHAT_PREFS_KEY, JSON.stringify(next)); } catch (_e) {}
+}
+
+let chatPrefs = loadChatPrefs();
 
 const GAMES_CATALOG = [
   { id: "suika", name: "合成大西瓜", icon: "🍉", cats: ["solo"], mp: false, maxPlayers: 1, desc: "物理碰撞圆滚滚水果合成终极大西瓜，极度解压上头！" },
@@ -115,7 +138,146 @@ const setMemberInfoEl = document.getElementById("set-member-info");
 const setNickEl = document.getElementById("set-nick-input");
 const setAvatarEl = document.getElementById("set-avatar-select");
 const setSfxEl = document.getElementById("set-sfx-toggle");
+const setPassMsgEl = document.getElementById("set-pass-msg");
 const toastEl = document.getElementById("battle-toast");
+const popupStackEl = document.getElementById("dm-popup-stack");
+
+const chatPrefPopupEl = document.getElementById("chat-pref-popup");
+const chatPrefSoundEl = document.getElementById("chat-pref-sound");
+const chatPrefPrivacyEl = document.getElementById("chat-pref-privacy");
+const chatPrefDndEl = document.getElementById("chat-pref-dnd");
+const chatPrefDurationEl = document.getElementById("chat-pref-duration");
+const chatPrefShortcutEl = document.getElementById("chat-pref-shortcut");
+
+function syncChatPrefsUi() {
+  if (chatPrefPopupEl) chatPrefPopupEl.checked = chatPrefs.popupEnabled;
+  if (chatPrefSoundEl) chatPrefSoundEl.checked = chatPrefs.chatSound;
+  if (chatPrefPrivacyEl) chatPrefPrivacyEl.checked = chatPrefs.privacyPreview;
+  if (chatPrefDndEl) chatPrefDndEl.checked = chatPrefs.dndInGame;
+  if (chatPrefDurationEl) chatPrefDurationEl.value = String(chatPrefs.popupDurationSec);
+  if (chatPrefShortcutEl) chatPrefShortcutEl.value = chatPrefs.sendShortcut;
+  if (dmInputEl) {
+    dmInputEl.placeholder = chatPrefs.sendShortcut === "ctrl_enter"
+      ? "输入私聊消息（Ctrl/Cmd + Enter 发送）..."
+      : "输入给好友的私聊消息（Enter 发送）...";
+  }
+}
+
+function spawnFloatingCard({ kind = "dm", tag = "好友消息", avatar = "💬", title = "", body = "", onBuildActions }) {
+  if (!popupStackEl || !chatPrefs.popupEnabled) return;
+  if (chatPrefs.dndInGame && !stageViewEl.hidden) return;
+  while (popupStackEl.children.length >= 3) {
+    popupStackEl.firstElementChild?.remove();
+  }
+
+  const card = document.createElement("div");
+  card.className = "dm-popup-card" + (kind === "req" ? " req-card" : "");
+  card.innerHTML = `
+    <div class="dm-popup-head">
+      <div class="dm-popup-sender"><span>${escHtml(avatar)}</span><span>${escHtml(title)}</span><span class="dm-popup-tag">${escHtml(tag)}</span></div>
+      <button type="button" class="dm-popup-close" title="关闭">✕</button>
+    </div>
+    <div class="dm-popup-body">${escHtml(body)}</div>
+    <div class="dm-popup-actions"></div>
+  `;
+  const closeBtn = card.querySelector(".dm-popup-close");
+  const actionsEl = card.querySelector(".dm-popup-actions");
+  const removeCard = () => { if (card.parentNode) card.remove(); };
+  closeBtn.onclick = removeCard;
+
+  let autoTimer = null;
+  const startTimer = () => {
+    clearTimeout(autoTimer);
+    if (chatPrefs.popupDurationSec > 0) {
+      autoTimer = setTimeout(removeCard, chatPrefs.popupDurationSec);
+    }
+  };
+  card.onmouseenter = () => clearTimeout(autoTimer);
+  card.onmouseleave = startTimer;
+
+  onBuildActions?.(actionsEl, removeCard);
+  popupStackEl.appendChild(card);
+  startTimer();
+}
+
+function showDmFloatingPopup(peerLower, msg) {
+  const peerFriend = social?.getFriends()?.find((f) => f.userLower === peerLower);
+  const avatar = peerFriend?.avatar || "💬";
+  const body = chatPrefs.privacyPreview
+    ? "🔒 发来一条新消息（隐私模式已隐藏正文）"
+    : (msg.text || "发送了一条消息");
+
+  spawnFloatingCard({
+    kind: "dm",
+    tag: msg.inviteRoom ? "房间邀战" : "好友私聊",
+    avatar,
+    title: msg.fromNick || msg.from,
+    body,
+    onBuildActions: (actionsEl, removeCard) => {
+      if (msg.inviteRoom?.code) {
+        const joinB = document.createElement("button");
+        joinB.type = "button";
+        joinB.className = "mini-join-btn";
+        joinB.textContent = `⚡ 一键进房 ${msg.inviteRoom.code}`;
+        joinB.onclick = async () => {
+          removeCard();
+          socialModalEl.hidden = true;
+          await quickJumpToRoom(msg.inviteRoom.code, msg.inviteRoom.gameId);
+        };
+        actionsEl.appendChild(joinB);
+      }
+      const replyB = document.createElement("button");
+      replyB.type = "button";
+      replyB.className = "primary";
+      replyB.textContent = "💬 立即回复";
+      replyB.onclick = () => {
+        removeCard();
+        activeDmPeerLower = peerLower;
+        activeSocialTab = "chat";
+        socialModalEl.hidden = false;
+        social?.markChatRead(msg.from);
+        renderSocialModal();
+        setTimeout(() => dmInputEl?.focus(), 40);
+      };
+      actionsEl.appendChild(replyB);
+    }
+  });
+}
+
+function showReqFloatingPopup(req) {
+  const body = chatPrefs.privacyPreview
+    ? "📩 发来一条好友申请（点击查看）"
+    : `验证消息：${req.note || "想加你为好友，一起联机开黑！"}`;
+
+  spawnFloatingCard({
+    kind: "req",
+    tag: "好友申请",
+    avatar: req.fromAvatar || "📩",
+    title: `${req.fromNick} (@${req.fromUsername})`,
+    body,
+    onBuildActions: (actionsEl, removeCard) => {
+      const noB = document.createElement("button");
+      noB.type = "button";
+      noB.className = "btn-danger-ghost";
+      noB.textContent = "✖ 拒绝";
+      noB.onclick = () => {
+        social?.respondFriendRequest(req.fromUsername, false);
+        removeCard();
+        showToast(`已拒绝 ${req.fromNick} 的好友申请`);
+      };
+      const okB = document.createElement("button");
+      okB.type = "button";
+      okB.className = "primary";
+      okB.textContent = "✅ 同意";
+      okB.onclick = () => {
+        social?.respondFriendRequest(req.fromUsername, true);
+        removeCard();
+        showToast(`🎉 已同意 ${req.fromNick} 的好友申请！`);
+      };
+      actionsEl.append(noB, okB);
+    }
+  });
+}
 
 let toastTimer = null;
 function showToast(text) {
@@ -372,6 +534,8 @@ function renderSocialModal() {
   document.getElementById("social-pane-friends").hidden = activeSocialTab !== "friends";
   document.getElementById("social-pane-search").hidden = activeSocialTab !== "search";
   document.getElementById("social-pane-chat").hidden = activeSocialTab !== "chat";
+  document.getElementById("social-pane-settings").hidden = activeSocialTab !== "settings";
+  syncChatPrefsUi();
 
   // 1. Friends list
   const flEl = document.getElementById("friends-list-wrap");
@@ -457,21 +621,44 @@ function renderSocialModal() {
       `;
       const acts = document.createElement("div");
       acts.className = "social-item-actions";
-      const btn = document.createElement("button");
       if (m.isFriend) {
+        const btn = document.createElement("button");
         btn.textContent = "✓ 已是好友";
         btn.disabled = true;
+        acts.appendChild(btn);
       } else if (m.isIncoming) {
+        const btn = document.createElement("button");
         btn.className = "primary";
         btn.textContent = "✓ 同意申请";
         btn.onclick = () => {
           social.respondFriendRequest(m.username, true);
           showToast(`🎉 已与 ${m.nick} 成为好友！`);
         };
+        acts.appendChild(btn);
       } else if (m.isSent) {
-        btn.textContent = "⏳ 已申请";
-        btn.disabled = true;
+        const resendB = document.createElement("button");
+        resendB.className = "primary";
+        resendB.textContent = "🔁 重发";
+        resendB.title = "重新给对方弹窗推送好友申请";
+        resendB.onclick = () => {
+          try {
+            social.sendFriendRequest(m.username, friendReqNoteEl.value);
+            showToast(`🔁 已重新向 ${m.username} 推送好友申请`);
+          } catch (err) {
+            showToast("❌ " + err.message);
+          }
+        };
+        const cancelB = document.createElement("button");
+        cancelB.className = "btn-danger-ghost";
+        cancelB.textContent = "✖ 撤回";
+        cancelB.title = "撤回本次申请，恢复加好友按钮";
+        cancelB.onclick = () => {
+          social.cancelFriendRequest(m.username);
+          showToast(`已撤回对 ${m.username} 的好友申请`);
+        };
+        acts.append(resendB, cancelB);
       } else {
+        const btn = document.createElement("button");
         btn.className = "primary";
         btn.textContent = "+ 加好友";
         btn.onclick = () => {
@@ -482,8 +669,8 @@ function renderSocialModal() {
             showToast("❌ " + err.message);
           }
         };
+        acts.appendChild(btn);
       }
-      acts.appendChild(btn);
       row.appendChild(acts);
       resEl.appendChild(row);
     }
@@ -530,10 +717,24 @@ function renderSocialModal() {
     sentEl.innerHTML = `<div class="b-muted">暂无等待对方确认的申请</div>`;
   } else {
     for (const sr of sentReqs) {
-      const d = document.createElement("div");
-      d.className = "social-item-sub";
-      d.textContent = `⏳ 等待 @${sr.targetUsername} 同意（${sr.note}）`;
-      sentEl.appendChild(d);
+      const row = document.createElement("div");
+      row.className = "social-item";
+      row.innerHTML = `<div class="social-item-info"><span>⏳ 等待 <b>@${escHtml(sr.targetUsername)}</b> 同意</span><span class="social-item-sub">${escHtml(sr.note)}</span></div>`;
+      const acts = document.createElement("div");
+      acts.className = "social-item-actions";
+      const rb = document.createElement("button");
+      rb.textContent = "🔁 重发";
+      rb.onclick = () => {
+        social.sendFriendRequest(sr.targetUsername, sr.note);
+        showToast(`🔁 已重新推送给 @${sr.targetUsername}`);
+      };
+      const cb = document.createElement("button");
+      cb.className = "btn-danger-ghost";
+      cb.textContent = "✖ 撤回";
+      cb.onclick = () => social.cancelFriendRequest(sr.targetUsername);
+      acts.append(rb, cb);
+      row.appendChild(acts);
+      sentEl.appendChild(row);
     }
   }
 
@@ -683,17 +884,23 @@ function initSocialEngine() {
       if (!socialModalEl.hidden) renderSocialModal();
     },
     onIncomingRequest: (req) => {
-      sfx.play("score");
-      showToast(`📩 收到 ${req.fromNick} (@${req.fromUsername}) 的好友申请，点击右上角「好友/聊天」审批！`);
+      if (chatPrefs.chatSound) sfx.play("score");
+      showReqFloatingPopup(req);
+      if (!chatPrefs.popupEnabled || (chatPrefs.dndInGame && !stageViewEl.hidden)) {
+        showToast(`📩 收到 ${req.fromNick} (@${req.fromUsername}) 的好友申请`);
+      }
     },
     onFriendAccepted: (fr) => {
-      sfx.play("win");
+      if (chatPrefs.chatSound) sfx.play("win");
       showToast(`🎉 ${fr.nick} (@${fr.username}) 同意了你的好友申请！`);
     },
+    onFriendRejected: (info) => {
+      showToast(`ℹ️ ${info.nick || info.username} 婉拒了你的好友申请，现可重新发送`);
+    },
     onIncomingDm: (peerLower, msg) => {
-      sfx.play("click");
+      if (chatPrefs.chatSound) sfx.play("click");
       if (socialModalEl.hidden || activeSocialTab !== "chat" || activeDmPeerLower !== peerLower) {
-        showToast(`💬 ${msg.fromNick}: ${msg.text}`);
+        showDmFloatingPopup(peerLower, msg);
       }
     }
   });
@@ -908,7 +1115,17 @@ function sendCurrentDm() {
   sfx.play("click");
 }
 btnDmSendEl.onclick = sendCurrentDm;
-dmInputEl.onkeydown = (e) => { if (e.key === "Enter") sendCurrentDm(); };
+dmInputEl.onkeydown = (e) => {
+  if (chatPrefs.sendShortcut === "ctrl_enter") {
+    if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
+      e.preventDefault();
+      sendCurrentDm();
+    }
+  } else if (e.key === "Enter" && !e.shiftKey) {
+    e.preventDefault();
+    sendCurrentDm();
+  }
+};
 btnDmInviteRoomEl.onclick = () => {
   const r = net?.getRoom();
   const activeFriend = social.getFriends().find((f) => f.userLower === activeDmPeerLower);
@@ -916,6 +1133,28 @@ btnDmInviteRoomEl.onclick = () => {
   social.sendDirectMessage(activeFriend.username, "", { code: r.code, gameId: r.gameId, gameName: gameLabel(r.gameId) });
   sfx.play("score");
 };
+document.getElementById("btn-open-chat-settings")?.addEventListener("click", () => {
+  activeSocialTab = "settings";
+  renderSocialModal();
+});
+
+function updateChatPref(patch) {
+  chatPrefs = { ...chatPrefs, ...patch };
+  saveChatPrefs(chatPrefs);
+  syncChatPrefsUi();
+}
+chatPrefPopupEl?.addEventListener("change", () => updateChatPref({ popupEnabled: chatPrefPopupEl.checked }));
+chatPrefSoundEl?.addEventListener("change", () => updateChatPref({ chatSound: chatPrefSoundEl.checked }));
+chatPrefPrivacyEl?.addEventListener("change", () => updateChatPref({ privacyPreview: chatPrefPrivacyEl.checked }));
+chatPrefDndEl?.addEventListener("change", () => updateChatPref({ dndInGame: chatPrefDndEl.checked }));
+chatPrefDurationEl?.addEventListener("change", () => updateChatPref({ popupDurationSec: Number(chatPrefDurationEl.value) }));
+chatPrefShortcutEl?.addEventListener("change", () => updateChatPref({ sendShortcut: chatPrefShortcutEl.value }));
+document.getElementById("btn-clear-all-dms")?.addEventListener("click", () => {
+  if (!confirm("确定要清空本地保存的全部好友聊天记录吗？")) return;
+  social.clearAllMessages();
+  showToast("🗑 已清空本地好友聊天记录");
+});
+syncChatPrefsUi();
 
 // ===== Settings Modal & Return to Main =====
 document.getElementById("btn-battle-settings").onclick = () => { settingsModalEl.hidden = false; };

@@ -829,3 +829,104 @@ input:focus, select:focus, textarea:focus {
 @media (max-width: 720px) {
   .social-split-req, .dm-layout { grid-template-columns: 1fr; height: auto; }
 }
+
+/* ===== v5.2 右下角好友消息悬浮弹窗 & 聊天设置 ===== */
+.chat-settings-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+@media (max-width: 720px) {
+  .chat-settings-grid { grid-template-columns: 1fr; }
+}
+
+.dm-popup-stack {
+  position: fixed;
+  right: 18px;
+  bottom: 18px;
+  z-index: 115;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: min(336px, 92vw);
+  pointer-events: none;
+}
+
+@keyframes popupSlideIn {
+  from { opacity: 0.9; transform: translateY(10px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+.dm-popup-card {
+  pointer-events: auto;
+  background: #11182c;
+  border: 1.5px solid rgba(56, 189, 248, 0.65);
+  border-radius: 12px;
+  padding: 12px 14px;
+  box-shadow: 0 18px 46px rgba(0, 0, 0, 0.8);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  animation: popupSlideIn 0.14s ease-out;
+}
+.dm-popup-card.req-card {
+  border-color: rgba(168, 85, 247, 0.72);
+}
+
+.dm-popup-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12.5px;
+}
+.dm-popup-sender {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 600;
+  color: #e2e8f0;
+}
+.dm-popup-tag {
+  font-size: 10.5px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(56, 189, 248, 0.16);
+  color: #7dd3fc;
+}
+.dm-popup-card.req-card .dm-popup-tag {
+  background: rgba(168, 85, 247, 0.18);
+  color: #d8b4fe;
+}
+.dm-popup-close {
+  background: transparent;
+  border: none;
+  color: var(--muted);
+  padding: 0 4px;
+  font-size: 14px;
+  line-height: 1;
+}
+.dm-popup-close:hover { color: #fff; }
+
+.dm-popup-body {
+  font-size: 12.5px;
+  color: #cbd5e1;
+  line-height: 1.45;
+  word-break: break-word;
+  background: rgba(9, 13, 24, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  border-radius: 8px;
+  padding: 7px 9px;
+}
+
+.dm-popup-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.dm-popup-actions button {
+  padding: 4px 10px;
+  font-size: 11.5px;
+}
