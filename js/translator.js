@@ -47,7 +47,10 @@ export function clearBadCacheEntries() {
 }
 clearBadCacheEntries();
 
-let proxyState = null; // null = untested, true = works, false = unavailable
+let proxyState = (
+  typeof location !== "undefined" &&
+  (location.protocol === "file:" || String(location.hostname || "").endsWith(".github.io"))
+) ? false : null; // null = untested, true = works, false = unavailable
 
 function saveCache() {
   try {

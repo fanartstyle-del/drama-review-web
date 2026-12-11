@@ -7,7 +7,7 @@
 <title>短剧实时听译审片台 · 纯浏览器网页版</title>
 <link rel="icon" type="image/svg+xml" href="./icon.svg">
 <link rel="manifest" href="./manifest.json">
-<link rel="stylesheet" href="./styles.css?v=7.6">
+<link rel="stylesheet" href="./styles.css?v=7.7">
 </head>
 <body>
 <div id="drama-review-app">
@@ -600,13 +600,13 @@
       </div>
     </div>
 
-    <div id="jy-conn-banner" class="jy-banner offline">
+    <div id="jy-conn-banner" class="jy-banner local-direct">
       <div class="jy-banner-main">
-        <span id="jy-conn-text">⚪ 未检测到本机剪映桥接服务（127.0.0.1:18765）</span>
-        <span id="jy-conn-sub" class="jy-banner-sub">可在本地终端启动桥接一键写入剪映多时间线草稿，或直接点击右侧「选本地草稿目录」/ 导出离线包。</span>
+        <span id="jy-conn-text">⚡ 浏览器本地全功能引擎就绪（免安装插件 · Windows / macOS / 移动端通用）</span>
+        <span id="jy-conn-sub" class="jy-banner-sub">所有用户均可直接在「批量导出成片」合成落盘，或点右侧「📂 选本地草稿目录」直连剪映工程 / 导出离线交接包。</span>
       </div>
       <div class="jy-banner-actions">
-        <button type="button" id="btn-jy-pick-local-dir" title="无需运行桥接，直接授权浏览器读取本机剪映草稿目录（com.lveditor.draft 或单个工程目录）">📂 选本地草稿目录</button>
+        <button type="button" id="btn-jy-pick-local-dir" title="授权浏览器连接本机剪映草稿目录（Windows 常为 JianyingPro Drafts，Mac 为 com.lveditor.draft）">📂 选本地草稿目录</button>
         <button type="button" id="btn-jy-copy-cmd">📋 复制启动命令</button>
       </div>
     </div>
@@ -626,7 +626,7 @@
           <button type="button" id="btn-jy-apply-bridge-url">保存并重试</button>
         </div>
         <div class="jy-banner-sub" style="margin-top:5px">
-          💡 若使用线上 HTTPS 网址且终端已运行 <code>uv run jyedit bridge</code> 仍未连上，请点击浏览器地址栏左侧 <b>🔒 网站设置 → 允许「访问本地网络 / 不安全内容」</b> 后点右上角「🔄 检测桥接」；也可直接用本机 <code>http://127.0.0.1:8788/</code> 打开或点击「📂 选本地草稿目录」。
+          💡 若使用线上 HTTPS 网址且终端已运行 <code>uv run jyedit bridge</code> 仍未连上，请点击浏览器地址栏左侧 <b>🔒 网站设置 → 允许「访问本地网络 / 不安全内容」</b> 后点右上角「🔄 检测桥接」；也可无需桥接直接使用「📤 批量导出成片」或点击「📂 选本地草稿目录」。
         </div>
       </details>
     </div>
@@ -775,9 +775,9 @@
     <div id="jy-render-pane" hidden>
       <div class="jy-perm-bar">
         <div class="jy-perm-pills">
-          <span id="jy-perm-helper" class="jy-perm-pill warn">Helper: 检测中</span>
-          <span id="jy-perm-ax" class="jy-perm-pill warn">辅助功能: 检测中</span>
-          <span id="jy-perm-sr" class="jy-perm-pill warn">屏幕录制: 检测中</span>
+          <span id="jy-perm-helper" class="jy-perm-pill ok">⚡ 浏览器本地导出引擎就绪（免安装 · 所有用户可用）</span>
+          <span id="jy-perm-ax" class="jy-perm-pill warn" hidden>辅助功能: 检测中</span>
+          <span id="jy-perm-sr" class="jy-perm-pill warn" hidden>屏幕录制: 检测中</span>
         </div>
         <div class="jy-perm-actions">
           <button type="button" id="btn-jy-render-perm" title="触发授权并打开 macOS 系统隐私设置">🔑 权限引导 / 刷新</button>
@@ -1133,6 +1133,6 @@
   </div>
 </div>
 
-<script type="module" src="./js/app.js?v=7.6"></script>
+<script type="module" src="./js/app.js?v=7.7"></script>
 </body>
 </html>

@@ -2,24 +2,34 @@
 // + browser direct draft-folder reader (File System Access API) + offline .zip fallback.
 
 export const JY_BRIDGE_URL = "http://127.0.0.1:18765";
-export const JY_BRIDGE_START_CMD =
-  "cd ~/.gemini/antigravity/scratch/jianying-drama-editor && uv run jyedit bridge";
-export const JY_BRIDGE_START_CMD_WIN =
-  "uv run jyedit bridge";
+export const JY_BRIDGE_START_CMD = "uv run jyedit bridge";
+export const JY_BRIDGE_START_CMD_WIN = "uv run jyedit bridge";
+
+export function getClientOs() {
+  try {
+    const ua = String((navigator && (navigator.userAgent || navigator.platform)) || "").toLowerCase();
+    if (/iphone|ipad|ipod|android|mobile/.test(ua)) return "mobile";
+    if (/win/.test(ua)) return "windows";
+    if (/mac/.test(ua)) return "macos";
+    if (/linux|x11/.test(ua)) return "linux";
+  } catch (_e) {}
+  return "other";
+}
 
 export function isWindowsClient() {
-  try {
-    const ua = String((navigator && (navigator.userAgent || navigator.platform)) || "");
-    return /win/i.test(ua);
-  } catch (_e) {
-    return false;
-  }
+  return getClientOs() === "windows";
 }
 
 export function getDefaultBridgeStartCmd(healthData = null) {
   if (healthData && healthData.bridgeStartCmd) return String(healthData.bridgeStartCmd);
   const plat = healthData && healthData.platform ? String(healthData.platform) : (isWindowsClient() ? "windows" : "macos");
   return plat === "windows" ? JY_BRIDGE_START_CMD_WIN : JY_BRIDGE_START_CMD;
+}
+
+export function shouldAutoProbeLocalBridge() {
+  if (isLocalHttpOrigin()) return true;
+  if (loadCustomBridgeUrl()) return true;
+  return wasBridgeSeenBefore();
 }
 const JY_SEEN_KEY = "drama_web_jy_bridge_seen";
 const JY_SETTINGS_PREFIX = "drama_web_jy_cfg_v1::";
@@ -152,19 +162,19 @@ async function diagnoseBridgeFailure(lastError = "") {
       return {
         reasonCode: "pna_blocked",
         diagnosticHint:
-          "当前 HTTPS 网页被浏览器拦截了对本机（127.0.0.1）的访问权限：请点浏览器地址栏左侧「🔒 网站设置 → 允许访问本地网络」，或直接点击右侧「📂 选本地草稿目录」免桥接直读。"
+          "当前 HTTPS 网页无法访问本机桥接：您可直接用「⚡ 浏览器本地批量导出成片」（免安装，全系统可用）；若需连本机剪映，请点击地址栏左侧「🔒 网站设置 → 允许访问本地网络」或点「📂 选本地草稿目录」。"
       };
     }
     return {
       reasonCode: "https_blocked_or_offline",
       diagnosticHint:
-        "未连上本机桥接服务：1) 请确认终端已运行桥接命令；2) 若已启动仍未识别，可能是 HTTPS 页面被浏览器「本地网络访问」拦截，请点地址栏左侧设置允许本机访问，或点右侧「📂 选本地草稿目录」免桥接读取。"
+        "当前使用纯浏览器本地模式（全平台免安装可用，支持整剧实时听译、批量合成导出成片与草稿工程直连）；如需驱动本机剪映自动开关窗口，可启动本机桥接后点右上角「🔄 检测桥接」。"
     };
   }
   return {
     reasonCode: "offline",
     diagnosticHint:
-      "未检测到运行中的本机桥接（127.0.0.1:18765）：可点右侧「📂 选本地草稿目录」免桥接识别剪映工程，或点「📋 复制启动命令」在终端启动后再点检测。"
+      "当前使用纯浏览器本地模式（无需安装任何插件即可听译并批量合成导出成片）；如需在本机自动重开剪映 12.0，可点右侧「📂 选本地草稿目录」直连草稿，或启动本机桥接。"
   };
 }
 

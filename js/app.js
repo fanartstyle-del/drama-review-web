@@ -16,6 +16,7 @@ import {
   exportViaJianyingBridge,
   getBatchExportStatus,
   getBatchExportTimelines,
+  getClientOs,
   getDefaultBridgeStartCmd,
   getExportProgress,
   getSavedLocalDirHandle,
@@ -41,12 +42,22 @@ import {
   saveCustomDraftRoot,
   saveJianyingSettings,
   scanLocalJianyingDraftDir,
+  shouldAutoProbeLocalBridge,
   startBatchExportJob,
   supportsLocalDirPicker,
   transcribePcmViaLocalBridge,
   transcribeViaLocalBridge,
   wasBridgeSeenBefore
-} from "./jianying-bridge.js?v=7.4";
+} from "./jianying-bridge.js?v=7.7";
+import {
+  checkFileExistsInDirHandle,
+  extractLocalDraftEpisodeClips,
+  pickPreferredVideoMime,
+  renderEpisodeToVideoBlob,
+  supportsBrowserDirExport,
+  triggerBrowserBlobDownload,
+  writeBlobToDirHandle
+} from "./browser-batch-exporter.js?v=7.7";
 import {
   parseFileEntries,
   readEntriesFromDataTransfer,
@@ -465,11 +476,11 @@ let bridgeLastProbeAt = 0;
 let bridgeWasEverOnlineInSession = false;
 let bridgeHeartbeatTimer = null;
 
-async function ensureBridgeHealthChecked({ force = false, silent = true } = {}) {
+async function ensureBridgeHealthChecked({ force = false, silent = true, background = true } = {}) {
   if (!force && jyHealthData !== null) return jyHealthData;
   if (bridgeHealthCheckPromise) return bridgeHealthCheckPromise;
   const prevOnline = Boolean(jyHealthData && jyHealthData.online);
-  bridgeHealthCheckPromise = refreshJianyingHealth("", { timeoutMs: 4500 })
+  bridgeHealthCheckPromise = refreshJianyingHealth("", { timeoutMs: 4500, background, preserveSelection: true })
     .then((res) => {
       bridgeLastProbeAt = Date.now();
       const nowOnline = Boolean(res && res.online);
@@ -490,37 +501,49 @@ async function ensureBridgeHealthChecked({ force = false, silent = true } = {}) 
 
 function scheduleNextBridgeHeartbeat() {
   if (bridgeHeartbeatTimer) clearTimeout(bridgeHeartbeatTimer);
+  if (!shouldAutoProbeLocalBridge()) return;
   if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
   const online = Boolean(jyHealthData && jyHealthData.online);
   const intervalMs = online ? 20000 : 6000;
   bridgeHeartbeatTimer = setTimeout(async () => {
     bridgeHeartbeatTimer = null;
+    if (!shouldAutoProbeLocalBridge()) return;
     if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
-    await ensureBridgeHealthChecked({ force: true, silent: false });
+    await ensureBridgeHealthChecked({ force: true, silent: false, background: true });
     scheduleNextBridgeHeartbeat();
   }, intervalMs);
 }
 
 function startBridgeAutoMonitor() {
-  ensureBridgeHealthChecked({ force: true, silent: true }).then((res) => {
+  if (!shouldAutoProbeLocalBridge()) {
+    // Public HTTPS visitors run cleanly in zero-install browser mode without spamming 127.0.0.1
+    jyHealthData = { online: false };
+    if (typeof refreshJianyingHealth === "function") {
+      refreshJianyingHealth("", { background: true, preserveSelection: true, skipProbe: true });
+    }
+    return;
+  }
+  ensureBridgeHealthChecked({ force: true, silent: true, background: true }).then((res) => {
     if (!res || !res.online) {
       setTimeout(() => {
         if (!(jyHealthData && jyHealthData.online)) {
-          ensureBridgeHealthChecked({ force: true, silent: false }).finally(scheduleNextBridgeHeartbeat);
+          ensureBridgeHealthChecked({ force: true, silent: false, background: true }).finally(scheduleNextBridgeHeartbeat);
         }
       }, 2000);
     }
     scheduleNextBridgeHeartbeat();
   });
   window.addEventListener("focus", () => {
+    if (!shouldAutoProbeLocalBridge()) return;
     if (Date.now() - bridgeLastProbeAt >= 1500) {
-      ensureBridgeHealthChecked({ force: true, silent: false }).finally(scheduleNextBridgeHeartbeat);
+      ensureBridgeHealthChecked({ force: true, silent: false, background: true }).finally(scheduleNextBridgeHeartbeat);
     }
   });
   document.addEventListener("visibilitychange", () => {
+    if (!shouldAutoProbeLocalBridge()) return;
     if (document.visibilityState === "visible") {
       if (Date.now() - bridgeLastProbeAt >= 1500) {
-        ensureBridgeHealthChecked({ force: true, silent: false }).finally(scheduleNextBridgeHeartbeat);
+        ensureBridgeHealthChecked({ force: true, silent: false, background: true }).finally(scheduleNextBridgeHeartbeat);
       } else {
         scheduleNextBridgeHeartbeat();
       }
@@ -5149,7 +5172,7 @@ function scheduleFullDramaProgressUiSync() {
       const now = Date.now();
       if (now - lastJyBatchRefreshMs > 450) {
         lastJyBatchRefreshMs = now;
-        if (typeof renderJyBatchEpList === "function") renderJyBatchEpList();
+        if (typeof renderJyBatchEpList === "function") renderJyBatchEpList({ inPlacePreferred: true });
       }
     }
   }, 120);
@@ -5375,7 +5398,7 @@ async function startFullDramaTranslation({ auto = false } = {}) {
   updateSidebarTransBadges();
   updateFullDramaTransUi();
   if (jyModalEl && !jyModalEl.hidden && jyExportMode === "batch" && typeof renderJyBatchEpList === "function") {
-    renderJyBatchEpList();
+    renderJyBatchEpList({ inPlacePreferred: true });
   }
   const finalStats = getFullDramaTransStats(targetLangSel.value || "zh-CN");
   if (!auto && finalStats.total > 0) {
@@ -5863,6 +5886,9 @@ const btnJyRenderResume = document.getElementById("btn-jy-render-resume");
 const btnJyRenderCancel = document.getElementById("btn-jy-render-cancel");
 const btnJyRenderRetry = document.getElementById("btn-jy-render-retry");
 
+const JY_RENDER_SEL_STORAGE_KEY = "drama_web_jy_render_sel_v1";
+const JY_BATCH_SEL_STORAGE_KEY = "drama_web_jy_batch_sel_v1";
+
 let jyOrderedClips = [];
 let jyExportMode = "single";
 let jyBatchEpisodes = []; // [{ epIdx, selected, targetTimelineId, manualTarget }]
@@ -5870,8 +5896,101 @@ let jyProgressTimer = null;
 let jyBatchTranscribeJob = null;
 let jyRenderTimelines = [];
 let jyRenderSelectedIds = new Set();
+let jyRenderSelectedProjectKey = "";
+let jyRenderSelectionTouched = false;
+let jyRenderTimelinesSeq = 0;
 let jyRenderActiveJob = null;
 let jyRenderPollTimer = null;
+let browserRenderJob = null;
+let browserRenderOutputDirHandle = null;
+let jyBatchTimelineDetailsKey = "";
+
+const jyRenderSavedSelections = new Map();
+const jyBatchSavedSelections = new Map();
+
+(function hydrateExportSelectionMaps() {
+  try {
+    const rRaw = JSON.parse(localStorage.getItem(JY_RENDER_SEL_STORAGE_KEY) || "{}");
+    if (rRaw && typeof rRaw === "object") {
+      Object.entries(rRaw).forEach(([k, arr]) => {
+        if (Array.isArray(arr)) jyRenderSavedSelections.set(k, arr.map(String));
+      });
+    }
+  } catch (_e) {}
+  try {
+    const bRaw = JSON.parse(localStorage.getItem(JY_BATCH_SEL_STORAGE_KEY) || "{}");
+    if (bRaw && typeof bRaw === "object") {
+      Object.entries(bRaw).forEach(([k, arr]) => {
+        if (Array.isArray(arr)) jyBatchSavedSelections.set(k, arr.map(String));
+      });
+    }
+  } catch (_e) {}
+})();
+
+function saveRenderSelectionForProject(projKey) {
+  if (!projKey) return;
+  const arr = Array.from(jyRenderSelectedIds);
+  jyRenderSavedSelections.set(projKey, arr);
+  try {
+    const obj = {};
+    let cnt = 0;
+    for (const [k, v] of jyRenderSavedSelections.entries()) {
+      obj[k] = v;
+      if (++cnt >= 40) break;
+    }
+    localStorage.setItem(JY_RENDER_SEL_STORAGE_KEY, JSON.stringify(obj));
+  } catch (_e) {}
+}
+
+function loadRenderSelectionForProject(projKey) {
+  if (!projKey || !jyRenderSavedSelections.has(projKey)) return null;
+  return new Set(jyRenderSavedSelections.get(projKey) || []);
+}
+
+function getBatchSelectionDramaKey() {
+  const name = String(currentDramaName || "__default__").trim() || "__default__";
+  return `${name}::${DATA.length}`;
+}
+
+function saveBatchSelectionForDrama() {
+  if (!DATA.length) return;
+  const dramaKey = getBatchSelectionDramaKey();
+  const pickedCodes = jyBatchEpisodes
+    .filter((item) => item.selected)
+    .map((item) => {
+      const ep = DATA[item.epIdx];
+      return String((ep && ep.ep_code) || `EP${String(item.epIdx + 1).padStart(2, "0")}`);
+    });
+  jyBatchSavedSelections.set(dramaKey, pickedCodes);
+  try {
+    const obj = {};
+    let cnt = 0;
+    for (const [k, v] of jyBatchSavedSelections.entries()) {
+      obj[k] = v;
+      if (++cnt >= 40) break;
+    }
+    localStorage.setItem(JY_BATCH_SEL_STORAGE_KEY, JSON.stringify(obj));
+  } catch (_e) {}
+}
+
+function loadBatchSelectionForDrama() {
+  const dramaKey = getBatchSelectionDramaKey();
+  if (!jyBatchSavedSelections.has(dramaKey)) return null;
+  return new Set(jyBatchSavedSelections.get(dramaKey) || []);
+}
+
+function applyOsShortcutBadges() {
+  if (getClientOs() === "macos") return;
+  document.querySelectorAll("kbd, .mini-kbd").forEach((el) => {
+    const txt = el.textContent || "";
+    if (!txt.includes("⌘")) return;
+    el.textContent = txt
+      .replace(/⌘\s*\/\s*Ctrl\+/gi, "Ctrl+")
+      .replace(/⌘\s*K/gi, "Ctrl+K")
+      .replace(/⌘\s*Z/gi, "Ctrl+Z")
+      .replace(/⌘/g, "Ctrl+");
+  });
+}
 
 function getUnresolvedApprovalCount(epCode, segId) {
   return approvals.filter((a) => !a.resolved && a.epCode === epCode && a.segmentId === segId).length;
@@ -5998,12 +6117,16 @@ function populateJyTimelineSelect(preserveValue = "", { autoMatchReplace = false
   if (jyDupPolicyWrapEl) jyDupPolicyWrapEl.hidden = !appendMode;
 }
 
-function populateJyProjectSelect(preferredName = "") {
+function populateJyProjectSelect(preferredName = "", { preserveUserChoice = false } = {}) {
   if (!jyProjectSelectEl) return;
   const projects = getAvailableJyProjects();
-  const desired = preferredName || (jyProjectSelectEl.value && jyProjectSelectEl.value !== "__new__"
-    ? jyProjectSelectEl.value
-    : jyProjectNameEl.value.trim());
+  const prevChoice = jyProjectSelectEl.value || "";
+  if (preserveUserChoice && prevChoice && (prevChoice === "__new__" || projects.some((p) => p.name === prevChoice))) {
+    // Keep exact user selection on background refresh
+  }
+  const desired = (preserveUserChoice && prevChoice)
+    ? prevChoice
+    : (preferredName || (prevChoice && prevChoice !== "__new__" ? prevChoice : jyProjectNameEl.value.trim()));
 
   jyProjectSelectEl.innerHTML =
     '<option value="__new__">✨ 新建剪映草稿工程</option>' +
@@ -6013,7 +6136,7 @@ function populateJyProjectSelect(preferredName = "") {
       return `<option value="${escHtml(p.name)}">📁 ${escHtml(p.name)}（已有 ${cnt} 条时间线${lockTag}）</option>`;
     }).join("");
 
-  if (desired && projects.some((p) => p.name === desired)) {
+  if (desired && desired !== "__new__" && projects.some((p) => p.name === desired)) {
     jyProjectSelectEl.value = desired;
     if (jyProjectNameWrapEl) jyProjectNameWrapEl.hidden = true;
   } else {
@@ -6088,7 +6211,7 @@ function updateJyProjectAndDupHints() {
   }
 }
 
-async function refreshJianyingHealth(preferredProj = "", { timeoutMs = 4500 } = {}) {
+async function refreshJianyingHealth(preferredProj = "", { timeoutMs = 4500, background = false, preserveSelection = false, skipProbe = false } = {}) {
   const customDraftRoot = loadCustomDraftRoot();
   if (jyDraftRootInputEl && document.activeElement !== jyDraftRootInputEl) {
     jyDraftRootInputEl.value = customDraftRoot;
@@ -6097,7 +6220,15 @@ async function refreshJianyingHealth(preferredProj = "", { timeoutMs = 4500 } = 
     jyBridgeUrlInputEl.value = loadCustomBridgeUrl();
   }
 
-  const res = await checkJianyingBridge({ timeoutMs, draftRoot: customDraftRoot });
+  const prevHadBridgeProjects = Boolean(jyHealthData && jyHealthData.online && Array.isArray(jyHealthData.existingProjects) && jyHealthData.existingProjects.length);
+  const res = skipProbe
+    ? { online: false, skippedProbe: true }
+    : await checkJianyingBridge({ timeoutMs, draftRoot: customDraftRoot });
+
+  // Prevent transient background timeout while modal is open from wiping active bridge project lists & checkbox selection
+  if (background && jyModalEl && !jyModalEl.hidden && prevHadBridgeProjects && !res.online) {
+    return jyHealthData;
+  }
   jyHealthData = res;
   const online = Boolean(res && res.online);
   if (!online) {
@@ -6118,8 +6249,12 @@ async function refreshJianyingHealth(preferredProj = "", { timeoutMs = 4500 } = 
     : [];
   const localDirectReady = !online && localProjects.length > 0;
 
-  jyDotEl.className = `jy-dot ${online ? "online" : (localDirectReady ? "local" : "offline")}`;
-  jyConnBannerEl.className = `jy-banner ${online ? "online" : (localDirectReady ? "local-direct" : "offline")}`;
+  if (jyDotEl) {
+    jyDotEl.className = `jy-dot ${online ? "online" : (localDirectReady ? "local" : "online")}`;
+  }
+  if (jyConnBannerEl) {
+    jyConnBannerEl.className = `jy-banner ${online ? "online" : (localDirectReady ? "local-direct" : "local-direct")}`;
+  }
 
   if (online) {
     const autoOn = !jyAutoRefreshEl || jyAutoRefreshEl.checked;
@@ -6145,43 +6280,57 @@ async function refreshJianyingHealth(preferredProj = "", { timeoutMs = 4500 } = 
       }
     }
   } else if (localDirectReady) {
-    jyConnTextEl.textContent = `🔵 已通过浏览器直连本地剪映目录「${jyLocalDirData.dirName || "草稿目录"}」（共 ${localProjects.length} 个工程）`;
-    jyConnSubEl.textContent = "免桥接直写已就绪：支持在本机新建工程、批量追加/原地替换时间线并自动备份；如需自动开关剪映或批量导出成片，可启动本机桥接。";
+    jyConnTextEl.textContent = `🔵 浏览器本地直连就绪 · 已挂载草稿目录「${jyLocalDirData.dirName || "草稿目录"}」（${localProjects.length} 个工程）`;
+    jyConnSubEl.textContent = "全功能免桥接可用：支持网页批量合成导出成片、直写/替换剪映草稿时间线并自动备份、以及离线交接包导出。";
     if (jyAudioLibBadgeEl) jyAudioLibBadgeEl.hidden = true;
   } else {
-    jyConnTextEl.textContent = `⚪ 未检测到本机剪映桥接服务（${loadCustomBridgeUrl() || "127.0.0.1:18765"}）`;
+    jyConnTextEl.textContent = "⚡ 浏览器本地全功能引擎就绪（免安装插件 · Windows / macOS / 移动端通用）";
     if (jyLocalDirData && jyLocalDirData.needsPermission) {
-      jyConnSubEl.textContent = `已记住本地目录「${jyLocalDirData.dirName || "草稿目录"}」，点击右侧「📂 选本地草稿目录」一键恢复授权即可直读，或启动本机桥接。`;
+      jyConnSubEl.textContent = `支持直接「📤 批量导出成片」与「📦 导出剪映离线包」；也已记住本地草稿目录「${jyLocalDirData.dirName || "草稿目录"}」，点击「📂 选本地草稿目录」即可恢复直写剪映。`;
+    } else if (supportsLocalDirPicker()) {
+      jyConnSubEl.textContent = "所有用户开箱即用：可直接在「批量导出成片」合成落盘，也可点「📂 选本地草稿目录」直写本机剪映工程或导出离线交接包。";
     } else {
-      jyConnSubEl.textContent = res && res.diagnosticHint
-        ? res.diagnosticHint
-        : "可点击右侧「📂 选本地草稿目录」免桥接直读，或「📋 复制启动命令」在终端启动本机桥接。";
+      jyConnSubEl.textContent = "所有用户开箱即用：支持纯浏览器「批量导出成片」逐集合成下载，以及一键导出剪映离线交接包 (.zip)。";
     }
-    if (jyConnAdvEl && res && (res.reasonCode === "pna_blocked" || res.reasonCode === "custom_url_unreachable")) {
+    if (jyConnAdvEl && res && (res.reasonCode === "pna_blocked" || res.reasonCode === "custom_url_unreachable") && !skipProbe) {
       jyConnAdvEl.open = true;
     }
     if (jyAudioLibBadgeEl) jyAudioLibBadgeEl.hidden = true;
   }
 
-  populateJyProjectSelect(preferredProj);
-  updateJyProjectAndDupHints();
+  const modalOpen = Boolean(jyModalEl && !jyModalEl.hidden);
+  const keepProjectSelection = Boolean(background && modalOpen && jyProjectSelectEl && jyProjectSelectEl.options.length > 1);
+  if (!keepProjectSelection) {
+    populateJyProjectSelect(preferredProj, { preserveUserChoice: background });
+    updateJyProjectAndDupHints();
+  }
   if (typeof populateBatchRenderProjectSelect === "function") {
-    populateBatchRenderProjectSelect(preferredProj);
+    populateBatchRenderProjectSelect(preferredProj, { preserveForm: background || preserveSelection });
   }
   if (typeof renderBatchExportPermissions === "function" && !online) {
     renderBatchExportPermissions(null);
   }
-  if (jyExportMode === "render") {
-    if (typeof refreshBatchRenderStatus === "function") {
+  const browserRunning = Boolean(browserRenderJob && ["running", "pausing", "paused"].includes(browserRenderJob.status));
+  if (jyExportMode === "render" && !browserRunning) {
+    if (online && typeof refreshBatchRenderStatus === "function") {
       await refreshBatchRenderStatus();
     }
     if (typeof refreshBatchRenderTimelines === "function") {
-      await refreshBatchRenderTimelines(false);
+      const keepSel = Boolean(preserveSelection || background || jyRenderSelectionTouched);
+      if (!background || !jyRenderTimelines.length) {
+        await refreshBatchRenderTimelines(keepSel);
+      } else {
+        renderBatchExportList({ inPlacePreferred: true });
+      }
     }
   }
   if (typeof computeBatchTimelineAssignments === "function") {
     computeBatchTimelineAssignments();
-    renderJyBatchEpList();
+    if (jyModalEl && !jyModalEl.hidden && jyExportMode === "batch") {
+      renderJyBatchEpList({ inPlacePreferred: Boolean(background) });
+    } else {
+      renderJyBatchEpList({ inPlacePreferred: true });
+    }
   }
   updateJyRunExportButtonText();
   syncJyBatchRestartUi();
@@ -6231,7 +6380,7 @@ function extractOrderNumber(str) {
   return m ? parseInt(m[1], 10) : 0;
 }
 
-function setJyExportMode(mode) {
+function setJyExportMode(mode, { skipAutoFetch = false } = {}) {
   jyExportMode = mode === "batch" ? "batch" : (mode === "render" ? "render" : "single");
   const isBatch = jyExportMode === "batch";
   const isRender = jyExportMode === "render";
@@ -6241,13 +6390,13 @@ function setJyExportMode(mode) {
   const modalTitleEl = document.getElementById("jy-modal-title");
   if (modalTitleEl) {
     modalTitleEl.textContent = isRender
-      ? "📤 剪映专业版 12.0 · 批量导出成片"
+      ? "📤 批量导出成片（全系统浏览器直出 / 本机剪映协同）"
       : "🎬 导入剪映专业版 12.0（多时间线工程）";
   }
   const modeDescEl = document.getElementById("jy-mode-desc");
   if (modeDescEl) {
     modeDescEl.textContent = isRender
-      ? "驱动本机剪映逐集自动导出成片并质检（兼容 macOS / Windows）"
+      ? "所有用户免安装即可纯浏览器批量合成导出成片；连接本机桥接可启用剪映自动化导出"
       : "一次导入多集可按集号自动填入对应空白时间线";
   }
   if (jyImportGridEl) jyImportGridEl.hidden = isRender;
@@ -6262,28 +6411,47 @@ function setJyExportMode(mode) {
   if (jyExportMode !== "render") updateJyProjectAndDupHints();
 
   if (isRender) {
-    if (!(jyHealthData && jyHealthData.online)) {
-      refreshJianyingHealth(jyRenderProjectEl ? jyRenderProjectEl.value : "");
-    } else {
-      if (typeof populateBatchRenderProjectSelect === "function") populateBatchRenderProjectSelect();
-      if (typeof refreshBatchRenderStatus === "function") refreshBatchRenderStatus();
-      if (typeof refreshBatchRenderTimelines === "function") refreshBatchRenderTimelines(false);
+    if (!skipAutoFetch) {
+      if (typeof populateBatchRenderProjectSelect === "function") {
+        populateBatchRenderProjectSelect("", { preserveForm: true });
+      }
+      if (jyHealthData && jyHealthData.online && typeof refreshBatchRenderStatus === "function") {
+        refreshBatchRenderStatus();
+      } else if (typeof renderBatchExportPermissions === "function") {
+        renderBatchExportPermissions(null);
+      }
+      if (typeof refreshBatchRenderTimelines === "function") {
+        refreshBatchRenderTimelines(true);
+      }
     }
   } else if (isBatch) {
+    if (DATA.length && jyBatchEpisodes.length !== DATA.length) {
+      rebuildJyBatchEpisodes();
+    }
     computeBatchTimelineAssignments();
     renderJyBatchEpList();
   } else {
+    if (DATA.length && !jyOrderedClips.length) {
+      rebuildJyClipOrder();
+      renderJyClipList();
+    }
     updateJyProjectAndDupHints();
   }
 }
 
 function rebuildJyBatchEpisodes() {
-  jyBatchEpisodes = DATA.map((ep, idx) => ({
-    epIdx: idx,
-    selected: ep.segments && ep.segments.some((s) => s.available),
-    targetTimelineId: "__append__",
-    manualTarget: false
-  }));
+  const savedCodes = loadBatchSelectionForDrama();
+  jyBatchEpisodes = DATA.map((ep, idx) => {
+    const epCode = String((ep && ep.ep_code) || `EP${String((ep && ep.ep) || idx + 1).padStart(2, "0")}`);
+    const hasAvail = Boolean(ep.segments && ep.segments.some((s) => s.available));
+    const selected = savedCodes !== null ? (hasAvail && savedCodes.has(epCode)) : hasAvail;
+    return {
+      epIdx: idx,
+      selected,
+      targetTimelineId: "__append__",
+      manualTarget: false
+    };
+  });
   if (jyBatchEpCountEl) jyBatchEpCountEl.textContent = String(jyBatchEpisodes.length);
 }
 
@@ -6416,18 +6584,97 @@ function getEpisodeSubStats(ep) {
   };
 }
 
-function renderJyBatchEpList() {
+function updateJyBatchSummaryText() {
+  if (!jyBatchSummaryEl) return;
+  const matched = getMatchedJyProject();
+  const isExisting = Boolean(matched && jyProjectSelectEl && jyProjectSelectEl.value === matched.name);
+  const details = isExisting && Array.isArray(matched.timelineDetails) ? matched.timelineDetails : [];
+  let selEps = 0;
+  let totalKeptClips = 0;
+  let totalMissingLive = 0;
+  let replaceTargetCnt = 0;
+  jyBatchEpisodes.forEach((item) => {
+    const ep = DATA[item.epIdx];
+    if (!ep) return;
+    const filteredClips = getFilteredEpisodeClips(ep);
+    const subStats = getEpisodeSubStats(ep);
+    if (item.selected && filteredClips.length) {
+      selEps++;
+      totalKeptClips += filteredClips.length;
+      totalMissingLive += subStats.missingLiveCnt;
+      const targetDetail = details.find((d) => d.id === item.targetTimelineId);
+      if (targetDetail && !targetDetail.likelyEmpty) replaceTargetCnt++;
+    }
+  });
+  const replaceNote = replaceTargetCnt > 0 ? ` · 🔁 其中 ${replaceTargetCnt} 集将原地替换已有时间线` : "";
+  const missingNote = totalMissingLive > 0 ? ` · ⚠️ 所选含 ${totalMissingLive} 镜未实听（可用上方「🎧 补齐缺失听译」）` : " · 🎧 所选分集实听齐全";
+  jyBatchSummaryEl.textContent = `已选 ${selEps}/${jyBatchEpisodes.length} 集 · 共 ${totalKeptClips} 镜将被依次写入同工程对应时间线${replaceNote}${selEps ? missingNote : ""}`;
+}
+
+function renderJyBatchEpList({ inPlacePreferred = false } = {}) {
   if (!jyBatchEpListEl || !jyBatchSummaryEl) return;
   const matched = getMatchedJyProject();
   const isExisting = Boolean(matched && jyProjectSelectEl && jyProjectSelectEl.value === matched.name);
   const details = isExisting && Array.isArray(matched.timelineDetails) ? matched.timelineDetails : [];
   const replaceOn = isJyReplaceExistingEnabled();
+  const detailsKey = `${isExisting ? matched.name : "__new__"}:${replaceOn ? 1 : 0}:${details.map((d) => `${d.id}:${d.likelyEmpty ? 1 : 0}`).join(",")}`;
 
-  let selEps = 0;
-  let totalKeptClips = 0;
-  let totalMissingLive = 0;
-  let replaceTargetCnt = 0;
-  let appendTargetCnt = 0;
+  const existingRows = jyBatchEpListEl.querySelectorAll(".jy-ep-row[data-idx]");
+  const canInPlace = Boolean(
+    inPlacePreferred &&
+    detailsKey === jyBatchTimelineDetailsKey &&
+    existingRows.length === jyBatchEpisodes.length &&
+    jyBatchEpisodes.length > 0
+  );
+
+  if (canInPlace) {
+    jyBatchEpisodes.forEach((item, idx) => {
+      const row = existingRows[idx];
+      const ep = DATA[item.epIdx];
+      if (!row || !ep) return;
+      const readyCnt = ep.segments ? ep.segments.filter((s) => s.available).length : 0;
+      const filteredClips = getFilteredEpisodeClips(ep);
+      const exclCnt = Math.max(0, readyCnt - filteredClips.length);
+      const subStats = getEpisodeSubStats(ep);
+      row.classList.toggle("excluded", !item.selected);
+      const chk = row.querySelector(".jy-ep-chk");
+      if (chk && document.activeElement !== chk) {
+        chk.checked = Boolean(item.selected);
+        chk.disabled = !readyCnt;
+      }
+      const badgeEl = row.querySelector(".jy-ep-subbadge");
+      if (badgeEl) {
+        if (readyCnt > 0) {
+          if (subStats.liveDoneCnt === readyCnt) {
+            badgeEl.className = "jy-ep-subbadge jy-badge ok";
+            badgeEl.textContent = "🎧 实听齐全";
+          } else if (subStats.subReadyCnt === readyCnt) {
+            badgeEl.className = "jy-ep-subbadge jy-badge info";
+            badgeEl.textContent = "📄 剧本字幕";
+          } else {
+            badgeEl.className = "jy-ep-subbadge jy-badge ap";
+            badgeEl.textContent = `⚠️ 缺实听 ${subStats.missingLiveCnt}/${readyCnt}`;
+          }
+          badgeEl.hidden = false;
+        } else {
+          badgeEl.hidden = true;
+        }
+      }
+      const subEl = row.querySelector(".jy-clip-sub");
+      if (subEl) {
+        subEl.textContent = `保留 ${filteredClips.length}/${readyCnt} 镜${exclCnt ? `（已剔除 ${exclCnt} 废片）` : ""}`;
+      }
+      const selEl = row.querySelector(".jy-ep-tl-sel");
+      if (selEl && document.activeElement !== selEl && selEl.value !== item.targetTimelineId) {
+        selEl.value = item.targetTimelineId || "__append__";
+      }
+    });
+    updateJyBatchSummaryText();
+    return;
+  }
+
+  const prevScroll = jyBatchEpListEl.scrollTop;
+  jyBatchTimelineDetailsKey = detailsKey;
 
   jyBatchEpListEl.innerHTML = jyBatchEpisodes.map((item, idx) => {
     const ep = DATA[item.epIdx];
@@ -6437,23 +6684,15 @@ function renderJyBatchEpList() {
     const filteredClips = getFilteredEpisodeClips(ep);
     const exclCnt = Math.max(0, readyCnt - filteredClips.length);
     const subStats = getEpisodeSubStats(ep);
-    if (item.selected && filteredClips.length) {
-      selEps++;
-      totalKeptClips += filteredClips.length;
-      totalMissingLive += subStats.missingLiveCnt;
-      const targetDetail = details.find((d) => d.id === item.targetTimelineId);
-      if (targetDetail && !targetDetail.likelyEmpty) replaceTargetCnt++;
-      else if (!targetDetail) appendTargetCnt++;
-    }
 
-    let subBadge = "";
+    let subBadge = `<span class="jy-ep-subbadge jy-badge" hidden></span>`;
     if (readyCnt > 0) {
       if (subStats.liveDoneCnt === readyCnt) {
-        subBadge = `<span class="jy-badge ok">🎧 实听齐全</span>`;
+        subBadge = `<span class="jy-ep-subbadge jy-badge ok">🎧 实听齐全</span>`;
       } else if (subStats.subReadyCnt === readyCnt) {
-        subBadge = `<span class="jy-badge info">📄 剧本字幕</span>`;
+        subBadge = `<span class="jy-ep-subbadge jy-badge info">📄 剧本字幕</span>`;
       } else {
-        subBadge = `<span class="jy-badge ap">⚠️ 缺实听 ${subStats.missingLiveCnt}/${readyCnt}</span>`;
+        subBadge = `<span class="jy-ep-subbadge jy-badge ap">⚠️ 缺实听 ${subStats.missingLiveCnt}/${readyCnt}</span>`;
       }
     }
 
@@ -6468,7 +6707,7 @@ function renderJyBatchEpList() {
         return `<option value="${escHtml(d.id)}" ${sel}>${tag} · ${escHtml(d.name)}</option>`;
       }).join("");
 
-    return `<div class="jy-ep-row${item.selected ? "" : " excluded"}">` +
+    return `<div class="jy-ep-row${item.selected ? "" : " excluded"}" data-idx="${idx}">` +
       `<div class="jy-ep-head">` +
       `<input type="checkbox" class="jy-ep-chk" data-idx="${idx}" ${item.selected ? "checked" : ""} ${readyCnt ? "" : "disabled"}>` +
       `<div class="jy-clip-info"><div class="jy-clip-title">${escHtml(epCode)}${subBadge}</div>` +
@@ -6477,17 +6716,23 @@ function renderJyBatchEpList() {
       `</div></div>`;
   }).join("") || '<div style="font-size:12px;color:var(--muted);padding:8px">当前剧集暂无可批量导出的分集。</div>';
 
-  const replaceNote = replaceTargetCnt > 0 ? ` · 🔁 其中 ${replaceTargetCnt} 集将原地替换已有时间线` : "";
-  const missingNote = totalMissingLive > 0 ? ` · ⚠️ 所选含 ${totalMissingLive} 镜未实听（可用上方「🎧 补齐缺失听译」）` : " · 🎧 所选分集实听齐全";
-  jyBatchSummaryEl.textContent = `已选 ${selEps}/${jyBatchEpisodes.length} 集 · 共 ${totalKeptClips} 镜将被依次写入同工程对应时间线${replaceNote}${selEps ? missingNote : ""}`;
+  jyBatchEpListEl.scrollTop = prevScroll;
+  updateJyBatchSummaryText();
 
   jyBatchEpListEl.querySelectorAll(".jy-ep-chk").forEach((chk) => {
     chk.onchange = () => {
       const i = parseInt(chk.dataset.idx, 10);
-      if (jyBatchEpisodes[i]) {
-        jyBatchEpisodes[i].selected = chk.checked;
+      if (!jyBatchEpisodes[i]) return;
+      jyBatchEpisodes[i].selected = chk.checked;
+      saveBatchSelectionForDrama();
+      const mapMode = jyBatchMapModeEl ? jyBatchMapModeEl.value : "smart_empty";
+      if (mapMode === "sequential_empty") {
         computeBatchTimelineAssignments();
-        renderJyBatchEpList();
+        renderJyBatchEpList({ inPlacePreferred: true });
+      } else {
+        const row = jyBatchEpListEl.querySelector(`.jy-ep-row[data-idx="${i}"]`);
+        if (row) row.classList.toggle("excluded", !chk.checked);
+        updateJyBatchSummaryText();
       }
     };
   });
@@ -6497,7 +6742,7 @@ function renderJyBatchEpList() {
       if (jyBatchEpisodes[i]) {
         jyBatchEpisodes[i].targetTimelineId = sel.value;
         jyBatchEpisodes[i].manualTarget = sel.value !== "__append__";
-        renderJyBatchEpList();
+        updateJyBatchSummaryText();
       }
     };
   });
@@ -6701,12 +6946,13 @@ function openJianyingModal() {
   rebuildJyClipOrder();
   renderJyClipList();
   rebuildJyBatchEpisodes();
-  setJyExportMode("single");
+  setJyExportMode("single", { skipAutoFetch: true });
   jyModalEl.hidden = false;
   const preferredProj = (saved.selectedProject && saved.selectedProject !== "__new__")
     ? saved.selectedProject
     : jyProjectNameEl.value.trim();
-  refreshJianyingHealth(preferredProj);
+  const skipProbe = !shouldAutoProbeLocalBridge() && !(jyHealthData && jyHealthData.online);
+  refreshJianyingHealth(preferredProj, { preserveSelection: true, skipProbe });
 }
 
 function parseRangeSelection(expr, maxIdx) {
@@ -6735,18 +6981,21 @@ function renderBatchExportPermissions(statusData) {
   const bridgeOnline = Boolean(statusData) || Boolean(jyHealthData && jyHealthData.online);
   const btnPerm = document.getElementById("btn-jy-render-perm");
   const btnSr = document.getElementById("btn-jy-render-open-sr");
+  const btnProbe = document.getElementById("btn-jy-render-probe");
 
   if (!bridgeOnline || !statusData) {
     if (jyPermHelperEl) {
-      jyPermHelperEl.className = "jy-perm-pill offline";
-      jyPermHelperEl.textContent = "⚪ 桥接未连接（仅支持免桥接查看草稿与离线包）";
+      jyPermHelperEl.className = "jy-perm-pill ok";
+      jyPermHelperEl.textContent = "⚡ 浏览器本地导出引擎就绪（免安装 · 所有用户可用）";
     }
     if (jyPermAxEl) jyPermAxEl.hidden = true;
     if (jyPermSrEl) jyPermSrEl.hidden = true;
     if (btnPerm) btnPerm.hidden = true;
     if (btnSr) btnSr.hidden = true;
+    if (btnProbe) btnProbe.hidden = true;
     return;
   }
+  if (btnProbe) btnProbe.hidden = false;
 
   const installed = Boolean(statusData && statusData.helperInstalled);
   const perms = (statusData && statusData.permissions) || {};
@@ -6785,6 +7034,14 @@ function renderBatchExportPermissions(statusData) {
 }
 
 function defaultDesktopOutputDir(proj) {
+  if (!(jyHealthData && jyHealthData.online)) {
+    if (browserRenderOutputDirHandle && browserRenderOutputDirHandle.name) {
+      return `📁 已选文件夹：${browserRenderOutputDirHandle.name}`;
+    }
+    return supportsBrowserDirExport()
+      ? "导出时弹出选择本机输出文件夹（支持一键批量落盘）"
+      : "自动逐集保存至浏览器默认下载目录";
+  }
   const desktopBase = (jyHealthData && jyHealthData.online && jyHealthData.defaultDesktopDir)
     ? String(jyHealthData.defaultDesktopDir).replace(/[\\/]+$/, "")
     : (isWindowsClient() ? "C:\\Users\\Administrator\\Desktop" : "~/Desktop");
@@ -6794,23 +7051,49 @@ function defaultDesktopOutputDir(proj) {
   return proj ? `${desktopBase}${sep}${proj}${sep}06成片` : `${desktopBase}${sep}06成片`;
 }
 
-function populateBatchRenderProjectSelect(preferredProj = "") {
+function populateBatchRenderProjectSelect(preferredProj = "", { preserveForm = false } = {}) {
   if (!jyRenderProjectEl) return;
   const projects = getAvailableJyProjects();
-  const prev = preferredProj || jyRenderProjectEl.value;
-  if (!projects.length) {
-    jyRenderProjectEl.innerHTML = `<option value="">（未检测到本地剪映草稿工程）</option>`;
+  const hasWebDrama = Array.isArray(DATA) && DATA.length > 0;
+  const prev = jyRenderProjectEl.value || "";
+  const validValues = new Set(projects.map((p) => p.name));
+  if (hasWebDrama) validValues.add("__browser_drama__");
+
+  if (!validValues.size) {
+    jyRenderProjectEl.innerHTML = `<option value="">（请先在网页打开短剧文件夹，或连接本机剪映工程）</option>`;
     return;
   }
-  jyRenderProjectEl.innerHTML = projects
-    .map((p) => `<option value="${escHtml(p.name)}">${p.localDirect ? "🔵 " : ""}${escHtml(p.name)}（${(p.timelines || []).length} 条时间线）</option>`)
-    .join("");
-  if (prev && projects.some((p) => p.name === prev)) {
-    jyRenderProjectEl.value = prev;
-  } else {
-    jyRenderProjectEl.value = projects[0].name;
+
+  let html = "";
+  if (projects.length) {
+    html += projects
+      .map((p) => `<option value="${escHtml(p.name)}">${p.localDirect ? "🔵 " : "🎬 "}${escHtml(p.name)}（${(p.timelines || []).length} 条时间线）</option>`)
+      .join("");
   }
-  applyBatchRenderSavedSettings();
+  if (hasWebDrama) {
+    const labelName = currentDramaName && !currentDramaName.startsWith("本地") ? currentDramaName : "当前已打开短剧";
+    html += `<option value="__browser_drama__">⚡ ${escHtml(labelName)}（${DATA.length} 集 · 浏览器本地直接导出成片）</option>`;
+  }
+  jyRenderProjectEl.innerHTML = html;
+
+  let nextVal = "";
+  if (preserveForm && prev && validValues.has(prev)) {
+    nextVal = prev;
+  } else if (preferredProj && validValues.has(preferredProj)) {
+    nextVal = preferredProj;
+  } else if (prev && validValues.has(prev)) {
+    nextVal = prev;
+  } else if (projects.length && (jyHealthData && jyHealthData.online)) {
+    nextVal = projects[0].name;
+  } else if (hasWebDrama) {
+    nextVal = "__browser_drama__";
+  } else if (projects.length) {
+    nextVal = projects[0].name;
+  }
+  jyRenderProjectEl.value = nextVal;
+  if (!preserveForm || prev !== nextVal) {
+    applyBatchRenderSavedSettings();
+  }
 }
 
 function applyBatchRenderSavedSettings() {
@@ -6878,19 +7161,25 @@ function syncBatchRenderControlsFromJob(job) {
   }
 }
 
-function renderBatchExportList() {
-  if (!jyRenderListEl || !jyRenderSummaryEl) return;
-  const jobItemsById = new Map();
-  if (jyRenderActiveJob && Array.isArray(jyRenderActiveJob.items)) {
-    jyRenderActiveJob.items.forEach((it) => {
-      jobItemsById.set(it.id || it.name, it);
-    });
-  }
+function updateRenderSummaryText() {
+  if (!jyRenderSummaryEl) return;
   const selectedCount = jyRenderTimelines.filter((t) => jyRenderSelectedIds.has(t.id || t.name)).length;
   const exportedCount = jyRenderTimelines.filter((t) => t.alreadyExported).length;
-  jyRenderSummaryEl.textContent =
-    `共 ${jyRenderTimelines.length} 条时间线 · 已勾选 ${selectedCount} 条 · 目标目录已有 ${exportedCount} 个成片`;
+  const proj = jyRenderProjectEl ? jyRenderProjectEl.value : "";
+  const online = Boolean(jyHealthData && jyHealthData.online);
+  if (proj === "__browser_drama__") {
+    jyRenderSummaryEl.textContent =
+      `⚡ 浏览器本地直出：共 ${jyRenderTimelines.length} 集 · 已勾选 ${selectedCount} 集（无需插件，支持所有系统与浏览器）`;
+  } else if (!online && jyRenderTimelines.length) {
+    jyRenderSummaryEl.textContent =
+      `⚡ 本地草稿直出：共 ${jyRenderTimelines.length} 条时间线 · 已勾选 ${selectedCount} 条（可直接浏览器合成导出成片）`;
+  } else {
+    jyRenderSummaryEl.textContent =
+      `共 ${jyRenderTimelines.length} 条时间线 · 已勾选 ${selectedCount} 条 · 目标目录已有 ${exportedCount} 个成片`;
+  }
+}
 
+function getRenderJobItemDisplay(tl, jobItem) {
   const statusLabelMap = {
     pending: "排队中",
     running: "导出中",
@@ -6898,30 +7187,77 @@ function renderBatchExportList() {
     skipped_existing: "已跳过",
     failed: "失败"
   };
+  let badgeClass = "";
+  let badgeText = tl.alreadyExported ? "已有成片" : (tl.isEmpty ? "暂无片段" : "待导出");
+  let subText = tl.clipCount != null
+    ? `输出：${tl.targetFilename} · ${tl.clipCount} 镜`
+    : `输出：${tl.targetFilename}`;
+  if (jobItem) {
+    badgeClass = jobItem.status || "";
+    badgeText = statusLabelMap[jobItem.status] || jobItem.status;
+    if (jobItem.status === "running" && jobItem.progress) {
+      badgeText = `导出 ${jobItem.progress}%`;
+    }
+    if (jobItem.error) {
+      subText = `⚠️ ${jobItem.error}`;
+    } else if (jobItem.qc && jobItem.qc.durationSec) {
+      const mb = (Number(jobItem.qc.sizeBytes || 0) / (1024 * 1024)).toFixed(1);
+      subText = `${jobItem.actualFilename || tl.targetFilename} · ${jobItem.qc.durationSec}s · ${jobItem.qc.width}×${jobItem.qc.height} · ${mb}MB`;
+    } else if (jobItem.message) {
+      subText = `${jobItem.actualFilename || tl.targetFilename} · ${jobItem.message}`;
+    }
+  }
+  return { badgeClass, badgeText, subText };
+}
+
+function renderBatchExportList({ inPlacePreferred = false } = {}) {
+  if (!jyRenderListEl || !jyRenderSummaryEl) return;
+  const jobItemsById = new Map();
+  if (jyRenderActiveJob && Array.isArray(jyRenderActiveJob.items)) {
+    jyRenderActiveJob.items.forEach((it) => {
+      jobItemsById.set(it.id || it.name, it);
+    });
+  }
+
+  const existingRows = jyRenderListEl.querySelectorAll(".jy-render-row[data-key]");
+  const keysMatch = Boolean(
+    inPlacePreferred &&
+    existingRows.length === jyRenderTimelines.length &&
+    jyRenderTimelines.length > 0 &&
+    jyRenderTimelines.every((tl, idx) => (existingRows[idx].dataset.key || "") === String(tl.id || tl.name))
+  );
+
+  if (keysMatch) {
+    jyRenderTimelines.forEach((tl, idx) => {
+      const row = existingRows[idx];
+      const key = tl.id || tl.name;
+      const chk = row.querySelector(".jy-render-chk");
+      if (chk && document.activeElement !== chk) {
+        chk.checked = jyRenderSelectedIds.has(key);
+      }
+      const jobItem = jobItemsById.get(key) || jobItemsById.get(tl.name);
+      const { badgeClass, badgeText, subText } = getRenderJobItemDisplay(tl, jobItem);
+      const subEl = row.querySelector(".jy-render-row-sub");
+      if (subEl) subEl.textContent = subText;
+      const stEl = row.querySelector(".jy-render-status");
+      if (stEl) {
+        stEl.className = `jy-render-status ${badgeClass}`.trim();
+        stEl.textContent = badgeText;
+      }
+    });
+    updateRenderSummaryText();
+    return;
+  }
+
+  const prevScroll = jyRenderListEl.scrollTop;
+  updateRenderSummaryText();
 
   jyRenderListEl.innerHTML = jyRenderTimelines.map((tl) => {
     const key = tl.id || tl.name;
     const checked = jyRenderSelectedIds.has(key) ? "checked" : "";
     const jobItem = jobItemsById.get(key) || jobItemsById.get(tl.name);
-    let badgeClass = "";
-    let badgeText = tl.alreadyExported ? "已有成片" : (tl.isEmpty ? "草稿较小" : "待导出");
-    let subText = `输出：${tl.targetFilename}`;
-    if (jobItem) {
-      badgeClass = jobItem.status || "";
-      badgeText = statusLabelMap[jobItem.status] || jobItem.status;
-      if (jobItem.status === "running" && jobItem.progress) {
-        badgeText = `导出 ${jobItem.progress}%`;
-      }
-      if (jobItem.error) {
-        subText = `⚠️ ${jobItem.error}`;
-      } else if (jobItem.qc && jobItem.qc.durationSec) {
-        const mb = (Number(jobItem.qc.sizeBytes || 0) / (1024 * 1024)).toFixed(1);
-        subText = `${tl.targetFilename} · ${jobItem.qc.durationSec}s · ${jobItem.qc.width}×${jobItem.qc.height} · ${mb}MB`;
-      } else if (jobItem.message) {
-        subText = `${tl.targetFilename} · ${jobItem.message}`;
-      }
-    }
-    return `<div class="jy-render-row">` +
+    const { badgeClass, badgeText, subText } = getRenderJobItemDisplay(tl, jobItem);
+    return `<div class="jy-render-row" data-key="${escHtml(key)}">` +
       `<div class="jy-render-row-main">` +
         `<input type="checkbox" class="jy-render-chk" data-key="${escHtml(key)}" ${checked}>` +
         `<div class="jy-render-row-info">` +
@@ -6931,7 +7267,9 @@ function renderBatchExportList() {
       `</div>` +
       `<span class="jy-render-status ${escHtml(badgeClass)}">${escHtml(badgeText)}</span>` +
     `</div>`;
-  }).join("") || '<div style="font-size:12px;color:var(--muted);padding:8px">当前工程暂无时间线。</div>';
+  }).join("") || '<div style="font-size:12px;color:var(--muted);padding:8px">当前暂无可导出集数，请先在网页导入剧集视频或选择剪映工程。</div>';
+
+  jyRenderListEl.scrollTop = prevScroll;
 
   jyRenderListEl.querySelectorAll(".jy-render-chk").forEach((chk) => {
     chk.onchange = () => {
@@ -6939,30 +7277,55 @@ function renderBatchExportList() {
       if (!k) return;
       if (chk.checked) jyRenderSelectedIds.add(k);
       else jyRenderSelectedIds.delete(k);
-      renderBatchExportList();
+      jyRenderSelectionTouched = true;
+      saveRenderSelectionForProject(jyRenderSelectedProjectKey);
+      updateRenderSummaryText();
     };
   });
 }
 
 async function refreshBatchRenderTimelines(preserveSelection = false) {
   if (!jyRenderProjectEl) return;
+  const reqSeq = ++jyRenderTimelinesSeq;
   const proj = jyRenderProjectEl.value;
   if (!proj) {
     jyRenderTimelines = [];
+    jyRenderSelectedProjectKey = "";
     if (jyRenderSummaryEl) {
-      jyRenderSummaryEl.textContent = (jyHealthData && jyHealthData.online)
-        ? "当前剪映草稿目录下暂未发现工程。"
-        : "未连接本机桥接服务：可点击上方「📂 选本地草稿目录」直接读取，或「🔄 刷新」重试检测。";
+      jyRenderSummaryEl.textContent = "请先在左上角打开短剧文件夹，或选择本地剪映草稿工程。";
     }
     if (jyRenderListEl) jyRenderListEl.innerHTML = "";
     return;
   }
 
   const online = Boolean(jyHealthData && jyHealthData.online);
-  if (!online) {
+  let nextTimelines = [];
+  let sourceMode = "bridge";
+
+  if (proj === "__browser_drama__") {
+    sourceMode = `browser_drama::${currentDramaName || "default"}`;
+    nextTimelines = DATA.map((ep, idx) => {
+      const epCode = (ep && ep.ep_code) || `EP${String((ep && ep.ep) || idx + 1).padStart(2, "0")}`;
+      const kept = getFilteredEpisodeClips(ep);
+      return {
+        id: `ep_${epCode}`,
+        name: epCode,
+        index: idx + 1,
+        epIdx: idx,
+        clipCount: kept.length,
+        isMain: idx === 0,
+        draftInfoSize: kept.length,
+        isEmpty: kept.length === 0,
+        alreadyExported: false,
+        sourceMode: "browser_drama",
+        targetFilename: previewRenderFilename({ name: epCode, index: idx + 1 }, currentDramaName || "短剧")
+      };
+    });
+  } else if (!online) {
+    sourceMode = "browser_local_draft";
     const localProj = getAvailableJyProjects().find((p) => p.name === proj);
     if (localProj && Array.isArray(localProj.timelineDetails)) {
-      jyRenderTimelines = localProj.timelineDetails.map((d, i) => ({
+      nextTimelines = localProj.timelineDetails.map((d, i) => ({
         id: d.id,
         name: d.name,
         index: i + 1,
@@ -6970,41 +7333,68 @@ async function refreshBatchRenderTimelines(preserveSelection = false) {
         draftInfoSize: d.sizeBytes || 0,
         isEmpty: Boolean(d.likelyEmpty),
         alreadyExported: false,
+        sourceMode: "browser_local_draft",
         targetFilename: previewRenderFilename({ name: d.name, index: i + 1 }, proj)
       }));
-      if (!preserveSelection) {
-        jyRenderSelectedIds = new Set(
-          jyRenderTimelines.filter((t) => !t.isEmpty).map((t) => t.id || t.name)
-        );
-      }
-      renderBatchExportList();
-      if (jyRenderSummaryEl) {
-        jyRenderSummaryEl.textContent =
-          `🔵 浏览器直读模式：共 ${jyRenderTimelines.length} 条时间线 · 已勾选 ${jyRenderSelectedIds.size} 条（启动本机桥接即可驱动剪映自动批量导出成片）`;
-      }
+    }
+  } else {
+    try {
+      const res = await getBatchExportTimelines({
+        projectName: proj,
+        outputDir: jyRenderOutputDirEl ? jyRenderOutputDirEl.value.trim() : "",
+        namingTemplate: jyRenderNamingEl ? jyRenderNamingEl.value.trim() : "{name}",
+        subtitleMode: jyRenderSubModeEl ? jyRenderSubModeEl.value : "keep",
+        appendSubtitleOffSuffix: jyRenderSubSuffixEl && !jyRenderSubSuffixEl.checked ? "0" : "1",
+        format: jyRenderFmtEl ? jyRenderFmtEl.value : "mp4"
+      });
+      if (reqSeq !== jyRenderTimelinesSeq) return;
+      nextTimelines = Array.isArray(res.timelines) ? res.timelines : [];
+    } catch (err) {
+      if (reqSeq !== jyRenderTimelinesSeq) return;
+      if (jyRenderSummaryEl) jyRenderSummaryEl.textContent = `加载时间线失败：${err.message}`;
       return;
     }
   }
 
-  try {
-    const res = await getBatchExportTimelines({
-      projectName: proj,
-      outputDir: jyRenderOutputDirEl ? jyRenderOutputDirEl.value.trim() : "",
-      namingTemplate: jyRenderNamingEl ? jyRenderNamingEl.value.trim() : "{name}",
-      subtitleMode: jyRenderSubModeEl ? jyRenderSubModeEl.value : "keep",
-      appendSubtitleOffSuffix: jyRenderSubSuffixEl && !jyRenderSubSuffixEl.checked ? "0" : "1",
-      format: jyRenderFmtEl ? jyRenderFmtEl.value : "mp4"
+  if (reqSeq !== jyRenderTimelinesSeq) return;
+  jyRenderTimelines = nextTimelines;
+
+  const projKey = `${sourceMode}:${proj}`;
+  const validKeys = new Set(jyRenderTimelines.map((t) => t.id || t.name));
+  const nameToKey = new Map(jyRenderTimelines.map((t) => [t.name, t.id || t.name]));
+
+  if (projKey === jyRenderSelectedProjectKey && (preserveSelection || jyRenderSelectionTouched)) {
+    const kept = new Set();
+    jyRenderSelectedIds.forEach((oldKey) => {
+      if (validKeys.has(oldKey)) {
+        kept.add(oldKey);
+      } else {
+        const prevTl = Array.from(nameToKey.entries()).find(([nm]) => nm === oldKey);
+        if (prevTl) kept.add(prevTl[1]);
+      }
     });
-    jyRenderTimelines = Array.isArray(res.timelines) ? res.timelines : [];
-    if (!preserveSelection) {
+    jyRenderSelectedIds = kept;
+  } else {
+    const savedSet = loadRenderSelectionForProject(projKey);
+    if (savedSet !== null) {
+      const matched = new Set();
+      savedSet.forEach((k) => {
+        if (validKeys.has(k)) matched.add(k);
+        else if (nameToKey.has(k)) matched.add(nameToKey.get(k));
+      });
+      jyRenderSelectedIds = matched;
+      jyRenderSelectionTouched = true;
+    } else {
       jyRenderSelectedIds = new Set(
         jyRenderTimelines.filter((t) => !t.isEmpty).map((t) => t.id || t.name)
       );
+      jyRenderSelectionTouched = false;
     }
-    renderBatchExportList();
-  } catch (err) {
-    if (jyRenderSummaryEl) jyRenderSummaryEl.textContent = `加载时间线失败：${err.message}`;
   }
+
+  jyRenderSelectedProjectKey = projKey;
+  saveRenderSelectionForProject(projKey);
+  renderBatchExportList({ inPlacePreferred: preserveSelection });
 }
 
 function stopBatchRenderPolling() {
@@ -7069,12 +7459,16 @@ async function openBatchRenderModal() {
     jyBackupsPanelEl.innerHTML = "";
   }
   stopJyProgressPolling(true);
-  setJyExportMode("render");
+  if (DATA.length) {
+    rebuildJyClipOrder();
+    renderJyClipList();
+    rebuildJyBatchEpisodes();
+  }
+  setJyExportMode("render", { skipAutoFetch: true });
   jyModalEl.hidden = false;
   const preferred = currentDramaName && !currentDramaName.startsWith("本地") ? currentDramaName : "";
-  await refreshJianyingHealth(preferred);
-  await refreshBatchRenderStatus();
-  await refreshBatchRenderTimelines(false);
+  const skipProbe = !shouldAutoProbeLocalBridge() && !(jyHealthData && jyHealthData.online);
+  await refreshJianyingHealth(preferred, { preserveSelection: true, skipProbe });
 }
 
 function collectSelectedPayloadClips() {
@@ -7109,7 +7503,10 @@ const btnEmptyBatchRender = document.getElementById("btn-empty-batch-render");
 if (btnEmptyBatchRender) btnEmptyBatchRender.onclick = openBatchRenderModal;
 document.getElementById("btn-close-jianying").onclick = closeJianyingModal;
 jyModalEl.onclick = (e) => { if (e.target === jyModalEl) closeJianyingModal(); };
-document.getElementById("btn-jy-refresh").onclick = () => refreshJianyingHealth();
+document.getElementById("btn-jy-refresh").onclick = () => refreshJianyingHealth(
+  jyRenderProjectEl && jyExportMode === "render" ? jyRenderProjectEl.value : "",
+  { preserveSelection: true, skipProbe: false }
+);
 document.getElementById("btn-jy-copy-cmd").onclick = async () => {
   const cmd = getDefaultBridgeStartCmd(jyHealthData);
   try {
@@ -7178,6 +7575,7 @@ if (btnJyRenderProbe) {
 
 if (jyRenderProjectEl) {
   jyRenderProjectEl.onchange = () => {
+    jyRenderSelectionTouched = false;
     applyBatchRenderSavedSettings();
     refreshBatchRenderTimelines(false);
     if (jyBackupsPanelEl && !jyBackupsPanelEl.hidden) {
@@ -7193,7 +7591,7 @@ if (btnJyRenderReload) {
     btnJyRenderReload.textContent = "⏳ 检测中";
     try {
       const preferred = jyRenderProjectEl ? jyRenderProjectEl.value : "";
-      await refreshJianyingHealth(preferred);
+      await refreshJianyingHealth(preferred, { preserveSelection: true, skipProbe: false });
     } finally {
       btnJyRenderReload.disabled = false;
       btnJyRenderReload.textContent = orig;
@@ -7208,18 +7606,34 @@ if (btnJyRenderPickDir) {
     btnJyRenderPickDir.disabled = true;
     btnJyRenderPickDir.textContent = "⏳ 打开中...";
     try {
-      const picked = await pickDirectoryViaBridge({
-        title: "选择剪映批量导出成片目标文件夹",
-        initialDir: jyRenderOutputDirEl ? jyRenderOutputDirEl.value.trim() : ""
-      });
-      if (picked && !picked.cancelled && picked.path && jyRenderOutputDirEl) {
-        jyRenderOutputDirEl.value = picked.path;
-        rememberExportDir(picked.path);
-        persistBatchRenderSettings();
-        showOsd(`📁 已选定导出目录：${picked.path}`);
+      const online = Boolean(jyHealthData && jyHealthData.online);
+      if (online) {
+        const picked = await pickDirectoryViaBridge({
+          title: "选择剪映批量导出成片目标文件夹",
+          initialDir: jyRenderOutputDirEl ? jyRenderOutputDirEl.value.trim() : ""
+        });
+        if (picked && !picked.cancelled && picked.path && jyRenderOutputDirEl) {
+          jyRenderOutputDirEl.value = picked.path;
+          rememberExportDir(picked.path);
+          persistBatchRenderSettings();
+          showOsd(`📁 已选定导出目录：${picked.path}`);
+        }
+      } else if (supportsBrowserDirExport()) {
+        const dirHandle = await window.showDirectoryPicker({ mode: "readwrite" });
+        if (dirHandle) {
+          browserRenderOutputDirHandle = dirHandle;
+          if (jyRenderOutputDirEl) {
+            jyRenderOutputDirEl.value = `📁 已选文件夹：${dirHandle.name}`;
+            persistBatchRenderSettings();
+          }
+          showOsd(`📁 已绑定本地导出文件夹：${dirHandle.name}`);
+        }
+      } else {
+        showOsd("ℹ️ 当前浏览器不支持文件夹直选，批量导出时将自动为您逐集保存至默认下载目录");
       }
     } catch (err) {
-      showOsd(`⚠️ ${err && err.message ? err.message : "请先启动本机桥接，或直接粘贴文件夹路径"}`);
+      if (err && err.name === "AbortError") return;
+      showOsd(`⚠️ ${err && err.message ? err.message : "未能打开系统文件夹选框，可直接点导出"}`);
     } finally {
       btnJyRenderPickDir.disabled = false;
       btnJyRenderPickDir.textContent = orig;
@@ -7229,19 +7643,23 @@ if (btnJyRenderPickDir) {
 
 if (btnJyPickLocalDir) {
   if (!supportsLocalDirPicker()) {
-    btnJyPickLocalDir.title = "当前浏览器不支持 showDirectoryPicker，请使用最新版 Chrome / Edge";
+    btnJyPickLocalDir.title = "当前浏览器不支持文件夹授权直连，可使用浏览器批量导出成片或导出离线交接包 (.zip)";
   }
   btnJyPickLocalDir.onclick = async () => {
     try {
+      if (!supportsLocalDirPicker()) {
+        showOsd("ℹ️ Safari / Firefox 可直接使用「📤 批量导出成片」或「📦 导出离线交接包 (.zip)」");
+        return;
+      }
       const scan = await pickLocalJianyingDraftDir();
       jyLocalDirData = scan;
       const cnt = (scan && scan.existingProjects && scan.existingProjects.length) || 0;
       if (!cnt) {
         showOsd(`⚠️ 所选目录「${scan.dirName || ""}」内未发现剪映草稿工程（需含 Timelines/project.json 或 draft_info.json）`);
       } else {
-        showOsd(`🔵 浏览器已直读本地剪映目录「${scan.dirName}」：识别到 ${cnt} 个工程`);
+        showOsd(`🔵 浏览器已直连本地剪映目录「${scan.dirName}」：识别到 ${cnt} 个工程`);
       }
-      await refreshJianyingHealth(cnt ? scan.existingProjects[0].name : "");
+      await refreshJianyingHealth(cnt ? scan.existingProjects[0].name : "", { preserveSelection: true, skipProbe: true });
     } catch (err) {
       if (err && err.name === "AbortError") return;
       showOsd(`⚠️ 读取本地草稿目录失败：${err.message || err}`);
@@ -7351,21 +7769,27 @@ const btnRenderAll = document.getElementById("btn-jy-render-all");
 if (btnRenderAll) {
   btnRenderAll.onclick = () => {
     jyRenderSelectedIds = new Set(jyRenderTimelines.map((t) => t.id || t.name));
-    renderBatchExportList();
+    jyRenderSelectionTouched = true;
+    saveRenderSelectionForProject(jyRenderSelectedProjectKey);
+    renderBatchExportList({ inPlacePreferred: true });
   };
 }
 const btnRenderUnexported = document.getElementById("btn-jy-render-unexported");
 if (btnRenderUnexported) {
   btnRenderUnexported.onclick = () => {
     jyRenderSelectedIds = new Set(jyRenderTimelines.filter((t) => !t.alreadyExported && !t.isEmpty).map((t) => t.id || t.name));
-    renderBatchExportList();
+    jyRenderSelectionTouched = true;
+    saveRenderSelectionForProject(jyRenderSelectedProjectKey);
+    renderBatchExportList({ inPlacePreferred: true });
   };
 }
 const btnRenderNone = document.getElementById("btn-jy-render-none");
 if (btnRenderNone) {
   btnRenderNone.onclick = () => {
     jyRenderSelectedIds.clear();
-    renderBatchExportList();
+    jyRenderSelectionTouched = true;
+    saveRenderSelectionForProject(jyRenderSelectedProjectKey);
+    renderBatchExportList({ inPlacePreferred: true });
   };
 }
 const btnRenderRange = document.getElementById("btn-jy-render-range");
@@ -7379,17 +7803,66 @@ if (btnRenderRange) {
     jyRenderSelectedIds = new Set(
       jyRenderTimelines.filter((t) => picked.has(t.index)).map((t) => t.id || t.name)
     );
-    renderBatchExportList();
+    jyRenderSelectionTouched = true;
+    saveRenderSelectionForProject(jyRenderSelectedProjectKey);
+    renderBatchExportList({ inPlacePreferred: true });
   };
 }
 
+function controlBrowserBatchRender(action) {
+  if (!browserRenderJob) return false;
+  if (action === "pause" && browserRenderJob.status === "running") {
+    browserRenderJob.pauseRequested = true;
+    browserRenderJob.status = "pausing";
+    browserRenderJob.message = "等待当前集合成完毕后暂停...";
+    syncBatchRenderControlsFromJob(browserRenderJob);
+    renderBatchExportList({ inPlacePreferred: true });
+    showOsd("⏸ 已请求在当前集完成后暂停");
+    return true;
+  }
+  if (action === "cancel" && ["running", "pausing", "paused"].includes(browserRenderJob.status)) {
+    browserRenderJob.cancelRequested = true;
+    if (browserRenderJob.status === "paused") {
+      browserRenderJob.status = "cancelled";
+      browserRenderJob.message = "已取消批量导出";
+      if (btnJyRunExport && jyExportMode === "render") btnJyRunExport.disabled = false;
+    } else {
+      browserRenderJob.status = "pausing";
+      browserRenderJob.message = "正在终止当前集导出...";
+    }
+    syncBatchRenderControlsFromJob(browserRenderJob);
+    renderBatchExportList({ inPlacePreferred: true });
+    showOsd("⏹ 已取消浏览器批量导出");
+    return true;
+  }
+  if (action === "resume" && browserRenderJob.status === "paused") {
+    startBrowserBatchRenderJob({ resumeJob: browserRenderJob });
+    showOsd("▶️ 已恢复浏览器批量导出队列");
+    return true;
+  }
+  if (action === "retry_failed") {
+    browserRenderJob.items.forEach((it) => {
+      if (it.status === "failed") {
+        it.status = "pending";
+        it.error = "";
+        it.message = "等待重试";
+      }
+    });
+    startBrowserBatchRenderJob({ resumeJob: browserRenderJob });
+    showOsd("🔁 正在重试失败集数");
+    return true;
+  }
+  return false;
+}
+
 async function runBatchRenderControl(action, label) {
+  if (controlBrowserBatchRender(action)) return;
   try {
     const res = await controlBatchExportJob(action);
     if (res && res.job) {
       jyRenderActiveJob = res.job;
       syncBatchRenderControlsFromJob(res.job);
-      renderBatchExportList();
+      renderBatchExportList({ inPlacePreferred: true });
       if (["running", "pausing"].includes(res.job.status)) startBatchRenderPolling();
     }
     showOsd(label);
@@ -7419,6 +7892,7 @@ const btnBatchAll = document.getElementById("btn-jy-batch-all");
 if (btnBatchAll) {
   btnBatchAll.onclick = () => {
     jyBatchEpisodes.forEach((x) => { x.selected = true; x.manualTarget = false; });
+    saveBatchSelectionForDrama();
     computeBatchTimelineAssignments();
     renderJyBatchEpList();
   };
@@ -7427,6 +7901,7 @@ const btnBatchFromCur = document.getElementById("btn-jy-batch-from-cur");
 if (btnBatchFromCur) {
   btnBatchFromCur.onclick = () => {
     jyBatchEpisodes.forEach((x) => { x.selected = x.epIdx >= curEpIdx; x.manualTarget = false; });
+    saveBatchSelectionForDrama();
     computeBatchTimelineAssignments();
     renderJyBatchEpList();
   };
@@ -7435,7 +7910,8 @@ const btnBatchNone = document.getElementById("btn-jy-batch-none");
 if (btnBatchNone) {
   btnBatchNone.onclick = () => {
     jyBatchEpisodes.forEach((x) => { x.selected = false; });
-    renderJyBatchEpList();
+    saveBatchSelectionForDrama();
+    renderJyBatchEpList({ inPlacePreferred: true });
   };
 }
 if (btnJyBatchEmpty) {
@@ -7459,6 +7935,7 @@ if (btnJyBatchEmpty) {
       x.selected = hitEmpty;
       if (hitEmpty) picked++;
     });
+    saveBatchSelectionForDrama();
     renderJyBatchEpList();
     if (!picked) {
       showOsd("⚠️ 未匹配到对应的空白时间线，请先检查目标工程空白槽数量");
@@ -7478,6 +7955,7 @@ if (btnJyBatchApproved) {
       x.manualTarget = false;
       if (x.selected) picked++;
     });
+    saveBatchSelectionForDrama();
     computeBatchTimelineAssignments();
     renderJyBatchEpList();
     showOsd(picked ? `✅ 已仅选 ${picked} 集「已审过通过」分集` : "ℹ️ 目前还没有整集标为✅通过的分集");
@@ -7696,14 +8174,14 @@ if (btnJyImportReload) {
     btnJyImportReload.textContent = "⏳ 刷新中";
     try {
       const preferred = jyProjectSelectEl && jyProjectSelectEl.value !== "__new__" ? jyProjectSelectEl.value : "";
-      const res = await refreshJianyingHealth(preferred);
+      const res = await refreshJianyingHealth(preferred, { preserveSelection: true, skipProbe: false });
       const cnt = getAvailableJyProjects().length;
       if (res && res.online) {
-        showOsd(`🔄 已刷新剪映草稿：共识别 ${cnt} 个工程`);
+        showOsd(`🔄 已连接剪映桥接：共识别 ${cnt} 个工程`);
       } else if (cnt > 0) {
-        showOsd(`🔄 已刷新本地直读草稿：共 ${cnt} 个工程`);
+        showOsd(`🔄 已刷新本地直连草稿：共 ${cnt} 个工程`);
       } else {
-        showOsd("⚠️ 未检测到本地剪映桥接，可点「📂 选本地草稿目录」直接读取");
+        showOsd("ℹ️ 当前使用纯浏览器全功能模式（支持直接批量导出成片与离线包；点「📂 选本地草稿目录」可挂载剪映草稿）");
       }
     } finally {
       btnJyImportReload.disabled = false;
@@ -7903,20 +8381,309 @@ async function resolveReadyLocalDirHandle() {
   return null;
 }
 
+function buildBrowserEpisodeClipsForRender(tl, projName) {
+  if (projName === "__browser_drama__") {
+    const ep = (tl && tl.epIdx != null && DATA[tl.epIdx])
+      ? DATA[tl.epIdx]
+      : DATA.find((e) => String((e && e.ep_code) || "") === String((tl && tl.name) || ""));
+    if (!ep) return Promise.resolve([]);
+    const filtered = getFilteredEpisodeClips(ep);
+    return Promise.resolve(filtered.map((x) => ({
+      file: x.v && x.v.file,
+      inSec: x.payloadClip && x.payloadClip.inSec,
+      outSec: x.payloadClip && x.payloadClip.outSec,
+      durationSec: (x.seg && x.seg.duration) || 5,
+      cues: (x.payloadClip && x.payloadClip.cues) || []
+    })).filter((c) => c.file));
+  }
+  const rootHandle = jyLocalDirData && jyLocalDirData.dirHandle ? jyLocalDirData.dirHandle : null;
+  return extractLocalDraftEpisodeClips(rootHandle, projName, tl.id, tl.name, DATA, getFilteredEpisodeClips);
+}
+
+async function startBrowserBatchRenderJob({ resumeJob = null, dirHandle = null, chosenTls = null, projName = "" } = {}) {
+  let job = resumeJob;
+  if (!job) {
+    const reqFmt = jyRenderFmtEl ? jyRenderFmtEl.value : "mp4";
+    const mimeInfo = pickPreferredVideoMime(reqFmt);
+    const items = (chosenTls || []).map((tl) => {
+      const baseStem = String(tl.targetFilename || `${tl.name}.mp4`).replace(/\.(mp4|mov|webm)$/i, "");
+      const actualFilename = `${baseStem}.${mimeInfo.ext}`;
+      return {
+        id: tl.id || tl.name,
+        name: tl.name,
+        index: tl.index,
+        epIdx: tl.epIdx,
+        targetFilename: tl.targetFilename || actualFilename,
+        actualFilename,
+        status: "pending",
+        progress: 0,
+        message: "排队中",
+        error: "",
+        qc: null
+      };
+    });
+    job = {
+      jobId: `browser-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      status: "running",
+      pauseRequested: false,
+      cancelRequested: false,
+      projectName: projName,
+      outputDirHandle: supportsBrowserDirExport() ? (dirHandle || browserRenderOutputDirHandle || null) : null,
+      mimeInfo,
+      message: "正在初始化浏览器视频合成引擎...",
+      items,
+      summary: { done: 0, skipped: 0, failed: 0, total: items.length, percent: 0 }
+    };
+  } else {
+    job.status = "running";
+    job.pauseRequested = false;
+    job.cancelRequested = false;
+    if (dirHandle) job.outputDirHandle = dirHandle;
+  }
+
+  browserRenderJob = job;
+  jyRenderActiveJob = job;
+  if (btnJyRunExport && jyExportMode === "render") btnJyRunExport.disabled = true;
+
+  const recalcSummary = () => {
+    const done = job.items.filter((x) => x.status === "done").length;
+    const skipped = job.items.filter((x) => x.status === "skipped_existing").length;
+    const failed = job.items.filter((x) => x.status === "failed").length;
+    const finished = done + skipped + failed;
+    const runningItem = job.items.find((x) => x.status === "running");
+    const runningFrac = runningItem ? (Number(runningItem.progress || 0) / 100) : 0;
+    const percent = job.items.length
+      ? Math.min(100, Math.round(((finished + runningFrac) / job.items.length) * 100))
+      : 100;
+    job.summary = { done, skipped, failed, total: job.items.length, percent };
+  };
+
+  let wakeLock = null;
+  if ((!jyRenderAwakeEl || jyRenderAwakeEl.checked) && typeof navigator !== "undefined" && navigator.wakeLock) {
+    wakeLock = await navigator.wakeLock.request("screen").catch(() => null);
+  }
+
+  const subMode = jyRenderSubModeEl ? jyRenderSubModeEl.value : "keep";
+  const subStyle = (jySubModeEl && jySubModeEl.value) ? jySubModeEl.value : "bilingual";
+  const resolution = jyRenderResEl ? jyRenderResEl.value : "keep";
+  const fps = jyRenderFpsEl ? jyRenderFpsEl.value : "keep";
+  const bitrate = jyRenderBitrateEl ? jyRenderBitrateEl.value : "keep";
+  const reqFmt = jyRenderFmtEl ? jyRenderFmtEl.value : "mp4";
+  const skipExisting = !jyRenderSkipEl || jyRenderSkipEl.checked;
+  const dryRun = Boolean(jyRenderDryRunEl && jyRenderDryRunEl.checked);
+
+  try {
+    recalcSummary();
+    syncBatchRenderControlsFromJob(job);
+    renderBatchExportList({ inPlacePreferred: true });
+
+    for (const item of job.items) {
+      if (item.status !== "pending") continue;
+      if (job.cancelRequested) {
+        job.status = "cancelled";
+        job.message = "已取消浏览器批量导出";
+        break;
+      }
+      if (job.pauseRequested) {
+        job.status = "paused";
+        job.message = "已暂停浏览器批量导出（点击「▶️ 继续」恢复）";
+        break;
+      }
+
+      if (skipExisting && job.outputDirHandle) {
+        const exists = await checkFileExistsInDirHandle(job.outputDirHandle, item.actualFilename);
+        if (exists) {
+          item.status = "skipped_existing";
+          item.progress = 100;
+          item.message = "目录已有同名成片，断点跳过";
+          recalcSummary();
+          syncBatchRenderControlsFromJob(job);
+          renderBatchExportList({ inPlacePreferred: true });
+          continue;
+        }
+      }
+
+      item.status = "running";
+      item.progress = 2;
+      item.message = "准备视频片段...";
+      job.message = `正在合成第 #${item.index} 集「${item.name}」`;
+      recalcSummary();
+      syncBatchRenderControlsFromJob(job);
+      renderBatchExportList({ inPlacePreferred: true });
+
+      try {
+        const clips = await buildBrowserEpisodeClipsForRender(item, job.projectName);
+        if (!clips.length) {
+          throw new Error("未找到本集可用本地视频文件（请确认已在网页打开该剧文件夹）");
+        }
+
+        if (dryRun) {
+          await new Promise((r) => setTimeout(r, 120));
+          item.status = "done";
+          item.progress = 100;
+          item.message = `演练通过 (${clips.length} 镜)`;
+          item.qc = { durationSec: Number(clips.reduce((s, c) => s + Number(c.durationSec || 5), 0).toFixed(1)), width: 1080, height: 1920, sizeBytes: 0 };
+        } else {
+          const rendered = await renderEpisodeToVideoBlob({
+            clips,
+            subtitleMode: subMode,
+            subtitleStyle: subStyle,
+            resolution,
+            fps,
+            bitrate,
+            format: reqFmt,
+            shouldAbort: () => Boolean(job.cancelRequested),
+            onProgress: ({ percent, currentClip, totalClips }) => {
+              item.progress = percent;
+              item.message = `合成片段 ${currentClip}/${totalClips} (${percent}%)`;
+              recalcSummary();
+              syncBatchRenderControlsFromJob(job);
+              renderBatchExportList({ inPlacePreferred: true });
+            }
+          });
+          const stem = String(item.targetFilename || item.name).replace(/\.(mp4|mov|webm)$/i, "");
+          item.actualFilename = `${stem}.${rendered.ext}`;
+          if (job.outputDirHandle) {
+            item.message = "写入本地文件夹...";
+            await writeBlobToDirHandle(job.outputDirHandle, item.actualFilename, rendered.blob);
+          } else {
+            triggerBrowserBlobDownload(rendered.blob, item.actualFilename);
+          }
+          item.status = "done";
+          item.progress = 100;
+          item.message = "已导出成片";
+          item.qc = {
+            durationSec: rendered.durationSec,
+            width: rendered.width,
+            height: rendered.height,
+            sizeBytes: rendered.sizeBytes
+          };
+        }
+      } catch (err) {
+        if (job.cancelRequested) {
+          item.status = "pending";
+          item.progress = 0;
+          item.message = "已中止";
+          job.status = "cancelled";
+          job.message = "已取消浏览器批量导出";
+          break;
+        }
+        item.status = "failed";
+        item.progress = 0;
+        item.error = (err && err.message) || String(err || "合成失败");
+        item.message = "导出失败";
+      }
+
+      recalcSummary();
+      syncBatchRenderControlsFromJob(job);
+      renderBatchExportList({ inPlacePreferred: true });
+      await new Promise((r) => setTimeout(r, 30));
+    }
+
+    if (job.status === "running" || job.status === "pausing") {
+      if (job.cancelRequested) {
+        job.status = "cancelled";
+        job.message = "已取消浏览器批量导出";
+      } else if (job.pauseRequested) {
+        job.status = "paused";
+        job.message = "已暂停浏览器批量导出";
+      } else {
+        const hasFail = job.items.some((x) => x.status === "failed");
+        job.status = hasFail ? "completed_with_errors" : "done";
+        job.message = hasFail
+          ? `批量完成（成功 ${job.summary.done} · 跳过 ${job.summary.skipped} · 失败 ${job.summary.failed}）`
+          : `✅ 全部成片已导出（${job.summary.done} 集完成 · ${job.summary.skipped} 集跳过）`;
+      }
+    }
+
+    recalcSummary();
+    syncBatchRenderControlsFromJob(job);
+    renderBatchExportList({ inPlacePreferred: true });
+
+    if (jyResultBoxEl) {
+      jyResultBoxEl.hidden = false;
+      const isOk = job.status === "done";
+      jyResultBoxEl.className = `jy-result-box ${isOk ? "ok" : (job.summary.failed ? "err" : "")}`;
+      const dirLabel = job.outputDirHandle
+        ? `已写入所选文件夹 <code>${escHtml(job.outputDirHandle.name || "目标目录")}</code>`
+        : "已通过浏览器逐集下载保存至默认下载目录";
+      const noticeLine = (job.mimeInfo && job.mimeInfo.fallbackNotice && !dryRun)
+        ? `<div style="color:var(--muted);margin-top:3px">ℹ️ ${escHtml(job.mimeInfo.fallbackNotice)}</div>`
+        : "";
+      const listHtml = job.items
+        .map((it) => {
+          const tag = it.status === "done" ? "✅" : (it.status === "skipped_existing" ? "⏭️" : (it.status === "failed" ? "⚠️" : "⏸"));
+          const info = it.error
+            ? escHtml(it.error)
+            : (it.qc ? `${it.qc.durationSec}s · ${it.qc.width}×${it.qc.height} · ${(it.qc.sizeBytes / (1024 * 1024)).toFixed(2)} MB` : escHtml(it.message));
+          return `<li>${tag} <code>${escHtml(it.actualFilename)}</code> — ${info}</li>`;
+        })
+        .join("");
+      jyResultBoxEl.innerHTML =
+        `<div><b>${escHtml(job.message)}</b></div>` +
+        `<div>• 保存方式：${dirLabel}</div>` +
+        noticeLine +
+        `<ul style="margin:5px 0 2px 18px;padding:0">${listHtml}</ul>`;
+      revealJyResultBox();
+    }
+    if (job.status === "done") {
+      showOsd(`✅ 批量导出完成：${job.summary.done} 集成片已落盘`);
+    }
+  } finally {
+    if (wakeLock) {
+      try { await wakeLock.release(); } catch (_e) {}
+    }
+    if (btnJyRunExport && jyExportMode === "render" && job.status !== "running" && job.status !== "pausing") {
+      btnJyRunExport.disabled = false;
+    }
+  }
+}
+
 btnJyRunExport.onclick = async () => {
   if (jyExportMode === "render") {
     const projName = jyRenderProjectEl ? jyRenderProjectEl.value : "";
     if (!projName) {
-      alert("请先选择目标剪映草稿工程。");
+      alert("请先在左上角打开短剧文件夹，或选择本地剪映草稿工程。");
       return;
     }
     const chosenTls = jyRenderTimelines
       .filter((t) => jyRenderSelectedIds.has(t.id || t.name))
-      .map((t) => ({ id: t.id || "", name: t.name, index: t.index }));
+      .map((t) => ({ id: t.id || "", name: t.name, index: t.index, epIdx: t.epIdx, targetFilename: t.targetFilename }));
     if (!chosenTls.length) {
-      alert("请至少勾选 1 条时间线后再开始批量导出。");
+      alert("请至少勾选 1 集或 1 条时间线后再开始批量导出。");
       return;
     }
+
+    const bridgeOnlineNow = Boolean(jyHealthData && jyHealthData.online);
+    if (!bridgeOnlineNow || projName === "__browser_drama__") {
+      const dryRun = Boolean(jyRenderDryRunEl && jyRenderDryRunEl.checked);
+      let pickedDirHandle = browserRenderOutputDirHandle || null;
+      if (!dryRun && supportsBrowserDirExport()) {
+        try {
+          pickedDirHandle = await window.showDirectoryPicker({ mode: "readwrite" });
+          if (pickedDirHandle) {
+            browserRenderOutputDirHandle = pickedDirHandle;
+            if (jyRenderOutputDirEl) {
+              jyRenderOutputDirEl.value = `📁 已选文件夹：${pickedDirHandle.name}`;
+              persistBatchRenderSettings();
+            }
+          }
+        } catch (pickErr) {
+          if (pickErr && pickErr.name === "AbortError") {
+            return;
+          }
+          // Fall back gracefully to direct browser download when directory picker is restricted
+          pickedDirHandle = null;
+        }
+      }
+      await startBrowserBatchRenderJob({
+        dirHandle: pickedDirHandle,
+        chosenTls,
+        projName
+      });
+      return;
+    }
+
     const curOutDir = jyRenderOutputDirEl ? jyRenderOutputDirEl.value.trim() : "";
     const chosenOutDir = await openExportDirPrompt({
       title: "📤 选择批量导出成片路径",
@@ -7936,7 +8703,7 @@ btnJyRunExport.onclick = async () => {
       const res = await startBatchExportJob({
         projectName: projName,
         outputDir: outDir,
-        timelines: chosenTls,
+        timelines: chosenTls.map((t) => ({ id: t.id, name: t.name, index: t.index })),
         namingTemplate: (jyRenderNamingEl && jyRenderNamingEl.value.trim()) || "{name}",
         subtitleMode: jyRenderSubModeEl ? jyRenderSubModeEl.value : "keep",
         appendSubtitleOffSuffix: jyRenderSubSuffixEl ? jyRenderSubSuffixEl.checked : true,
@@ -8002,7 +8769,7 @@ btnJyRunExport.onclick = async () => {
     jyResultBoxEl.hidden = false;
     jyResultBoxEl.className = "jy-result-box";
     jyResultBoxEl.textContent = "⏳ 正在自动检测本机剪映桥接与本地目录状态...";
-    const quickHealth = await refreshJianyingHealth("", { timeoutMs: 2200 });
+    const quickHealth = await refreshJianyingHealth("", { timeoutMs: 2200, preserveSelection: true });
     bridgeOnline = Boolean(quickHealth && quickHealth.online);
     hasLocalHandle = Boolean(jyLocalDirData && jyLocalDirData.ok && jyLocalDirData.dirHandle);
     btnJyRunExport.disabled = false;
@@ -8476,11 +9243,16 @@ restoreLocalJianyingDraftDir({ requestPermission: false }).then((localRes) => {
   if (localRes) {
     jyLocalDirData = localRes;
     if (localRes.ok && !(jyHealthData && jyHealthData.online)) {
-      refreshJianyingHealth("");
+      refreshJianyingHealth("", {
+        background: true,
+        preserveSelection: true,
+        skipProbe: !shouldAutoProbeLocalBridge()
+      });
     }
   }
 }).catch(() => {});
 
+applyOsShortcutBadges();
 startBridgeAutoMonitor();
 
 updateStats();

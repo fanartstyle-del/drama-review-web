@@ -32,8 +32,8 @@ function postProgress(info) {
   });
 }
 
-async function createPipeline(modelId, useMirror, preferDevice) {
-  env.remoteHost = useMirror ? "https://hf-mirror.com/" : "https://huggingface.co/";
+async function loadPipelineWithHost(modelId, hostUrl, preferDevice) {
+  env.remoteHost = hostUrl;
 
   const canGpu = !webgpuForcedOff && preferDevice !== "wasm" && (await hasWebGpu());
   if (canGpu) {
@@ -64,6 +64,21 @@ async function createPipeline(modelId, useMirror, preferDevice) {
     progress_callback: postProgress
   });
   return { pipe, device: "wasm" };
+}
+
+async function createPipeline(modelId, useMirror, preferDevice) {
+  const primaryHost = useMirror ? "https://hf-mirror.com/" : "https://huggingface.co/";
+  const backupHost = useMirror ? "https://huggingface.co/" : "https://hf-mirror.com/";
+  try {
+    return await loadPipelineWithHost(modelId, primaryHost, preferDevice);
+  } catch (primaryErr) {
+    postProgress({ status: "fallback", file: "主下载源连接受限，正在自动切换备用高速镜像..." });
+    try {
+      return await loadPipelineWithHost(modelId, backupHost, preferDevice);
+    } catch (_backupErr) {
+      throw primaryErr;
+    }
+  }
 }
 
 async function ensureReady(modelId, useMirror, preferDevice) {
