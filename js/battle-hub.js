@@ -11,7 +11,7 @@ import { SOLO_GAMES } from "./games-solo.js?v=6.5";
 import { MP_GAMES } from "./games-mp.js?v=6.5";
 import { GAMES_3D } from "./games-3d.js?v=6.5";
 import { GAMES_PIXEL } from "./games-pixel.js?v=6.5";
-import { GAMES_DOOM } from "./games-doom.js?v=6.6";
+import { GAMES_DOOM } from "./games-doom.js?v=6.7";
 
 const BEST_KEY_PREFIX = "drama_battle_best_v1_";
 const CHAT_PREFS_KEY = "drama_battle_chat_prefs_v1";
@@ -40,8 +40,8 @@ let chatPrefs = loadChatPrefs();
 
 const GAMES_CATALOG = [
   // 像素经典 DOOM 1 & DOOM 2（置顶展示）
-  { id: "doom1_px", name: "毁灭战士 1 · 1993 原版", icon: "🔫", engine: "pixel", cats: ["3d", "pixel", "solo", "mp"], mp: true, maxPlayers: 2, desc: "Crispy DOOM 7.2 升级引擎 + 原版 doom1.wad！支持全方位 360°+上下自由视角、战术准星与半条命式磁吸锁敌！" },
-  { id: "doom2_px", name: "毁灭战士 2 · 1994 原版引擎", icon: "🔥", engine: "pixel", cats: ["3d", "pixel", "solo", "mp"], mp: true, maxPlayers: 2, desc: "Crispy DOOM 7.2 引擎！内置 32 关 Freedoom 2（支持拖入正版 DOOM2.WAD），自带全方位自由视角与磁吸准星！" },
+  { id: "doom1_px", name: "毁灭战士 1 · 1993 原版", icon: "🔫", engine: "pixel", cats: ["3d", "pixel", "solo", "mp"], mp: true, maxPlayers: 2, desc: "Crispy DOOM 7.2 引擎 + 原版 doom1.wad！支持全方位自由视角、磁吸锁敌，以及 2 人真同图合作闯关 / 死斗 PK 联机！" },
+  { id: "doom2_px", name: "毁灭战士 2 · 1994 原版引擎", icon: "🔥", engine: "pixel", cats: ["3d", "pixel", "solo", "mp"], mp: true, maxPlayers: 2, desc: "Crispy DOOM 7.2 引擎！支持 2 人同图 Freedoom 2 合作 / 死斗联机、全方位自由视角与磁吸准星（单人支持导入 DOOM2.WAD）！" },
   // 5 真 3D 立体游戏
   { id: "doom3d", name: "3D 迷宫射击", icon: "🔫", engine: "3d", cats: ["3d", "solo", "mp"], mp: true, maxPlayers: 2, desc: "真光线投射 3D 第一人称迷宫 FPS，Z-Buffer 立体怪潮 + 雷达，支持联机击杀 PK！" },
   { id: "tunnel3d", name: "3D 赛博极速隧道", icon: "🚀", engine: "3d", cats: ["3d", "solo", "mp"], mp: true, maxPlayers: 2, desc: "3D 透视旋转光环隧道极速穿行，收集蓝色晶体并刷新跨网极速记录！" },

@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Crispy DOOM 7.2 全视角+磁吸准星引擎</title>
+<title>Crispy DOOM 7.2 全视角+磁吸准星+同图联机引擎</title>
 <style>
   * { box-sizing: border-box; }
   [hidden] { display: none !important; }
@@ -50,6 +50,11 @@
     background: rgba(34, 197, 94, 0.16);
     color: #4ade80;
     border-color: rgba(34, 197, 94, 0.4);
+  }
+  .status-pill.mp {
+    background: rgba(168, 85, 247, 0.2);
+    color: #d8b4fe;
+    border-color: rgba(192, 132, 252, 0.5);
   }
   .status-pill.locked {
     background: rgba(244, 63, 94, 0.2);
@@ -183,12 +188,8 @@
     transition: stroke 0.08s ease, transform 0.08s ease, opacity 0.08s ease;
     opacity: 0.72;
   }
-  .crosshair-reticle.locked .ch-line {
-    stroke: #ff4d4f;
-  }
-  .crosshair-reticle.locked .ch-dot {
-    fill: #fff1f2;
-  }
+  .crosshair-reticle.locked .ch-line { stroke: #ff4d4f; }
+  .crosshair-reticle.locked .ch-dot { fill: #fff1f2; }
   .crosshair-reticle.locked .ch-bracket {
     stroke: #fb7185;
     opacity: 1;
@@ -242,6 +243,23 @@
     font-size: 10.5px;
     color: #94a3b8;
     font-variant-numeric: tabular-nums;
+  }
+  .mp-wait-banner {
+    position: absolute;
+    left: 50%;
+    top: 46%;
+    transform: translate(-50%, -50%);
+    padding: 12px 18px;
+    border-radius: 12px;
+    background: rgba(15, 23, 42, 0.92);
+    border: 1px solid rgba(192, 132, 252, 0.65);
+    color: #e9d5ff;
+    font-size: 13px;
+    font-weight: 700;
+    text-align: center;
+    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.72);
+    z-index: 11;
+    pointer-events: none;
   }
   .boot-overlay {
     position: absolute;
@@ -318,7 +336,7 @@
         <span id="sens-val">1.0x</span>
       </label>
       <button type="button" id="btn-yinvert" title="切换垂直俯仰 Y 轴反转">↕ Y轴: 正常</button>
-      <label class="upload-label" title="如果你有正版 DOOM.WAD 或 DOOM2.WAD，可点此导入，永久保存在浏览器中">
+      <label id="upload-label" class="upload-label" title="如果你有正版 DOOM.WAD 或 DOOM2.WAD，可点此导入，永久保存在浏览器中">
         📂 <span id="upload-text">导入正版 WAD</span>
         <input type="file" id="wad-file-input" accept=".wad,.iwad">
       </label>
@@ -355,6 +373,10 @@
       <div id="pose-hud" class="pose-hud" hidden>YAW 0° | PITCH 0°</div>
     </div>
 
+    <div id="mp-wait-banner" class="mp-wait-banner" hidden>
+      🌐 正在建立同图联机连接，请稍候...
+    </div>
+
     <div id="boot-overlay" class="boot-overlay">
       <strong id="boot-title">正在装载 Crispy DOOM 7.2 全视角引擎...</strong>
       <span id="boot-sub" style="font-size:12px;color:#94a3b8">首次加载正在解压游戏资源</span>
@@ -373,6 +395,11 @@
 const params = new URLSearchParams(location.search);
 const mode = params.get("mode") === "doom2" ? "doom2" : "doom1";
 const wantWarp = params.get("warp") === "1";
+const netMode = params.get("net") === "host" ? "host" : params.get("net") === "guest" ? "guest" : "";
+const netPlayersTarget = Math.max(2, Math.min(4, Number(params.get("players")) || 2));
+const isDeathmatch = params.get("dm") === "1";
+const netSeed = params.get("seed") || "";
+
 const DB_NAME = "drama_doom_custom_wads_v1";
 const STORE = "wads";
 
@@ -381,13 +408,11 @@ const LS_CH = "doom_crosshair_mode_v1";
 const LS_SENS = "doom_mouse_sens_v1";
 const LS_YINV = "doom_mouse_yinv_v1";
 
-// Crisp 640x400 + software renderer + mouse look handled cleanly via doom_add_look_delta
+// Crisp 640x400 + mouse look handled cleanly via doom_add_look_delta
 const CONFIG_CFG = [
   "fullscreen 0",
   "window_width 640",
   "window_height 400",
-  "force_software_renderer 1",
-  "smooth_pixel_scaling 0",
   "use_mouse 0",
   "grabmouse 0",
   "mouse_sensitivity 24",
@@ -413,6 +438,7 @@ const EXTRA_CFG = [
 
 const statusPill = document.getElementById("status-pill");
 const wadBadge = document.getElementById("wad-badge");
+const uploadLabel = document.getElementById("upload-label");
 const uploadText = document.getElementById("upload-text");
 const wadInput = document.getElementById("wad-file-input");
 const btnWarp = document.getElementById("btn-warp");
@@ -433,6 +459,7 @@ const lockHud = document.getElementById("lock-hud");
 const lockText = document.getElementById("lock-text");
 const lockHpFill = document.getElementById("lock-hp-fill");
 const poseHud = document.getElementById("pose-hud");
+const mpWaitBanner = document.getElementById("mp-wait-banner");
 const bootOverlay = document.getElementById("boot-overlay");
 const bootTitle = document.getElementById("boot-title");
 const bootSub = document.getElementById("boot-sub");
@@ -440,9 +467,77 @@ const focusBanner = document.getElementById("focus-banner");
 const dropMask = document.getElementById("drop-mask");
 
 uploadText.textContent = mode === "doom2" ? "导入本地 DOOM2.WAD" : "导入本地 DOOM.WAD";
+if (netMode) {
+  btnWarp.hidden = true;
+  uploadLabel.title = "联机对局已自动锁定双方一致的内置 WAD，防止校验冲突";
+}
 
 let modRef = null;
+let netRxReady = false;
 let engineRunning = false;
+const earlyRxQueue = [];
+
+function u8ToB64(u8) {
+  let bin = "";
+  for (let i = 0; i < u8.length; i++) bin += String.fromCharCode(u8[i]);
+  return btoa(bin);
+}
+
+function b64ToU8(b64) {
+  const bin = atob(b64);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return bytes;
+}
+
+function deliverRxBytes(fromSlot, bytes) {
+  if (!modRef?._doom_net_get_rx_buf || !modRef?._doom_net_commit_rx || !modRef?.HEAPU8) return;
+  if (!bytes || bytes.length === 0 || bytes.length > 1500) return;
+  const ptr = modRef._doom_net_get_rx_buf();
+  modRef.HEAPU8.set(bytes, ptr);
+  modRef._doom_net_commit_rx(Number(fromSlot) || 0, bytes.length);
+}
+
+function flushEarlyRxQueue() {
+  if (!netRxReady) return;
+  const cutoff = Date.now() - 3500;
+  while (earlyRxQueue.length > 0) {
+    const item = earlyRxQueue.shift();
+    if (item && item.ts >= cutoff) {
+      deliverRxBytes(item.fromSlot, item.bytes);
+    }
+  }
+}
+
+window.__doomNetSend = (toPeer, u8) => {
+  if (!netMode || !u8 || u8.length === 0) return;
+  try {
+    const bytes = u8 instanceof Uint8Array ? u8 : new Uint8Array(u8);
+    window.parent?.postMessage({
+      __doomNet: "tx",
+      seed: netSeed,
+      to: String(toPeer || "host"),
+      b64: u8ToB64(bytes)
+    }, "*");
+  } catch {}
+};
+
+window.addEventListener("message", (ev) => {
+  const d = ev?.data;
+  if (!d || d.__doomNet !== "rx") return;
+  if (netSeed && d.seed && String(d.seed) !== String(netSeed)) return;
+  try {
+    const bytes = b64ToU8(d.b64 || "");
+    const fromSlot = Number(d.fromSlot) || 0;
+    if (!netRxReady) {
+      earlyRxQueue.push({ fromSlot, bytes, ts: Date.now() });
+      if (earlyRxQueue.length > 128) earlyRxQueue.shift();
+      return;
+    }
+    deliverRxBytes(fromSlot, bytes);
+  } catch {}
+});
+
 let aimMode = (() => {
   const raw = localStorage.getItem(LS_AIM);
   if (raw === null) return 1;
@@ -469,7 +564,8 @@ let dragLastY = 0;
 let leftButtonHeld = false;
 let fireAnimTimer = 0;
 let lastWheelTime = 0;
-let heldPitchKeyDir = 0; // -1 up, +1 down (in browser movementY sign)
+let heldPitchKeyDir = 0;
+let lastStatsSentAt = 0;
 
 function syncAimBtn() {
   if (aimMode === 1) {
@@ -536,7 +632,6 @@ btnYInvert.addEventListener("click", () => {
   syncSensUi();
 });
 
-// Mirror WASD / E / F / J -> Vanilla DOOM keys cleanly on window for SDL2 Emscripten
 const KEY_MIRROR = {
   KeyW: { key: "ArrowUp", code: "ArrowUp", keyCode: 38 },
   KeyS: { key: "ArrowDown", code: "ArrowDown", keyCode: 40 },
@@ -583,7 +678,6 @@ function handleMirrorKey(e, type) {
   if (BLOCK_SCROLL_KEYS.has(e.code) || BLOCK_SCROLL_KEYS.has(e.key) || KEY_MIRROR[e.code]) {
     e.preventDefault();
   }
-  // Smooth keyboard pitch look & center helpers
   if (e.code === "PageUp" || e.code === "KeyI") {
     heldPitchKeyDir = type === "keydown" ? -1 : 0;
     return;
@@ -641,10 +735,15 @@ function syncPointerLockStatus() {
     focusBanner.hidden = true;
   } else {
     releaseHeldVirtualKeys();
-    setStatus("Crispy 7.2 运行中", "ok");
+    if (netMode) {
+      setStatus(isDeathmatch ? `💀 死斗联机 · ${netPlayersTarget}P` : `🤝 合作联机 · ${netPlayersTarget}P`, "mp");
+    } else {
+      setStatus("Crispy 7.2 运行中", "ok");
+    }
     btnPointer.textContent = "🎯 锁鼠标";
     btnPointer.className = "";
-    focusBanner.hidden = document.hasFocus();
+    const inLevel = modRef?._doom_is_in_level?.() === 1;
+    focusBanner.hidden = !inLevel || document.hasFocus();
   }
 }
 
@@ -677,7 +776,6 @@ canvas.addEventListener("mousedown", (e) => {
     return;
   }
 
-  // Unlocked fallback: drag to look 360° + up/down, or quick click to lock pointer
   dragLookActive = true;
   dragMoved = false;
   dragStartX = dragLastX = e.clientX;
@@ -769,6 +867,37 @@ function startHudLoop() {
       }
 
       const inLevel = modRef._doom_is_in_level?.() === 1;
+      const curPlayers = modRef._doom_get_net_players?.() || 0;
+
+      if (netMode) {
+        if (inLevel) {
+          mpWaitBanner.hidden = true;
+        } else {
+          mpWaitBanner.hidden = false;
+          const modeTxt = isDeathmatch ? "死斗 PK" : "合作闯关";
+          const roleTxt = netMode === "host" ? "房主服务器已启动，等待好友同图加入" : "正在接入房主服务器";
+          mpWaitBanner.textContent = `🌐 ${roleTxt} (${Math.max(1, curPlayers)}/${netPlayersTarget} · ${modeTxt})...`;
+        }
+
+        const now = performance.now();
+        if (now - lastStatsSentAt >= 500) {
+          lastStatsSentAt = now;
+          try {
+            window.parent?.postMessage({
+              __doomNet: "stats",
+              seed: netSeed,
+              inLevel,
+              netPlayers: curPlayers,
+              kills: modRef._doom_get_player_kills?.() || 0,
+              hp: modRef._doom_get_player_hp?.() || 0,
+              peerDist: modRef._doom_get_peer_dist?.() ?? -1
+            }, "*");
+          } catch {}
+        }
+      } else {
+        mpWaitBanner.hidden = true;
+      }
+
       if (inLevel) {
         const yPct = Number(modRef._doom_get_view_center_y_pct?.() || 42);
         currentCenterYPct = Number.isFinite(yPct) && yPct > 20 && yPct < 80 ? yPct : 42;
@@ -797,7 +926,7 @@ function startHudLoop() {
         const yaw = ((modRef._doom_get_view_yaw?.() || 0) / 10).toFixed(0);
         const pitch = ((modRef._doom_get_view_pitch?.() || 0) / 10);
         poseHud.hidden = false;
-        poseHud.textContent = `水平 ${yaw}° | 俯仰 ${pitch >= 0 ? "+" : ""}${pitch.toFixed(1)}°`;
+        poseHud.textContent = `${netMode ? "P" + ((modRef._doom_get_console_player?.() || 0) + 1) + " · " : ""}水平 ${yaw}° | 俯仰 ${pitch >= 0 ? "+" : ""}${pitch.toFixed(1)}°`;
       } else {
         crosshairLayer.hidden = true;
         lockHud.hidden = true;
@@ -875,9 +1004,9 @@ function ensureDir(fs, p) {
 window.__doomDebug = {
   get ready() { return engineRunning; },
   mode,
+  netMode,
   addLook(dx, dy) { modRef?._doom_add_look_delta?.(dx, dy); },
   resetPitch() { modRef?._doom_reset_pitch?.(); },
-  logDiag() { modRef?._doom_log_aim_diag?.(); },
   setAimAssist(m) {
     aimMode = Math.max(0, Math.min(2, Number(m) || 0));
     syncAimBtn();
@@ -887,6 +1016,12 @@ window.__doomDebug = {
     return {
       ready: engineRunning,
       inLevel: modRef._doom_is_in_level?.() === 1,
+      isNetgame: modRef._doom_is_netgame?.() === 1,
+      netPlayers: modRef._doom_get_net_players?.() || 0,
+      consolePlayer: modRef._doom_get_console_player?.() ?? -1,
+      kills: modRef._doom_get_player_kills?.() || 0,
+      hp: modRef._doom_get_player_hp?.() || 0,
+      peerDist: modRef._doom_get_peer_dist?.() ?? -1,
       aimAssist: aimMode,
       aimLocked: modRef._doom_get_aim_locked?.() === 1,
       aimDist: modRef._doom_get_aim_dist?.() || 0,
@@ -908,7 +1043,8 @@ async function bootDoom() {
   bootOverlay.hidden = false;
   setStatus("正在准备资产...");
   try {
-    const saved = await loadSavedWad(mode);
+    // Force shared built-in WAD during multiplayer so Host & Guest SHA1 checksums always match!
+    const saved = netMode ? null : await loadSavedWad(mode);
     let iwadName;
     let iwadBytes;
 
@@ -923,14 +1059,18 @@ async function bootDoom() {
       btnClearWad.hidden = true;
       const gzUrl = mode === "doom2" ? "./assets/doom/freedoom2.wad.gz" : "./assets/doom/doom1.wad.gz";
       iwadName = mode === "doom2" ? "freedoom2.wad" : "doom1.wad";
-      wadBadge.textContent = mode === "doom2" ? "DOOM 2 · 全视角+磁吸 (32关)" : "1993 DOOM 1 · 全视角+磁吸";
-      bootTitle.textContent = mode === "doom2" ? "正在加载 Crispy DOOM 2 全视角引擎..." : "正在加载 1993 DOOM 1 全视角引擎...";
+      wadBadge.textContent = netMode
+        ? `${mode === "doom2" ? "DOOM 2" : "DOOM 1"} · 联机模式 (${isDeathmatch ? "死斗 PK" : "合作闯关"})`
+        : (mode === "doom2" ? "DOOM 2 · 全视角+磁吸 (32关)" : "1993 DOOM 1 · 全视角+磁吸");
+      bootTitle.textContent = netMode
+        ? `正在启动联机引擎 (${netMode === "host" ? "房主开服" : "连接房主"})...`
+        : (mode === "doom2" ? "正在加载 Crispy DOOM 2 全视角引擎..." : "正在加载 1993 DOOM 1 全视角引擎...");
       bootSub.textContent = "正在下载并解压 WAD 资源，稍后自动进入...";
       iwadBytes = await fetchGzWad(gzUrl);
     }
 
     setStatus("启动 WASM...");
-    const { default: createDoomModule } = await import("./assets/doom/crispy-doom.js?v=6.6");
+    const { default: createDoomModule } = await import("./assets/doom/crispy-doom.js?v=6.7");
     const runtimePath = `/iwads/${iwadName}`;
     const args = [
       "-window",
@@ -939,7 +1079,15 @@ async function bootDoom() {
       "-config", "/config/default.cfg",
       "-extraconfig", "/config/crispy-doom.cfg"
     ];
-    if (wantWarp) {
+
+    if (netMode === "host") {
+      args.push("-privateserver", "-nodes", String(netPlayersTarget), "-extratics", "2");
+      if (mode === "doom2") args.push("-warp", "1", "-skill", "3");
+      else args.push("-warp", "1", "1", "-skill", "3");
+      if (isDeathmatch) args.push("-deathmatch", "-altdeath");
+    } else if (netMode === "guest") {
+      args.push("-connect", "host", "-extratics", "2");
+    } else if (wantWarp) {
       if (mode === "doom2") args.push("-warp", "1", "-skill", "3");
       else args.push("-warp", "1", "1", "-skill", "3");
     }
@@ -947,10 +1095,11 @@ async function bootDoom() {
     const mod = await createDoomModule({
       canvas,
       keyboardListeningElement: window,
-      locateFile: (p) => `./assets/doom/${p}?v=6.6`,
+      locateFile: (p) => `./assets/doom/${p}?v=6.7`,
       onAbort: (reason) => {
         setStatus("引擎异常中止", "err");
         bootOverlay.hidden = false;
+        mpWaitBanner.hidden = true;
         bootTitle.textContent = "WASM 引擎异常";
         bootSub.textContent = String(reason || "Abort");
       },
@@ -970,6 +1119,8 @@ async function bootDoom() {
 
     modRef = mod;
     mod._doom_set_aim_assist?.(aimMode);
+    netRxReady = true;
+    flushEarlyRxQueue();
 
     try {
       const mainRet = mod.callMain(args);
@@ -978,6 +1129,8 @@ async function bootDoom() {
           const msg = String(e || "");
           if (!msg.includes("unwind") && !msg.includes("SimulateInfiniteLoop")) {
             console.error("[DOOM MAIN ERR]", e);
+            setStatus("联机连接失败或已断开", "err");
+            mpWaitBanner.hidden = true;
           }
         });
       }
@@ -988,13 +1141,13 @@ async function bootDoom() {
 
     engineRunning = true;
     bootOverlay.hidden = true;
-    setStatus("Crispy 7.2 运行中", "ok");
     activateControlFocus();
     syncPointerLockStatus();
     startHudLoop();
   } catch (err) {
     setStatus("启动失败", "err");
     bootOverlay.hidden = false;
+    mpWaitBanner.hidden = true;
     bootTitle.textContent = "启动失败";
     bootSub.textContent = err?.message || String(err);
     console.error("[DOOM BOOT ERROR]", err);
@@ -1003,6 +1156,10 @@ async function bootDoom() {
 
 async function importWadFile(file) {
   if (!file) return;
+  if (netMode) {
+    alert("联机对局中为确保双方地图和校验一致，请先返回单人模式再导入自定义 WAD。");
+    return;
+  }
   if (!/\.(wad|iwad)$/i.test(file.name)) {
     alert("请选择 .wad 或 .iwad 后缀的毁灭战士资源文件（例如 DOOM.WAD / DOOM2.WAD）");
     return;
@@ -1025,7 +1182,7 @@ btnWarp.addEventListener("click", () => {
 });
 btnRestart.addEventListener("click", () => {
   const next = new URLSearchParams(location.search);
-  next.delete("warp");
+  if (!netMode) next.delete("warp");
   next.set("r", String(Date.now()));
   location.search = next.toString();
 });
