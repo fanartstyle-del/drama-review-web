@@ -34,7 +34,9 @@ import {
   readEntriesFromDataTransfer,
   readEntriesFromDirectoryHandle,
   readEntriesFromFileList,
-  readHandlesFromDataTransfer
+  readHandlesFromDataTransfer,
+  resolveDroppedDramas,
+  snapshotDataTransfer
 } from "./folder-parser.js";
 import {
   checkDramaPermission,
@@ -416,14 +418,74 @@ function mapModelIdToLocalSize(modelId) {
 }
 
 let bridgeHealthCheckPromise = null;
-async function ensureBridgeHealthChecked() {
-  if (jyHealthData !== null) return jyHealthData;
-  if (!bridgeHealthCheckPromise) {
-    bridgeHealthCheckPromise = refreshJianyingHealth("", { timeoutMs: 2500 })
-      .catch(() => null)
-      .finally(() => { bridgeHealthCheckPromise = null; });
-  }
+let bridgeLastProbeAt = 0;
+let bridgeWasEverOnlineInSession = false;
+let bridgeHeartbeatTimer = null;
+
+async function ensureBridgeHealthChecked({ force = false, silent = true } = {}) {
+  if (!force && jyHealthData !== null) return jyHealthData;
+  if (bridgeHealthCheckPromise) return bridgeHealthCheckPromise;
+  const prevOnline = Boolean(jyHealthData && jyHealthData.online);
+  bridgeHealthCheckPromise = refreshJianyingHealth("", { timeoutMs: 4500 })
+    .then((res) => {
+      bridgeLastProbeAt = Date.now();
+      const nowOnline = Boolean(res && res.online);
+      if (nowOnline && !prevOnline) {
+        if (!silent || bridgeWasEverOnlineInSession) {
+          showOsd("🟢 已自动连接本机剪映 12.0 引擎（与高速 Whisper）");
+        }
+        bridgeWasEverOnlineInSession = true;
+      } else if (nowOnline) {
+        bridgeWasEverOnlineInSession = true;
+      }
+      return res;
+    })
+    .catch(() => null)
+    .finally(() => { bridgeHealthCheckPromise = null; });
   return bridgeHealthCheckPromise;
+}
+
+function scheduleNextBridgeHeartbeat() {
+  if (bridgeHeartbeatTimer) clearTimeout(bridgeHeartbeatTimer);
+  if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
+  const online = Boolean(jyHealthData && jyHealthData.online);
+  const intervalMs = online ? 20000 : 6000;
+  bridgeHeartbeatTimer = setTimeout(async () => {
+    bridgeHeartbeatTimer = null;
+    if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
+    await ensureBridgeHealthChecked({ force: true, silent: false });
+    scheduleNextBridgeHeartbeat();
+  }, intervalMs);
+}
+
+function startBridgeAutoMonitor() {
+  ensureBridgeHealthChecked({ force: true, silent: true }).then((res) => {
+    if (!res || !res.online) {
+      setTimeout(() => {
+        if (!(jyHealthData && jyHealthData.online)) {
+          ensureBridgeHealthChecked({ force: true, silent: false }).finally(scheduleNextBridgeHeartbeat);
+        }
+      }, 2000);
+    }
+    scheduleNextBridgeHeartbeat();
+  });
+  window.addEventListener("focus", () => {
+    if (Date.now() - bridgeLastProbeAt >= 1500) {
+      ensureBridgeHealthChecked({ force: true, silent: false }).finally(scheduleNextBridgeHeartbeat);
+    }
+  });
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible") {
+      if (Date.now() - bridgeLastProbeAt >= 1500) {
+        ensureBridgeHealthChecked({ force: true, silent: false }).finally(scheduleNextBridgeHeartbeat);
+      } else {
+        scheduleNextBridgeHeartbeat();
+      }
+    } else if (bridgeHeartbeatTimer) {
+      clearTimeout(bridgeHeartbeatTimer);
+      bridgeHeartbeatTimer = null;
+    }
+  });
 }
 
 function updateLocalAsrHint() {
@@ -2110,48 +2172,123 @@ filesPickerEl.onchange = async (e) => {
 };
 
 const dropOverlay = document.getElementById("drop-overlay");
+const dropOverlayTitleEl = document.getElementById("drop-overlay-title");
+const dropOverlaySubEl = document.getElementById("drop-overlay-sub");
+const libDropZoneEl = document.getElementById("lib-drop-zone");
 let dragDepth = 0;
+
+function isFileDragEvent(e) {
+  const dt = e && e.dataTransfer;
+  if (!dt) return false;
+  const types = Array.from(dt.types || []);
+  return types.includes("Files") || (dt.items && dt.items.length > 0 && Array.from(dt.items).some((it) => it.kind === "file"));
+}
+
+if (libDropZoneEl) {
+  libDropZoneEl.onclick = openFolderDialog;
+  libDropZoneEl.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" || e.key === " ") {
+      e.preventDefault();
+      openFolderDialog();
+    }
+  });
+  libDropZoneEl.addEventListener("dragenter", () => libDropZoneEl.classList.add("dragover"));
+  libDropZoneEl.addEventListener("dragleave", () => libDropZoneEl.classList.remove("dragover"));
+  libDropZoneEl.addEventListener("drop", () => libDropZoneEl.classList.remove("dragover"));
+}
+
 document.addEventListener("dragenter", (e) => {
+  if (!isFileDragEvent(e)) return;
   e.preventDefault();
   dragDepth++;
+  if (dropOverlayTitleEl) dropOverlayTitleEl.textContent = "松开即可自动识别短剧文件夹并创建剧集";
+  if (dropOverlaySubEl) dropOverlaySubEl.textContent = "支持单部短剧目录、多部短剧一起拖入、或散片 MP4（自动解析分集 / 多版本 / 字幕 / 剧本）";
   dropOverlay.hidden = false;
 });
 document.addEventListener("dragover", (e) => {
+  if (!isFileDragEvent(e)) return;
   e.preventDefault();
+  if (e.dataTransfer) e.dataTransfer.dropEffect = "copy";
 });
 document.addEventListener("dragleave", () => {
+  if (dragDepth <= 0) return;
   dragDepth = Math.max(0, dragDepth - 1);
   if (dragDepth === 0) dropOverlay.hidden = true;
 });
 document.addEventListener("drop", async (e) => {
+  if (!isFileDragEvent(e)) return;
   e.preventDefault();
   dragDepth = 0;
-  dropOverlay.hidden = true;
-  const handleDrop = await readHandlesFromDataTransfer(e.dataTransfer);
-  if (handleDrop && handleDrop.kind === "dir_handle") {
-    const entries = await readEntriesFromDirectoryHandle(handleDrop.dirHandle);
-    if (entries.length) {
-      await loadEntries(entries, handleDrop.dirHandle.name, { persistSource: handleDrop });
+  // CRITICAL: Snapshot DataTransfer items/handles synchronously BEFORE any await!
+  const snapshot = snapshotDataTransfer(e.dataTransfer);
+  if (libDropZoneEl) libDropZoneEl.classList.remove("dragover");
+  if (dropOverlayTitleEl) dropOverlayTitleEl.textContent = "⏳ 正在扫描拖入的短剧目录并创建剧集...";
+  if (dropOverlaySubEl) dropOverlaySubEl.textContent = "自动匹配分集、多版本 (_v2/_v3)、字幕与剧本中";
+  dropOverlay.hidden = false;
+
+  try {
+    const dramas = await resolveDroppedDramas(snapshot);
+    dropOverlay.hidden = true;
+    if (!dramas.length) {
+      showOsd("⚠️ 未在拖入内容中识别到支持的视频文件 (.mp4/.mov/.webm/.m4v)");
       return;
     }
-  } else if (handleDrop && handleDrop.kind === "file_handles") {
-    const entries = [];
-    for (const fh of handleDrop.fileHandles) {
-      const file = await fh.handle.getFile();
-      entries.push({ file, relPath: fh.relPath || file.name });
-    }
-    if (entries.length) {
-      const firstParts = (entries[0].relPath || "").split("/");
-      const label = firstParts.length > 1 ? firstParts[0] : deriveStandaloneDramaName(entries);
-      await loadEntries(entries, label, { persistSource: handleDrop });
+
+    if (dramas.length === 1) {
+      const d = dramas[0];
+      const label = d.rootLabel || deriveStandaloneDramaName(d.entries);
+      const ok = await loadEntries(d.entries, label, { persistSource: d.persistSource });
+      if (ok) {
+        const segTotal = DATA.reduce((sum, ep) => sum + (ep.ready_segments || ep.total_segments || 0), 0);
+        showOsd(`📂 已自动识别并创建短剧《${currentDramaName}》（${DATA.length} 集 · ${segTotal} 场）`);
+      }
       return;
     }
-  }
-  const entries = await readEntriesFromDataTransfer(e.dataTransfer);
-  if (entries.length) {
-    const firstParts = (entries[0].relPath || "").split("/");
-    const label = firstParts.length > 1 ? firstParts[0] : deriveStandaloneDramaName(entries);
-    await loadEntries(entries, label);
+
+    // Multiple drama folders dropped at once: save each into the persistent library and open the first!
+    let createdCount = 0;
+    let firstRec = null;
+    for (let i = 0; i < dramas.length; i++) {
+      const d = dramas[i];
+      const label = d.rootLabel || deriveStandaloneDramaName(d.entries);
+      if (i === 0) {
+        const ok = await loadEntries(d.entries, label, { persistSource: d.persistSource });
+        if (ok) createdCount++;
+      } else {
+        const parsed = await parseFileEntries(d.entries, label);
+        (parsed.objectUrls || []).forEach((u) => { try { URL.revokeObjectURL(u); } catch (_err) {} });
+        if (!parsed.ok) continue;
+        const epCnt = (parsed.episodes || []).length;
+        const segCnt = (parsed.episodes || []).reduce((s, ep) => s + (ep.ready_segments || ep.total_segments || 0), 0);
+        const totalBytes = (d.entries || []).reduce((s, it) => s + Number((it && it.file && it.file.size) || 0), 0);
+        const savePayload = {
+          name: parsed.rootName || label || "本地短剧视频",
+          epCount: epCnt,
+          segCount: segCnt,
+          totalBytes
+        };
+        if (d.persistSource && d.persistSource.kind === "dir_handle") {
+          savePayload.kind = "dir_handle";
+          savePayload.dirHandle = d.persistSource.dirHandle;
+        } else if (d.persistSource && d.persistSource.kind === "file_handles") {
+          savePayload.kind = "file_handles";
+          savePayload.fileHandles = d.persistSource.fileHandles;
+        } else {
+          savePayload.kind = "file_blobs";
+          savePayload.blobEntries = d.entries;
+        }
+        const saved = await libSaveDrama(savePayload);
+        if (saved.ok) {
+          createdCount++;
+          if (!firstRec) firstRec = saved.record;
+        }
+      }
+    }
+    await refreshLibraryUI();
+    showOsd(`📂 已批量识别并创建 ${createdCount} 部短剧剧集！`);
+  } catch (err) {
+    dropOverlay.hidden = true;
+    showOsd(`⚠️ 拖拽识别剧集失败：${err.message || err}`);
   }
 });
 
@@ -6630,7 +6767,7 @@ btnJyOfflineZip.onclick = async () => {
   }
 };
 
-ensureBridgeHealthChecked();
+startBridgeAutoMonitor();
 
 updateStats();
 loadCurrent();

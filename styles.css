@@ -896,7 +896,8 @@ textarea {
 .drop-overlay {
   position: fixed;
   inset: 0;
-  background: rgba(15, 17, 23, 0.85);
+  background: rgba(15, 17, 23, 0.88);
+  backdrop-filter: blur(5px);
   z-index: 80;
   display: flex;
   align-items: center;
@@ -905,14 +906,44 @@ textarea {
 }
 .drop-overlay[hidden] { display: none; }
 .drop-box {
-  font-size: 20px;
-  font-weight: 700;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  text-align: center;
+  max-width: min(520px, 90vw);
   color: #dbeafe;
-  padding: 24px 34px;
+  padding: 28px 36px;
   background: var(--panel);
-  border-radius: 12px;
-  border: 1px solid var(--accent);
+  border-radius: 14px;
+  border: 1.5px solid var(--accent);
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.55);
 }
+.drop-box-icon { font-size: 38px; line-height: 1; }
+.drop-box-title { font-size: 19px; font-weight: 700; color: #f8fafc; }
+.drop-box-sub { font-size: 12.5px; color: var(--muted); line-height: 1.5; }
+
+.lib-drop-zone {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 6px 8px 2px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1.5px dashed rgba(76, 141, 255, 0.45);
+  background: rgba(76, 141, 255, 0.06);
+  color: var(--text);
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease, transform 0.1s ease;
+}
+.lib-drop-zone:hover,
+.lib-drop-zone.dragover {
+  border-color: var(--accent, #4c8dff);
+  background: var(--accent-soft, rgba(76, 141, 255, 0.16));
+}
+.lib-drop-icon { font-size: 18px; flex-shrink: 0; }
+.lib-drop-text { font-size: 11.5px; line-height: 1.35; }
+.lib-drop-text small { color: var(--muted); font-size: 10.5px; }
 
 .modal-mask {
   position: fixed;

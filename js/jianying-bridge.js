@@ -55,7 +55,7 @@ export function saveJianyingSettings(dramaName, cfg) {
   } catch (_e) {}
 }
 
-export async function checkJianyingBridge({ timeoutMs = 1500, draftRoot = "" } = {}) {
+export async function checkJianyingBridge({ timeoutMs = 4500, draftRoot = "" } = {}) {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), timeoutMs);
   try {

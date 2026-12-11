@@ -85,6 +85,10 @@
         <span>📚 剧集库 (<span id="lib-count">0</span>)</span>
         <button type="button" id="btn-open-library" class="lib-mini-btn" title="管理、重命名或批量删除已保存的剧集">管理</button>
       </div>
+      <div class="lib-drop-zone" id="lib-drop-zone" role="button" tabindex="0" title="把整个短剧文件夹（或同时选多部剧文件夹）直接拖到这里，自动识别分集与字幕并创建剧集">
+        <span class="lib-drop-icon">📥</span>
+        <span class="lib-drop-text"><b>拖入短剧文件夹</b> 自动建剧<br><small>支持多部剧一起拖 · 点击选目录</small></span>
+      </div>
       <div class="lib-sidebar-list" id="lib-sidebar-list"></div>
       <div class="ep-sidebar-head">📺 分集目录</div>
       <div class="ep-review-bar" id="ep-review-bar">
@@ -290,7 +294,11 @@
 </div>
 
 <div class="drop-overlay notranslate" translate="no" id="drop-overlay" hidden>
-  <div class="drop-box">松开即可导入文件夹或视频文件开始实时听译</div>
+  <div class="drop-box">
+    <div class="drop-box-icon">📂</div>
+    <div class="drop-box-title" id="drop-overlay-title">松开即可自动识别短剧文件夹并创建剧集</div>
+    <div class="drop-box-sub" id="drop-overlay-sub">支持单部短剧目录、多部短剧一起拖入、或散片 MP4（自动解析分集 / 多版本 / 字幕 / 剧本）</div>
+  </div>
 </div>
 
 <div class="modal-mask notranslate" translate="no" id="shortcuts-modal" hidden>

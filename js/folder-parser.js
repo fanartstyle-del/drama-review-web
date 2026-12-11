@@ -245,6 +245,155 @@ async function readFsEntry(entry, prefix = "") {
   return [];
 }
 
+export function snapshotDataTransfer(dataTransfer) {
+  const items = Array.from((dataTransfer && dataTransfer.items) || []);
+  const handlePromises = [];
+  const fsEntries = [];
+  for (const it of items) {
+    if (!it || (it.kind && it.kind !== "file")) continue;
+    if (typeof it.getAsFileSystemHandle === "function") {
+      try {
+        const p = it.getAsFileSystemHandle();
+        if (p && typeof p.then === "function") handlePromises.push(p);
+      } catch (_e) {}
+    }
+    if (typeof it.webkitGetAsEntry === "function") {
+      try {
+        const ent = it.webkitGetAsEntry();
+        if (ent) fsEntries.push(ent);
+      } catch (_e) {}
+    }
+  }
+  const files = Array.from((dataTransfer && dataTransfer.files) || []);
+  return { handlePromises, fsEntries, files };
+}
+
+function splitMultiDramaEntries(entries, fallbackLabel = "") {
+  const withPrefix = (entries || []).filter((e) => e && e.file && (e.relPath || "").includes("/"));
+  const topGroups = new Map();
+  for (const e of withPrefix) {
+    const top = String(e.relPath).split("/")[0];
+    if (!top) continue;
+    if (!topGroups.has(top)) topGroups.set(top, []);
+    topGroups.get(top).push(e);
+  }
+  if (topGroups.size >= 2) {
+    const out = [];
+    for (const [topName, groupEntries] of topGroups.entries()) {
+      if (groupEntries.some((x) => VIDEO_EXT_RE.test(x.file.name))) {
+        out.push({ entries: groupEntries, rootLabel: topName, persistSource: null });
+      }
+    }
+    if (out.length >= 2) return out;
+  }
+  const firstParts = ((entries[0] && entries[0].relPath) || "").split("/");
+  const label = fallbackLabel || (firstParts.length > 1 ? firstParts[0] : "");
+  return entries.length ? [{ entries, rootLabel: label, persistSource: null }] : [];
+}
+
+export async function resolveDroppedDramas(snapshot) {
+  if (!snapshot) return [];
+
+  // 1. Prefer File System Access handles (supports instant dir_handle persistence across reloads & >300MB)
+  if (snapshot.handlePromises && snapshot.handlePromises.length) {
+    try {
+      const handles = (await Promise.all(snapshot.handlePromises)).filter(Boolean);
+      const dirHandles = handles.filter((h) => h.kind === "directory");
+      const fileHandles = handles.filter((h) => h.kind === "file");
+      const dramas = [];
+
+      for (const dirHandle of dirHandles) {
+        const dirEntries = await readEntriesFromDirectoryHandle(dirHandle);
+        if (!dirEntries.length) continue;
+        // If user dragged one parent folder containing multiple sub-dramas (each with 05素材/ or videos/), split by child dir!
+        if (dirHandles.length === 1 && !fileHandles.length) {
+          const childHasMediaDir = new Set();
+          for (const e of dirEntries) {
+            const parts = String(e.relPath || "").split("/");
+            if (parts.length >= 4 && /^(05素材|videos|clips)$/i.test(parts[2]) && VIDEO_EXT_RE.test(e.file.name)) {
+              childHasMediaDir.add(parts[1]);
+            }
+          }
+          if (childHasMediaDir.size >= 2) {
+            try {
+              for await (const [, childHandle] of dirHandle.entries()) {
+                if (childHandle.kind === "directory" && childHasMediaDir.has(childHandle.name)) {
+                  const subEntries = await readEntriesFromDirectoryHandle(childHandle);
+                  if (subEntries.some((x) => VIDEO_EXT_RE.test(x.file.name))) {
+                    dramas.push({
+                      entries: subEntries,
+                      rootLabel: childHandle.name,
+                      persistSource: { kind: "dir_handle", dirHandle: childHandle }
+                    });
+                  }
+                }
+              }
+              if (dramas.length >= 2) return dramas;
+              dramas.length = 0;
+            } catch (_e) {}
+          }
+        }
+        dramas.push({
+          entries: dirEntries,
+          rootLabel: dirHandle.name,
+          persistSource: { kind: "dir_handle", dirHandle }
+        });
+      }
+
+      if (fileHandles.length) {
+        const bareEntries = [];
+        for (const fh of fileHandles) {
+          const file = await fh.getFile();
+          bareEntries.push({ file, relPath: file.name });
+        }
+        if (bareEntries.length) {
+          dramas.push({
+            entries: bareEntries,
+            rootLabel: "",
+            persistSource: {
+              kind: "file_handles",
+              fileHandles: fileHandles.map((fh) => ({ handle: fh, relPath: fh.name }))
+            }
+          });
+        }
+      }
+      if (dramas.length) return dramas;
+    } catch (_err) {}
+  }
+
+  // 2. Fallback to synchronously-captured webkitGetAsEntry items
+  if (snapshot.fsEntries && snapshot.fsEntries.length) {
+    const dirEntries = snapshot.fsEntries.filter((ent) => ent && ent.isDirectory);
+    const fileEntries = snapshot.fsEntries.filter((ent) => ent && ent.isFile);
+    const dramas = [];
+    if (dirEntries.length >= 2) {
+      for (const dEnt of dirEntries) {
+        const items = await readFsEntry(dEnt, "");
+        if (items.some((x) => VIDEO_EXT_RE.test(x.file.name))) {
+          dramas.push({ entries: items, rootLabel: dEnt.name, persistSource: null });
+        }
+      }
+      if (fileEntries.length) {
+        const loose = [];
+        for (const fEnt of fileEntries) loose.push(...(await readFsEntry(fEnt, "")));
+        if (loose.length) dramas.push({ entries: loose, rootLabel: "", persistSource: null });
+      }
+      if (dramas.length) return dramas;
+    }
+    const allItems = [];
+    for (const ent of snapshot.fsEntries) {
+      allItems.push(...(await readFsEntry(ent, "")));
+    }
+    if (allItems.length) {
+      return splitMultiDramaEntries(allItems, dirEntries.length === 1 ? dirEntries[0].name : "");
+    }
+  }
+
+  // 3. Final fallback to FileList
+  const rawList = readEntriesFromFileList(snapshot.files);
+  return splitMultiDramaEntries(rawList, "");
+}
+
 export async function readHandlesFromDataTransfer(dataTransfer) {
   const items = Array.from((dataTransfer && dataTransfer.items) || []);
   if (!items.length || !items.some((it) => typeof it.getAsFileSystemHandle === "function")) {
