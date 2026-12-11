@@ -12,6 +12,7 @@ import { MP_GAMES } from "./games-mp.js?v=6.5";
 import { GAMES_3D } from "./games-3d.js?v=6.5";
 import { GAMES_PIXEL } from "./games-pixel.js?v=6.5";
 import { GAMES_DOOM } from "./games-doom.js?v=6.7";
+import { VAMPIRE_GAMES } from "./games-vampire.js?v=7.0";
 
 const BEST_KEY_PREFIX = "drama_battle_best_v1_";
 const CHAT_PREFS_KEY = "drama_battle_chat_prefs_v1";
@@ -42,6 +43,7 @@ const GAMES_CATALOG = [
   // 像素经典 DOOM 1 & DOOM 2（置顶展示）
   { id: "doom1_px", name: "毁灭战士 1 · 1993 原版", icon: "🔫", engine: "pixel", cats: ["3d", "pixel", "solo", "mp"], mp: true, maxPlayers: 2, desc: "Crispy DOOM 7.2 引擎 + 原版 doom1.wad！支持全方位自由视角、磁吸锁敌，以及 2 人真同图合作闯关 / 死斗 PK 联机！" },
   { id: "doom2_px", name: "毁灭战士 2 · 1994 原版引擎", icon: "🔥", engine: "pixel", cats: ["3d", "pixel", "solo", "mp"], mp: true, maxPlayers: 2, desc: "Crispy DOOM 7.2 引擎！支持 2 人同图 Freedoom 2 合作 / 死斗联机、全方位自由视角与磁吸准星（单人支持导入 DOOM2.WAD）！" },
+  { id: "vampire_vs", name: "吸血鬼幸存者 · Vampire Survivors", icon: "🦇", engine: "pixel", cats: ["pixel", "solo", "mp"], mp: true, maxPlayers: 2, desc: "纯正像素哥特肉鸽割草！4 职业 + 6 武器 6 超武进化 + Boss 宝箱 + 金库永久强化，支持 2 人真同图合作复活！" },
   // 5 真 3D 立体游戏
   { id: "doom3d", name: "3D 迷宫射击", icon: "🔫", engine: "3d", cats: ["3d", "solo", "mp"], mp: true, maxPlayers: 2, desc: "真光线投射 3D 第一人称迷宫 FPS，Z-Buffer 立体怪潮 + 雷达，支持联机击杀 PK！" },
   { id: "tunnel3d", name: "3D 赛博极速隧道", icon: "🚀", engine: "3d", cats: ["3d", "solo", "mp"], mp: true, maxPlayers: 2, desc: "3D 透视旋转光环隧道极速穿行，收集蓝色晶体并刷新跨网极速记录！" },
@@ -70,6 +72,7 @@ const GAMES_CATALOG = [
 const GAME_ROLE_TIPS = {
   doom1_px: "全神贯注清理火星恶魔潮 · 实时比拼击杀与通关积分！",
   doom2_px: "双管超级霰弹已上膛！全速推进地狱三关挑战机械魔王 Boss！",
+  vampire_vs: "双人真同图合作割草！共享经验条升级，倒地后靠近队友墓碑可原地救援复活！",
   snake: "房主操控左侧🔵蓝蛇 · 好友操控右侧🔴红蛇，抢吃黄金果！",
   gomoku: "房主执⚫黑子先手 · 好友执⚪白子后手，五连即胜！",
   pong: "房主守左侧🔵蓝拍 · 好友守右侧🔴红拍，7分决胜！",
@@ -803,7 +806,7 @@ async function openGame(gameId) {
 
   net?.updateProfile({ gameId });
 
-  const mountFn = GAMES_DOOM[gameId] || GAMES_3D[gameId] || GAMES_PIXEL[gameId] || MP_GAMES[gameId] || SOLO_GAMES[gameId];
+  const mountFn = VAMPIRE_GAMES[gameId] || GAMES_DOOM[gameId] || GAMES_3D[gameId] || GAMES_PIXEL[gameId] || MP_GAMES[gameId] || SOLO_GAMES[gameId];
   const ctx = {
     sfx,
     net,
