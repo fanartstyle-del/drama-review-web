@@ -10,23 +10,23 @@ function mulberry32(a) {
   };
 }
 
-// ===== 1. 合成大西瓜 (Suika Merge) =====
+// ===== 1. 合成大西瓜 (Q弹果冻版 Suika Merge) =====
 function mountSuika(container, ctx) {
   const W = 400;
   const H = 560;
   const DANGER_Y = 92;
   const FRUITS = [
-    { r: 15, color: "#ff4d6d", rim: "#a4133c", emoji: "🍒", name: "樱桃", pts: 2 },
-    { r: 20, color: "#ff758f", rim: "#c9184a", emoji: "🍓", name: "草莓", pts: 4 },
-    { r: 26, color: "#9d4edd", rim: "#5a189a", emoji: "🍇", name: "葡萄", pts: 8 },
-    { r: 32, color: "#fb8500", rim: "#cc5803", emoji: "🍊", name: "橘子", pts: 14 },
-    { r: 38, color: "#ffb703", rim: "#d97706", emoji: "🍋", name: "香柚", pts: 22 },
-    { r: 45, color: "#e63946", rim: "#9b2226", emoji: "🍎", name: "苹果", pts: 34 },
-    { r: 53, color: "#d9ed92", rim: "#76c893", emoji: "🍐", name: "香梨", pts: 48 },
-    { r: 62, color: "#ff99c8", rim: "#f15bb5", emoji: "🍑", name: "蜜桃", pts: 68 },
-    { r: 72, color: "#ffd166", rim: "#f4a261", emoji: "🍍", name: "菠萝", pts: 92 },
-    { r: 83, color: "#a7c957", rim: "#6a994e", emoji: "🍈", name: "甜瓜", pts: 130 },
-    { r: 96, color: "#2ec4b6", rim: "#0f766e", emoji: "🍉", name: "大西瓜", pts: 220 }
+    { r: 15, inner: "#ffc2d1", body: "rgba(255, 77, 109, 0.84)", rim: "rgba(255, 165, 185, 0.92)", glow: "rgba(255, 77, 109, 0.35)", emoji: "🍒", name: "樱桃", pts: 2 },
+    { r: 20, inner: "#ffd6e0", body: "rgba(255, 107, 139, 0.84)", rim: "rgba(255, 182, 198, 0.92)", glow: "rgba(255, 117, 143, 0.35)", emoji: "🍓", name: "草莓", pts: 4 },
+    { r: 26, inner: "#e0aaff", body: "rgba(157, 78, 221, 0.82)", rim: "rgba(210, 160, 255, 0.9)", glow: "rgba(157, 78, 221, 0.38)", emoji: "🍇", name: "葡萄", pts: 8 },
+    { r: 32, inner: "#ffe1a8", body: "rgba(251, 133, 0, 0.84)", rim: "rgba(255, 200, 120, 0.92)", glow: "rgba(251, 133, 0, 0.36)", emoji: "🍊", name: "橘子", pts: 14 },
+    { r: 38, inner: "#fff3b0", body: "rgba(255, 195, 18, 0.83)", rim: "rgba(255, 236, 153, 0.92)", glow: "rgba(255, 183, 3, 0.36)", emoji: "🍋", name: "香柚", pts: 22 },
+    { r: 45, inner: "#ffccd5", body: "rgba(230, 57, 70, 0.83)", rim: "rgba(255, 160, 170, 0.9)", glow: "rgba(230, 57, 70, 0.38)", emoji: "🍎", name: "苹果", pts: 34 },
+    { r: 53, inner: "#f1faee", body: "rgba(167, 232, 128, 0.82)", rim: "rgba(217, 249, 157, 0.92)", glow: "rgba(167, 232, 128, 0.35)", emoji: "🍐", name: "香梨", pts: 48 },
+    { r: 62, inner: "#ffe5ec", body: "rgba(255, 133, 192, 0.82)", rim: "rgba(255, 200, 226, 0.92)", glow: "rgba(255, 153, 200, 0.38)", emoji: "🍑", name: "蜜桃", pts: 68 },
+    { r: 72, inner: "#fff8cc", body: "rgba(255, 209, 102, 0.83)", rim: "rgba(255, 238, 173, 0.92)", glow: "rgba(255, 209, 102, 0.38)", emoji: "🍍", name: "菠萝", pts: 92 },
+    { r: 83, inner: "#ecf39e", body: "rgba(140, 212, 82, 0.82)", rim: "rgba(195, 240, 140, 0.92)", glow: "rgba(140, 212, 82, 0.36)", emoji: "🍈", name: "甜瓜", pts: 130 },
+    { r: 96, inner: "#b8fff8", body: "rgba(46, 196, 182, 0.83)", rim: "rgba(150, 245, 235, 0.95)", glow: "rgba(46, 196, 182, 0.44)", emoji: "🍉", name: "大西瓜", pts: 220 }
   ];
 
   const wrap = document.createElement("div");
@@ -34,8 +34,10 @@ function mountSuika(container, ctx) {
   const topBar = document.createElement("div");
   topBar.className = "game-subbar";
   const nextBadge = document.createElement("span");
+  const holdPill = document.createElement("span");
+  holdPill.textContent = "🍮 Q弹果冻 · 支持长按连续投放";
   const watermelonsEl = document.createElement("span");
-  topBar.append(nextBadge, watermelonsEl);
+  topBar.append(nextBadge, holdPill, watermelonsEl);
 
   const canvas = document.createElement("canvas");
   canvas.width = W;
@@ -48,6 +50,7 @@ function mountSuika(container, ctx) {
   const g = canvas.getContext("2d");
   let balls = [];
   let particles = [];
+  let floatTexts = [];
   let curTier = 0;
   let nextTier = 1;
   let aimX = W / 2;
@@ -59,6 +62,12 @@ function mountSuika(container, ctx) {
   let idSeq = 1;
   let rafId = 0;
 
+  // Long-press continuous drop & combo tracking
+  let isHolding = false;
+  let holdTicks = 0;
+  let comboCount = 0;
+  let lastMergeAt = 0;
+
   function pickTier() {
     return Math.floor(Math.random() * 5);
   }
@@ -66,21 +75,26 @@ function mountSuika(container, ctx) {
   function updateHud() {
     nextBadge.innerHTML = `下一个：<b>${FRUITS[nextTier].emoji} ${FRUITS[nextTier].name}</b>`;
     watermelonsEl.textContent = `🍉 西瓜数：${watermelons}`;
-    ctx.setStatus(gameOver ? `游戏结束 · 最终分 ${score}` : `分数：${score}`);
+    ctx.setStatus(gameOver ? `游戏结束 · 最终分 ${score}` : `分数：${score}${comboCount >= 2 ? ` · 🔥连击 x${comboCount}` : ""}`);
     ctx.onScore(score, "suika");
   }
 
-  function spawnParticles(x, y, color) {
-    for (let i = 0; i < 14; i++) {
-      const a = (Math.PI * 2 * i) / 14 + Math.random() * 0.3;
-      const spd = 1.6 + Math.random() * 3.5;
-      particles.push({ x, y, vx: Math.cos(a) * spd, vy: Math.sin(a) * spd, life: 1, color });
+  function spawnParticles(x, y, color, count = 16) {
+    for (let i = 0; i < count; i++) {
+      const a = (Math.PI * 2 * i) / count + Math.random() * 0.35;
+      const spd = 1.6 + Math.random() * 3.8;
+      particles.push({ x, y, vx: Math.cos(a) * spd, vy: Math.sin(a) * spd, r: 2.5 + Math.random() * 3.2, life: 1, color });
     }
+  }
+
+  function spawnFloatText(x, y, text, color = "#fde047") {
+    floatTexts.push({ x, y, text, color, life: 1 });
   }
 
   function resetGame() {
     balls = [];
     particles = [];
+    floatTexts = [];
     curTier = pickTier();
     nextTier = pickTier();
     aimX = W / 2;
@@ -89,12 +103,16 @@ function mountSuika(container, ctx) {
     dropCooldown = 0;
     gameOver = false;
     dangerTimer = 0;
-    ctx.setHint("移动鼠标/手指瞄准，点击投放水果，相同水果碰撞合成大西瓜！");
+    isHolding = false;
+    holdTicks = 0;
+    comboCount = 0;
+    lastMergeAt = 0;
+    ctx.setHint("移动鼠标/手指瞄准，点击单投或长按鼠标连续投放合成 · Q弹水晶果冻物理！");
     updateHud();
   }
 
-  function dropFruit(clientX) {
-    if (gameOver || dropCooldown > 0) return;
+  function dropFruit(clientX, cooldownTicks = 16) {
+    if (gameOver || dropCooldown > 0) return false;
     if (typeof clientX === "number") {
       const rect = canvas.getBoundingClientRect();
       aimX = ((clientX - rect.left) / rect.width) * W;
@@ -106,36 +124,127 @@ function mountSuika(container, ctx) {
       tier: curTier,
       x: clampedX,
       y: 44,
-      vx: (Math.random() - 0.5) * 0.4,
-      vy: 1.5,
+      vx: (Math.random() - 0.5) * 0.45,
+      vy: 1.7,
       r: f.r,
+      squash: -0.14,
+      sv: 0.08,
+      rot: (Math.random() - 0.5) * 0.16,
       bornAt: performance.now()
     });
     ctx.sfx.play("drop");
     curTier = nextTier;
     nextTier = pickTier();
-    dropCooldown = 20;
+    dropCooldown = cooldownTicks;
     updateHud();
+    return true;
+  }
+
+  function drawJellyFruit(x, y, r, f, squash = 0, rot = 0) {
+    const sx = Math.max(0.7, Math.min(1.36, 1 + squash));
+    const sy = 1 / sx;
+    g.save();
+    g.translate(x, y);
+    g.scale(sx, sy);
+
+    // Subtle jelly outer luminescence
+    g.shadowColor = f.glow;
+    g.shadowBlur = Math.min(16, r * 0.35);
+
+    // Translucent radial jelly body
+    const bodyGrad = g.createRadialGradient(-r * 0.32, -r * 0.32, r * 0.12, 0, 0, r);
+    bodyGrad.addColorStop(0, f.inner);
+    bodyGrad.addColorStop(0.55, f.body);
+    bodyGrad.addColorStop(1, f.rim);
+    g.beginPath();
+    g.arc(0, 0, r, 0, Math.PI * 2);
+    g.fillStyle = bodyGrad;
+    g.fill();
+
+    // Inner bright gelatin rim
+    g.shadowBlur = 0;
+    g.lineWidth = Math.max(1.5, Math.min(3, r * 0.07));
+    g.strokeStyle = "rgba(255, 255, 255, 0.42)";
+    g.stroke();
+
+    // Bottom subsurface scattering bounce glow
+    g.beginPath();
+    g.arc(0, r * 0.08, r * 0.78, Math.PI * 0.16, Math.PI * 0.84);
+    g.strokeStyle = "rgba(255, 255, 255, 0.28)";
+    g.lineWidth = Math.max(1.8, r * 0.12);
+    g.lineCap = "round";
+    g.stroke();
+
+    // Emoji inside translucent fruit
+    g.save();
+    g.rotate(rot);
+    g.globalAlpha = 0.92;
+    g.font = `${Math.max(13, Math.floor(r * 0.92))}px sans-serif`;
+    g.textAlign = "center";
+    g.textBaseline = "middle";
+    g.fillText(f.emoji, 0, 1);
+    g.restore();
+
+    // Top-left glossy specular jelly arc + sparkle dot
+    g.beginPath();
+    g.ellipse(-r * 0.34, -r * 0.36, r * 0.28, r * 0.13, -0.62, 0, Math.PI * 2);
+    g.fillStyle = "rgba(255, 255, 255, 0.62)";
+    g.fill();
+
+    g.beginPath();
+    g.arc(-r * 0.1, -r * 0.56, Math.max(1.6, r * 0.08), 0, Math.PI * 2);
+    g.fillStyle = "rgba(255, 255, 255, 0.75)";
+    g.fill();
+
+    g.restore();
   }
 
   function stepPhysics() {
     if (dropCooldown > 0) dropCooldown--;
     if (gameOver) return;
 
+    // Long-press continuous auto-drop every ~15 frames (~250ms)
+    if (isHolding) {
+      holdTicks++;
+      if (holdTicks >= 15 && dropCooldown === 0) {
+        holdTicks = 0;
+        dropFruit(undefined, 14);
+      }
+    }
+
     for (const b of balls) {
       b.vy += 0.34;
       b.vx *= 0.992;
       b.x += b.vx;
       b.y += b.vy;
+      b.rot = Math.max(-0.4, Math.min(0.4, b.rot + b.vx * 0.012));
+
+      // Spring-damped jelly wobble physics
+      b.sv += -b.squash * 0.24;
+      b.sv *= 0.80;
+      b.squash = Math.max(-0.32, Math.min(0.36, b.squash + b.sv));
     }
 
     const toMerge = [];
     const mergedIds = new Set();
     for (let iter = 0; iter < 5; iter++) {
       for (const b of balls) {
-        if (b.x - b.r < 4) { b.x = b.r + 4; b.vx = Math.abs(b.vx) * 0.28; }
-        if (b.x + b.r > W - 4) { b.x = W - 4 - b.r; b.vx = -Math.abs(b.vx) * 0.28; }
-        if (b.y + b.r > H - 4) { b.y = H - 4 - b.r; b.vy = -Math.abs(b.vy) * 0.16; b.vx *= 0.92; }
+        if (b.x - b.r < 4) {
+          b.x = b.r + 4;
+          if (iter === 0 && Math.abs(b.vx) > 1.2) b.sv -= Math.min(0.14, Math.abs(b.vx) * 0.03);
+          b.vx = Math.abs(b.vx) * 0.34;
+        }
+        if (b.x + b.r > W - 4) {
+          b.x = W - 4 - b.r;
+          if (iter === 0 && Math.abs(b.vx) > 1.2) b.sv -= Math.min(0.14, Math.abs(b.vx) * 0.03);
+          b.vx = -Math.abs(b.vx) * 0.34;
+        }
+        if (b.y + b.r > H - 4) {
+          b.y = H - 4 - b.r;
+          if (iter === 0 && b.vy > 1.4) b.sv += Math.min(0.22, b.vy * 0.034);
+          b.vy = -Math.abs(b.vy) * 0.24;
+          b.vx *= 0.92;
+        }
       }
       for (let i = 0; i < balls.length; i++) {
         for (let j = i + 1; j < balls.length; j++) {
@@ -169,7 +278,12 @@ function mountSuika(container, ctx) {
             const rvy = b.vy - a.vy;
             const velAlongNormal = rvx * nx + rvy * ny;
             if (velAlongNormal < 0) {
-              const jImp = -(1 + 0.14) * velAlongNormal;
+              if (iter === 0 && velAlongNormal < -1.8) {
+                const impact = Math.min(0.14, Math.abs(velAlongNormal) * 0.024);
+                a.sv += impact;
+                b.sv += impact;
+              }
+              const jImp = -(1 + 0.22) * velAlongNormal;
               a.vx -= jImp * nx * ratioA;
               a.vy -= jImp * ny * ratioA;
               b.vx += jImp * nx * ratioB;
@@ -181,36 +295,57 @@ function mountSuika(container, ctx) {
     }
 
     if (toMerge.length > 0) {
+      const now = performance.now();
       balls = balls.filter((b) => !mergedIds.has(b.id));
       for (const [a, b] of toMerge) {
         const mx = (a.x + b.x) / 2;
         const my = (a.y + b.y) / 2;
+        if (now - lastMergeAt < 1600) comboCount++;
+        else comboCount = 1;
+        lastMergeAt = now;
+        const comboBonus = comboCount > 1 ? comboCount * 5 : 0;
+
         if (a.tier + 1 < FRUITS.length) {
           const nt = a.tier + 1;
           const nf = FRUITS[nt];
-          balls.push({ id: idSeq++, tier: nt, x: mx, y: Math.min(H - nf.r - 6, my), vx: 0, vy: -1.4, r: nf.r, bornAt: performance.now() });
-          score += nf.pts;
+          balls.push({
+            id: idSeq++,
+            tier: nt,
+            x: mx,
+            y: Math.min(H - nf.r - 6, my),
+            vx: 0,
+            vy: -1.6,
+            r: nf.r,
+            squash: 0.28,
+            sv: -0.14,
+            rot: 0,
+            bornAt: now
+          });
+          const pts = nf.pts + comboBonus;
+          score += pts;
           if (nt === FRUITS.length - 1) watermelons++;
-          spawnParticles(mx, my, nf.color);
+          spawnParticles(mx, my, nf.inner, 18);
+          spawnFloatText(mx, my - 10, comboCount > 1 ? `+${pts} 🔥x${comboCount}` : `+${pts}`, nf.inner);
           ctx.sfx.play(nt >= 8 ? "win" : "merge");
         } else {
-          // Two watermelons annihilate for huge bonus!
-          score += 500;
+          const pts = 500 + comboBonus;
+          score += pts;
           watermelons++;
-          spawnParticles(mx, my, "#2ec4b6");
+          spawnParticles(mx, my, "#b8fff8", 24);
+          spawnFloatText(mx, my - 10, `+${pts} 🍉大爆炸`, "#b8fff8");
           ctx.sfx.play("win");
         }
       }
       updateHud();
     }
 
-    // Overflow check (balls settled above red danger line for > 1.8s)
     const now = performance.now();
     const above = balls.some((b) => now - b.bornAt > 1200 && b.y - b.r < DANGER_Y && Math.abs(b.vy) < 1.3);
     if (above) {
       dangerTimer++;
       if (dangerTimer > 95) {
         gameOver = true;
+        isHolding = false;
         ctx.sfx.play("lose");
         updateHud();
       }
@@ -222,16 +357,22 @@ function mountSuika(container, ctx) {
       p.x += p.vx;
       p.y += p.vy;
       p.vy += 0.08;
-      p.life -= 0.032;
+      p.life -= 0.03;
     }
     particles = particles.filter((p) => p.life > 0);
+
+    for (const ft of floatTexts) {
+      ft.y -= 1.1;
+      ft.life -= 0.024;
+    }
+    floatTexts = floatTexts.filter((ft) => ft.life > 0);
   }
 
   function render() {
     g.clearRect(0, 0, W, H);
     const bgGrad = g.createLinearGradient(0, 0, 0, H);
-    bgGrad.addColorStop(0, "#10172a");
-    bgGrad.addColorStop(1, "#090d16");
+    bgGrad.addColorStop(0, "#0f172a");
+    bgGrad.addColorStop(1, "#070b14");
     g.fillStyle = bgGrad;
     g.fillRect(0, 0, W, H);
 
@@ -246,53 +387,55 @@ function mountSuika(container, ctx) {
     g.stroke();
     g.restore();
 
-    // Aim guide & pending fruit
+    // Aim guide & pending jelly fruit
     if (!gameOver) {
       const f = FRUITS[curTier];
       const cx = Math.max(f.r + 6, Math.min(W - f.r - 6, aimX));
-      g.strokeStyle = "rgba(148, 163, 184, 0.25)";
-      g.lineWidth = 1;
+      g.strokeStyle = isHolding ? "rgba(56, 189, 248, 0.45)" : "rgba(148, 163, 184, 0.24)";
+      g.lineWidth = isHolding ? 1.5 : 1;
       g.beginPath();
       g.moveTo(cx, 44);
       g.lineTo(cx, H - 8);
       g.stroke();
 
-      g.beginPath();
-      g.arc(cx, 44, f.r, 0, Math.PI * 2);
-      g.fillStyle = f.color;
-      g.fill();
-      g.lineWidth = 2.5;
-      g.strokeStyle = f.rim;
-      g.stroke();
-      g.font = `${Math.max(14, Math.floor(f.r * 0.95))}px sans-serif`;
-      g.textAlign = "center";
-      g.textBaseline = "middle";
-      g.fillText(f.emoji, cx, 45);
+      if (isHolding) {
+        const prog = Math.min(1, holdTicks / 15);
+        g.beginPath();
+        g.arc(cx, 44, f.r + 6, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * prog);
+        g.strokeStyle = "#38bdf8";
+        g.lineWidth = 2.5;
+        g.stroke();
+      }
+      drawJellyFruit(cx, 44, f.r, f, 0, 0);
     }
 
     for (const b of balls) {
-      const f = FRUITS[b.tier];
-      g.beginPath();
-      g.arc(b.x, b.y, b.r, 0, Math.PI * 2);
-      g.fillStyle = f.color;
-      g.fill();
-      g.lineWidth = 2.5;
-      g.strokeStyle = f.rim;
-      g.stroke();
-      g.font = `${Math.max(14, Math.floor(b.r * 0.96))}px sans-serif`;
-      g.textAlign = "center";
-      g.textBaseline = "middle";
-      g.fillText(f.emoji, b.x, b.y + 1);
+      drawJellyFruit(b.x, b.y, b.r, FRUITS[b.tier], b.squash, b.rot);
     }
 
     for (const p of particles) {
-      g.globalAlpha = Math.max(0, p.life);
+      g.save();
+      g.globalAlpha = Math.max(0, p.life) * 0.88;
       g.fillStyle = p.color;
       g.beginPath();
-      g.arc(p.x, p.y, 4, 0, Math.PI * 2);
+      g.arc(p.x, p.y, p.r, 0, Math.PI * 2);
       g.fill();
+      g.fillStyle = "#fff";
+      g.beginPath();
+      g.arc(p.x - p.r * 0.3, p.y - p.r * 0.3, p.r * 0.28, 0, Math.PI * 2);
+      g.fill();
+      g.restore();
     }
-    g.globalAlpha = 1;
+
+    for (const ft of floatTexts) {
+      g.save();
+      g.globalAlpha = Math.max(0, ft.life);
+      g.fillStyle = ft.color;
+      g.font = "bold 14px sans-serif";
+      g.textAlign = "center";
+      g.fillText(ft.text, ft.x, ft.y);
+      g.restore();
+    }
 
     if (gameOver) {
       g.fillStyle = "rgba(5, 8, 15, 0.78)";
@@ -300,7 +443,7 @@ function mountSuika(container, ctx) {
       g.fillStyle = "#fff";
       g.font = "bold 28px sans-serif";
       g.textAlign = "center";
-      g.fillText("盒子装满啦!", W / 2, H / 2 - 22);
+      g.fillText("果冻盒装满啦!", W / 2, H / 2 - 22);
       g.font = "16px sans-serif";
       g.fillStyle = "#38bdf8";
       g.fillText(`最终得分 ${score} · 点击画布重来`, W / 2, H / 2 + 18);
@@ -316,12 +459,19 @@ function mountSuika(container, ctx) {
     aimX = ((x - rect.left) / rect.width) * W;
   };
   const onDown = (e) => {
+    if (e.button !== undefined && e.button !== 0) return;
     if (gameOver) {
       resetGame();
       return;
     }
     const x = e.changedTouches ? e.changedTouches[0].clientX : e.clientX;
-    dropFruit(x);
+    isHolding = true;
+    holdTicks = 0;
+    dropFruit(x, 14);
+  };
+  const stopHold = () => {
+    isHolding = false;
+    holdTicks = 0;
   };
   const onKey = (e) => {
     if (e.key === "ArrowLeft" || e.key === "a" || e.key === "A") { aimX = Math.max(20, aimX - 18); }
@@ -330,8 +480,14 @@ function mountSuika(container, ctx) {
   };
 
   canvas.addEventListener("mousemove", onMove);
+  canvas.addEventListener("touchmove", onMove, { passive: true });
   canvas.addEventListener("mousedown", onDown);
+  canvas.addEventListener("mouseleave", stopHold);
   canvas.addEventListener("touchstart", onDown, { passive: true });
+  canvas.addEventListener("touchend", stopHold);
+  canvas.addEventListener("touchcancel", stopHold);
+  window.addEventListener("mouseup", stopHold);
+  window.addEventListener("blur", stopHold);
   window.addEventListener("keydown", onKey);
   resetGame();
   rafId = requestAnimationFrame(render);
@@ -341,8 +497,14 @@ function mountSuika(container, ctx) {
     destroy() {
       cancelAnimationFrame(rafId);
       canvas.removeEventListener("mousemove", onMove);
+      canvas.removeEventListener("touchmove", onMove);
       canvas.removeEventListener("mousedown", onDown);
+      canvas.removeEventListener("mouseleave", stopHold);
       canvas.removeEventListener("touchstart", onDown);
+      canvas.removeEventListener("touchend", stopHold);
+      canvas.removeEventListener("touchcancel", stopHold);
+      window.removeEventListener("mouseup", stopHold);
+      window.removeEventListener("blur", stopHold);
       window.removeEventListener("keydown", onKey);
     }
   };

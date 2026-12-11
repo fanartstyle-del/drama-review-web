@@ -36,7 +36,7 @@ function saveChatPrefs(next) {
 let chatPrefs = loadChatPrefs();
 
 const GAMES_CATALOG = [
-  { id: "suika", name: "合成大西瓜", icon: "🍉", cats: ["solo"], mp: false, maxPlayers: 1, desc: "物理碰撞圆滚滚水果合成终极大西瓜，极度解压上头！" },
+  { id: "suika", name: "合成大西瓜", icon: "🍉", cats: ["solo"], mp: false, maxPlayers: 1, desc: "Q弹水晶果冻质感，支持点击单投或鼠标长按连续投放合成大西瓜，极度解压！" },
   { id: "g2048", name: "2048 经典滑动", icon: "🔢", cats: ["solo", "puzzle"], mp: false, maxPlayers: 1, desc: "滑动方块加倍合成 2048，支持手势触屏与单步撤销。" },
   { id: "minesweeper", name: "经典扫雷 Pro", icon: "💣", cats: ["solo", "puzzle"], mp: false, maxPlayers: 1, desc: "初/中/高级棋盘切换，首击安全区+插旗模式+快捷扫周围。" },
   { id: "flappy", name: "像素飞鸟冲刺", icon: "🐦", cats: ["solo", "mp"], mp: true, maxPlayers: 2, desc: "极简霓虹飞鸟穿管挑战，支持虚拟局域网玩家同场计分 PK！" },
