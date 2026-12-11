@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Chocolate DOOM 1993/1994 原版引擎</title>
+<title>Crispy DOOM 7.2 全视角+磁吸准星引擎</title>
 <style>
   * { box-sizing: border-box; }
   [hidden] { display: none !important; }
@@ -18,13 +18,14 @@
     overflow: hidden;
     display: flex;
     flex-direction: column;
+    user-select: none;
   }
   .runner-bar {
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: 8px;
-    padding: 7px 10px;
+    padding: 6px 10px;
     background: #0f172a;
     border-bottom: 1px solid rgba(148, 163, 184, 0.22);
     flex-wrap: wrap;
@@ -33,7 +34,7 @@
   .bar-left, .bar-right {
     display: flex;
     align-items: center;
-    gap: 6px;
+    gap: 5px;
     flex-wrap: wrap;
   }
   .status-pill {
@@ -43,11 +44,17 @@
     background: rgba(56, 189, 248, 0.16);
     color: #7dd3fc;
     border: 1px solid rgba(56, 189, 248, 0.35);
+    white-space: nowrap;
   }
   .status-pill.ok {
     background: rgba(34, 197, 94, 0.16);
     color: #4ade80;
     border-color: rgba(34, 197, 94, 0.4);
+  }
+  .status-pill.locked {
+    background: rgba(244, 63, 94, 0.2);
+    color: #fda4af;
+    border-color: rgba(251, 113, 133, 0.55);
   }
   .status-pill.err {
     background: rgba(239, 68, 68, 0.18);
@@ -59,13 +66,14 @@
     color: #e2e8f0;
     border: 1px solid rgba(148, 163, 184, 0.32);
     border-radius: 7px;
-    padding: 4px 9px;
+    padding: 4px 8px;
     font-size: 11.5px;
     font-weight: 600;
     cursor: pointer;
     display: inline-flex;
     align-items: center;
     gap: 4px;
+    white-space: nowrap;
   }
   button:hover, .upload-label:hover {
     border-color: #38bdf8;
@@ -78,6 +86,32 @@
   }
   button.btn-warp:hover {
     background: rgba(34, 197, 94, 0.34);
+  }
+  button.btn-active {
+    background: rgba(14, 165, 233, 0.22);
+    border-color: rgba(56, 189, 248, 0.65);
+    color: #bae6fd;
+  }
+  button.btn-strong {
+    background: rgba(244, 63, 94, 0.22);
+    border-color: rgba(251, 113, 133, 0.65);
+    color: #fecdd3;
+  }
+  .sens-box {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    background: #172033;
+    border: 1px solid rgba(148, 163, 184, 0.26);
+    border-radius: 7px;
+    padding: 2px 7px;
+    font-size: 11px;
+    color: #cbd5e1;
+  }
+  .sens-box input[type="range"] {
+    width: 58px;
+    accent-color: #38bdf8;
+    cursor: pointer;
   }
   .upload-label {
     background: rgba(234, 179, 8, 0.14);
@@ -108,6 +142,106 @@
     image-rendering: crisp-edges;
     outline: none;
     cursor: crosshair;
+    display: block;
+  }
+  .crosshair-layer {
+    position: absolute;
+    pointer-events: none;
+    overflow: hidden;
+    z-index: 6;
+  }
+  .crosshair-reticle {
+    position: absolute;
+    left: 50%;
+    top: 42%;
+    transform: translate(-50%, -50%);
+    width: 44px;
+    height: 44px;
+    transition: transform 0.08s ease-out;
+  }
+  .crosshair-reticle svg {
+    width: 100%;
+    height: 100%;
+    overflow: visible;
+    filter: drop-shadow(0 0 2px rgba(0, 0, 0, 0.92));
+  }
+  .crosshair-reticle .ch-line {
+    stroke: #4ade80;
+    stroke-width: 2;
+    stroke-linecap: round;
+    transition: stroke 0.08s ease, transform 0.08s ease;
+  }
+  .crosshair-reticle .ch-dot {
+    fill: #bbf7d0;
+    transition: fill 0.08s ease, r 0.08s ease;
+  }
+  .crosshair-reticle .ch-bracket {
+    stroke: rgba(56, 189, 248, 0.65);
+    stroke-width: 1.8;
+    fill: none;
+    stroke-linecap: round;
+    transition: stroke 0.08s ease, transform 0.08s ease, opacity 0.08s ease;
+    opacity: 0.72;
+  }
+  .crosshair-reticle.locked .ch-line {
+    stroke: #ff4d4f;
+  }
+  .crosshair-reticle.locked .ch-dot {
+    fill: #fff1f2;
+  }
+  .crosshair-reticle.locked .ch-bracket {
+    stroke: #fb7185;
+    opacity: 1;
+    filter: drop-shadow(0 0 5px rgba(244, 63, 94, 0.85));
+  }
+  .crosshair-reticle.locked .b-tl { transform: translate(3px, 3px); }
+  .crosshair-reticle.locked .b-tr { transform: translate(-3px, 3px); }
+  .crosshair-reticle.locked .b-bl { transform: translate(3px, -3px); }
+  .crosshair-reticle.locked .b-br { transform: translate(-3px, -3px); }
+  .crosshair-reticle.firing {
+    transform: translate(-50%, -50%) scale(1.26);
+  }
+  .lock-hud {
+    position: absolute;
+    left: 50%;
+    top: calc(42% + 26px);
+    transform: translateX(-50%);
+    background: rgba(15, 23, 42, 0.86);
+    border: 1px solid rgba(251, 113, 133, 0.72);
+    border-radius: 999px;
+    padding: 2px 9px;
+    font-size: 10.5px;
+    font-weight: 700;
+    color: #fecdd3;
+    white-space: nowrap;
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.6);
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .lock-hp-bar {
+    width: 42px;
+    height: 4px;
+    background: rgba(255, 255, 255, 0.16);
+    border-radius: 99px;
+    overflow: hidden;
+  }
+  .lock-hp-fill {
+    height: 100%;
+    background: linear-gradient(90deg, #ef4444, #fb7185);
+    transition: width 0.08s linear;
+  }
+  .pose-hud {
+    position: absolute;
+    top: 8px;
+    right: 8px;
+    background: rgba(8, 12, 22, 0.62);
+    border: 1px solid rgba(148, 163, 184, 0.24);
+    border-radius: 6px;
+    padding: 2px 7px;
+    font-size: 10.5px;
+    color: #94a3b8;
+    font-variant-numeric: tabular-nums;
   }
   .boot-overlay {
     position: absolute;
@@ -121,6 +255,7 @@
     pointer-events: none;
     font-size: 13px;
     color: #bae6fd;
+    z-index: 12;
   }
   .focus-banner {
     position: absolute;
@@ -152,6 +287,7 @@
     font-weight: 700;
     color: #fde047;
     pointer-events: none;
+    z-index: 15;
   }
   .runner-foot {
     padding: 5px 10px;
@@ -174,31 +310,63 @@
     </div>
     <div class="bar-right">
       <button type="button" id="btn-warp" class="btn-warp" title="跳过开场菜单直接进入第1关实战">▶ 直进第一关</button>
+      <button type="button" id="btn-aim" class="btn-active" title="切换半条命式准星靠近怪物自动磁吸">🧲 磁吸: 标准</button>
+      <button type="button" id="btn-crosshair" class="btn-active" title="切换准星样式：战术 / 红点 / 关">✚ 准星: 战术</button>
+      <label class="sens-box" title="调节上下左右视角灵敏度">
+        灵敏度
+        <input type="range" id="sens-range" min="0.4" max="2.5" step="0.1" value="1.0">
+        <span id="sens-val">1.0x</span>
+      </label>
+      <button type="button" id="btn-yinvert" title="切换垂直俯仰 Y 轴反转">↕ Y轴: 正常</button>
       <label class="upload-label" title="如果你有正版 DOOM.WAD 或 DOOM2.WAD，可点此导入，永久保存在浏览器中">
         📂 <span id="upload-text">导入正版 WAD</span>
         <input type="file" id="wad-file-input" accept=".wad,.iwad">
       </label>
       <button type="button" id="btn-clear-wad" hidden>↺ 恢复内置</button>
-      <button type="button" id="btn-pointer">🎯 锁鼠标</button>
+      <button type="button" id="btn-pointer" title="锁定鼠标直接 360°+上下自由环视，Esc 可释放">🎯 锁鼠标</button>
       <button type="button" id="btn-fullscreen">⛶ 全屏</button>
       <button type="button" id="btn-restart">🔄 重启</button>
     </div>
   </div>
 
   <div class="stage-wrap" id="stage-wrap">
-    <canvas id="canvas" width="320" height="200" tabindex="0"></canvas>
+    <canvas id="canvas" width="640" height="400" tabindex="0"></canvas>
+
+    <div id="crosshair-layer" class="crosshair-layer" hidden>
+      <div id="crosshair-reticle" class="crosshair-reticle">
+        <svg viewBox="0 0 44 44" aria-hidden="true">
+          <g class="ch-mode-std">
+            <path class="ch-bracket b-tl" d="M 10 15 L 10 10 L 15 10" />
+            <path class="ch-bracket b-tr" d="M 29 10 L 34 10 L 34 15" />
+            <path class="ch-bracket b-bl" d="M 10 29 L 10 34 L 15 34" />
+            <path class="ch-bracket b-br" d="M 29 34 L 34 34 L 34 29" />
+            <line class="ch-line" x1="22" y1="6" x2="22" y2="15" />
+            <line class="ch-line" x1="22" y1="29" x2="22" y2="38" />
+            <line class="ch-line" x1="6" y1="22" x2="15" y2="22" />
+            <line class="ch-line" x1="29" y1="22" x2="38" y2="22" />
+          </g>
+          <circle class="ch-dot" cx="22" cy="22" r="2.2" />
+        </svg>
+      </div>
+      <div id="lock-hud" class="lock-hud" hidden>
+        <span id="lock-text">🎯 磁吸锁定</span>
+        <span class="lock-hp-bar"><span id="lock-hp-fill" class="lock-hp-fill" style="width:100%"></span></span>
+      </div>
+      <div id="pose-hud" class="pose-hud" hidden>YAW 0° | PITCH 0°</div>
+    </div>
+
     <div id="boot-overlay" class="boot-overlay">
-      <strong id="boot-title">正在装载 1993 Chocolate Doom WASM 引擎...</strong>
+      <strong id="boot-title">正在装载 Crispy DOOM 7.2 全视角引擎...</strong>
       <span id="boot-sub" style="font-size:12px;color:#94a3b8">首次加载正在解压游戏资源</span>
     </div>
     <button type="button" id="focus-banner" class="focus-banner" hidden>
-      👆 点此或画面激活键盘控制（WASD / 方向键移动 · F / 左键开火 · 空格 / E 开门）
+      🎯 点画面锁鼠标全方位自由环视（移动鼠标上下左右瞄准 · 靠近怪物自动磁吸）
     </button>
     <div id="drop-mask" class="drop-mask" hidden>松手即可导入本地 .WAD 文件并立刻启动！</div>
   </div>
 
   <div id="runner-foot" class="runner-foot">
-    操作：先点击游戏画面！WASD / 方向键移动 · F / J / 左键 / Ctrl 开火 · 空格 / E 开门确认 · Shift 疾跑 · 1~7 切枪 · Tab 地图
+    点击画面即锁鼠标 360°+上下自由视角（未锁也可按住右键/拖拽）· 靠近怪物自动磁吸锁敌 · 左键/F开火 · WASD移动 · 滚轮/1~7切枪 · E/空格开门 · Home视角回正
   </div>
 
 <script type="module">
@@ -208,18 +376,39 @@ const wantWarp = params.get("warp") === "1";
 const DB_NAME = "drama_doom_custom_wads_v1";
 const STORE = "wads";
 
-// Keep Chocolate Doom's pure 1993/1994 vanilla defaults so arrow keys, Ctrl, Space, Enter work natively!
+const LS_AIM = "doom_aim_assist_v1";
+const LS_CH = "doom_crosshair_mode_v1";
+const LS_SENS = "doom_mouse_sens_v1";
+const LS_YINV = "doom_mouse_yinv_v1";
+
+// Crisp 640x400 + software renderer + mouse look handled cleanly via doom_add_look_delta
 const CONFIG_CFG = [
   "fullscreen 0",
-  "window_width 320",
-  "window_height 200",
+  "window_width 640",
+  "window_height 400",
+  "force_software_renderer 1",
+  "smooth_pixel_scaling 0",
+  "use_mouse 0",
   "grabmouse 0",
-  "use_mouse 1"
+  "mouse_sensitivity 24",
+  "mouse_sensitivity_x2 20",
+  "mouse_sensitivity_y 22",
+  "mouse_y_invert 0"
 ].join("\n");
 
 const EXTRA_CFG = [
+  "force_software_renderer 1",
   "smooth_pixel_scaling 0",
-  "force_software_renderer 1"
+  "novert 1",
+  "crispy_freelook 2",
+  "crispy_mouselook 1",
+  "crispy_freeaim 2",
+  "crispy_hires 1",
+  "crispy_uncapped 1",
+  "crispy_crosshair 0",
+  "crispy_smoothscaling 0",
+  "key_prevweapon 26",
+  "key_nextweapon 27"
 ].join("\n");
 
 const statusPill = document.getElementById("status-pill");
@@ -227,27 +416,125 @@ const wadBadge = document.getElementById("wad-badge");
 const uploadText = document.getElementById("upload-text");
 const wadInput = document.getElementById("wad-file-input");
 const btnWarp = document.getElementById("btn-warp");
+const btnAim = document.getElementById("btn-aim");
+const btnCrosshair = document.getElementById("btn-crosshair");
+const sensRange = document.getElementById("sens-range");
+const sensVal = document.getElementById("sens-val");
+const btnYInvert = document.getElementById("btn-yinvert");
 const btnClearWad = document.getElementById("btn-clear-wad");
 const btnPointer = document.getElementById("btn-pointer");
 const btnFullscreen = document.getElementById("btn-fullscreen");
 const btnRestart = document.getElementById("btn-restart");
 const stageWrap = document.getElementById("stage-wrap");
 const canvas = document.getElementById("canvas");
+const crosshairLayer = document.getElementById("crosshair-layer");
+const crosshairReticle = document.getElementById("crosshair-reticle");
+const lockHud = document.getElementById("lock-hud");
+const lockText = document.getElementById("lock-text");
+const lockHpFill = document.getElementById("lock-hp-fill");
+const poseHud = document.getElementById("pose-hud");
 const bootOverlay = document.getElementById("boot-overlay");
 const bootTitle = document.getElementById("boot-title");
 const bootSub = document.getElementById("boot-sub");
 const focusBanner = document.getElementById("focus-banner");
 const dropMask = document.getElementById("drop-mask");
-const runnerFoot = document.getElementById("runner-foot");
 
 uploadText.textContent = mode === "doom2" ? "导入本地 DOOM2.WAD" : "导入本地 DOOM.WAD";
-if (mode === "doom2") {
-  runnerFoot.textContent = "先点画面聚焦！WASD/方向键移动 · F/左键/Ctrl开火 · 空格/E开门 · Enter进菜单 · 也可点上方「▶ 直进第一关」";
-} else {
-  runnerFoot.textContent = "先点画面聚焦！WASD/方向键移动 · F/左键/Ctrl开火 · 空格/E开门 · Enter进菜单 · 点上方「▶ 直进第一关」直接进 E1M1";
+
+let modRef = null;
+let engineRunning = false;
+let aimMode = (() => {
+  const raw = localStorage.getItem(LS_AIM);
+  if (raw === null) return 1;
+  const v = Number(raw);
+  return Number.isFinite(v) && v >= 0 && v <= 2 ? v : 1;
+})();
+let crosshairStyle = (() => {
+  const v = localStorage.getItem(LS_CH);
+  return v === "dot" || v === "off" ? v : "std";
+})();
+let mouseSens = (() => {
+  const v = Number(localStorage.getItem(LS_SENS));
+  return Number.isFinite(v) && v >= 0.4 && v <= 2.5 ? v : 1.0;
+})();
+let yInvert = localStorage.getItem(LS_YINV) === "1";
+let currentCenterYPct = 42.0;
+let lastOverlayBox = "";
+let dragLookActive = false;
+let dragMoved = false;
+let dragStartX = 0;
+let dragStartY = 0;
+let dragLastX = 0;
+let dragLastY = 0;
+let leftButtonHeld = false;
+let fireAnimTimer = 0;
+let lastWheelTime = 0;
+let heldPitchKeyDir = 0; // -1 up, +1 down (in browser movementY sign)
+
+function syncAimBtn() {
+  if (aimMode === 1) {
+    btnAim.textContent = "🧲 磁吸: 标准";
+    btnAim.className = "btn-active";
+  } else if (aimMode === 2) {
+    btnAim.textContent = "🧲 磁吸: 强力";
+    btnAim.className = "btn-strong";
+  } else {
+    btnAim.textContent = "🧲 磁吸: 关";
+    btnAim.className = "";
+  }
+  try { modRef?._doom_set_aim_assist?.(aimMode); } catch {}
 }
 
-let engineRunning = false;
+function syncCrosshairBtn() {
+  const stdGroup = crosshairReticle.querySelector(".ch-mode-std");
+  if (crosshairStyle === "std") {
+    btnCrosshair.textContent = "✚ 准星: 战术";
+    btnCrosshair.className = "btn-active";
+    if (stdGroup) stdGroup.style.display = "";
+  } else if (crosshairStyle === "dot") {
+    btnCrosshair.textContent = "✚ 准星: 红点";
+    btnCrosshair.className = "btn-active";
+    if (stdGroup) stdGroup.style.display = "none";
+  } else {
+    btnCrosshair.textContent = "✚ 准星: 关";
+    btnCrosshair.className = "";
+  }
+}
+
+function syncSensUi() {
+  sensRange.value = String(mouseSens);
+  sensVal.textContent = `${mouseSens.toFixed(1)}x`;
+  btnYInvert.textContent = yInvert ? "↕ Y轴: 反转" : "↕ Y轴: 正常";
+  btnYInvert.className = yInvert ? "btn-active" : "";
+}
+
+syncAimBtn();
+syncCrosshairBtn();
+syncSensUi();
+
+btnAim.addEventListener("click", () => {
+  aimMode = (aimMode + 1) % 3;
+  localStorage.setItem(LS_AIM, String(aimMode));
+  syncAimBtn();
+});
+
+btnCrosshair.addEventListener("click", () => {
+  crosshairStyle = crosshairStyle === "std" ? "dot" : crosshairStyle === "dot" ? "off" : "std";
+  localStorage.setItem(LS_CH, crosshairStyle);
+  syncCrosshairBtn();
+});
+
+sensRange.addEventListener("input", () => {
+  mouseSens = Number(sensRange.value) || 1.0;
+  localStorage.setItem(LS_SENS, String(mouseSens));
+  syncSensUi();
+});
+
+btnYInvert.addEventListener("click", () => {
+  yInvert = !yInvert;
+  localStorage.setItem(LS_YINV, yInvert ? "1" : "0");
+  syncSensUi();
+});
 
 // Mirror WASD / E / F / J -> Vanilla DOOM keys cleanly on window for SDL2 Emscripten
 const KEY_MIRROR = {
@@ -259,32 +546,84 @@ const KEY_MIRROR = {
   KeyF: { key: "Control", code: "ControlRight", keyCode: 17 },
   KeyJ: { key: "Control", code: "ControlRight", keyCode: 17 }
 };
-const BLOCK_SCROLL_KEYS = new Set(["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", " ", "Tab"]);
+const BLOCK_SCROLL_KEYS = new Set(["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", " ", "Tab", "PageUp", "PageDown", "Home"]);
+
+function dispatchDoomKey(key, code, keyCode, type) {
+  const syn = new KeyboardEvent(type, {
+    key,
+    code,
+    keyCode,
+    which: keyCode,
+    bubbles: true,
+    cancelable: true
+  });
+  Object.defineProperty(syn, "__doomMirrored", { value: true });
+  window.dispatchEvent(syn);
+}
+
+function triggerFireRecoil() {
+  crosshairReticle.classList.add("firing");
+  clearTimeout(fireAnimTimer);
+  fireAnimTimer = setTimeout(() => crosshairReticle.classList.remove("firing"), 95);
+}
+
+function releaseHeldVirtualKeys() {
+  if (leftButtonHeld) {
+    leftButtonHeld = false;
+    dispatchDoomKey("Control", "ControlRight", 17, "keyup");
+  }
+  heldPitchKeyDir = 0;
+  dragLookActive = false;
+}
 
 function handleMirrorKey(e, type) {
   if (!engineRunning || e.__doomMirrored) return;
   const tag = (e.target?.tagName || "").toUpperCase();
   if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
-  if (BLOCK_SCROLL_KEYS.has(e.key) || KEY_MIRROR[e.code]) {
+  if (BLOCK_SCROLL_KEYS.has(e.code) || BLOCK_SCROLL_KEYS.has(e.key) || KEY_MIRROR[e.code]) {
     e.preventDefault();
   }
+  // Smooth keyboard pitch look & center helpers
+  if (e.code === "PageUp" || e.code === "KeyI") {
+    heldPitchKeyDir = type === "keydown" ? -1 : 0;
+    return;
+  }
+  if (e.code === "PageDown" || e.code === "KeyK") {
+    heldPitchKeyDir = type === "keydown" ? 1 : 0;
+    return;
+  }
+  if ((e.code === "Home" || e.code === "KeyC") && type === "keydown") {
+    try { modRef?._doom_reset_pitch?.(); } catch {}
+    return;
+  }
+
   const map = KEY_MIRROR[e.code];
   if (map) {
-    const syn = new KeyboardEvent(type, {
-      key: map.key,
-      code: map.code,
-      keyCode: map.keyCode,
-      which: map.keyCode,
-      bubbles: true,
-      cancelable: true
-    });
-    Object.defineProperty(syn, "__doomMirrored", { value: true });
-    window.dispatchEvent(syn);
+    if ((e.code === "KeyF" || e.code === "KeyJ") && type === "keydown") {
+      triggerFireRecoil();
+    }
+    dispatchDoomKey(map.key, map.code, map.keyCode, type);
   }
 }
 
 window.addEventListener("keydown", (e) => handleMirrorKey(e, "keydown"), true);
 window.addEventListener("keyup", (e) => handleMirrorKey(e, "keyup"), true);
+
+function pushLookDelta(rawDx, rawDy) {
+  if (!engineRunning || !modRef?._doom_add_look_delta) return;
+  const cx = Math.max(-140, Math.min(140, rawDx));
+  const cy = Math.max(-140, Math.min(140, rawDy));
+  const scaleX = mouseSens * 1.15;
+  const scaleY = mouseSens * 1.15 * (yInvert ? -1 : 1);
+  modRef._doom_add_look_delta(cx * scaleX, cy * scaleY);
+}
+
+function requestLockSafe() {
+  try {
+    const p = canvas.requestPointerLock?.({ unadjustedMovement: false }) || canvas.requestPointerLock?.();
+    if (p && typeof p.catch === "function") p.catch(() => {});
+  } catch {}
+}
 
 function activateControlFocus() {
   try { window.focus(); } catch {}
@@ -292,19 +631,183 @@ function activateControlFocus() {
   if (engineRunning) focusBanner.hidden = true;
 }
 
-function syncFocusHint() {
-  if (!engineRunning) {
+function syncPointerLockStatus() {
+  if (!engineRunning) return;
+  const locked = document.pointerLockElement === canvas;
+  if (locked) {
+    setStatus("🎯 自由视角已锁定 (Esc释放)", "locked");
+    btnPointer.textContent = "🔓 已锁鼠标";
+    btnPointer.className = "btn-active";
     focusBanner.hidden = true;
+  } else {
+    releaseHeldVirtualKeys();
+    setStatus("Crispy 7.2 运行中", "ok");
+    btnPointer.textContent = "🎯 锁鼠标";
+    btnPointer.className = "";
+    focusBanner.hidden = document.hasFocus();
+  }
+}
+
+document.addEventListener("pointerlockchange", syncPointerLockStatus);
+window.addEventListener("focus", syncPointerLockStatus);
+window.addEventListener("blur", () => {
+  releaseHeldVirtualKeys();
+  syncPointerLockStatus();
+});
+
+canvas.addEventListener("contextmenu", (e) => e.preventDefault());
+
+canvas.addEventListener("mousedown", (e) => {
+  activateControlFocus();
+  if (!engineRunning) return;
+
+  if (document.pointerLockElement === canvas) {
+    if (e.button === 0) {
+      e.preventDefault();
+      if (!leftButtonHeld) {
+        leftButtonHeld = true;
+        dispatchDoomKey("Control", "ControlRight", 17, "keydown");
+      }
+      triggerFireRecoil();
+    } else if (e.button === 2) {
+      e.preventDefault();
+      dispatchDoomKey(" ", "Space", 32, "keydown");
+      setTimeout(() => dispatchDoomKey(" ", "Space", 32, "keyup"), 60);
+    }
     return;
   }
-  focusBanner.hidden = document.hasFocus();
-}
-window.addEventListener("focus", syncFocusHint);
-window.addEventListener("blur", syncFocusHint);
-canvas.addEventListener("mousedown", () => {
-  activateControlFocus();
+
+  // Unlocked fallback: drag to look 360° + up/down, or quick click to lock pointer
+  dragLookActive = true;
+  dragMoved = false;
+  dragStartX = dragLastX = e.clientX;
+  dragStartY = dragLastY = e.clientY;
 });
-focusBanner.addEventListener("click", activateControlFocus);
+
+document.addEventListener("mousemove", (e) => {
+  if (!engineRunning) return;
+  if (document.pointerLockElement === canvas) {
+    pushLookDelta(e.movementX || 0, e.movementY || 0);
+    return;
+  }
+  if (dragLookActive) {
+    const dx = e.clientX - dragLastX;
+    const dy = e.clientY - dragLastY;
+    dragLastX = e.clientX;
+    dragLastY = e.clientY;
+    if (Math.hypot(e.clientX - dragStartX, e.clientY - dragStartY) > 4) {
+      dragMoved = true;
+    }
+    pushLookDelta(dx, dy);
+  }
+});
+
+document.addEventListener("mouseup", (e) => {
+  if (document.pointerLockElement === canvas) {
+    if (e.button === 0 && leftButtonHeld) {
+      leftButtonHeld = false;
+      dispatchDoomKey("Control", "ControlRight", 17, "keyup");
+    }
+    return;
+  }
+  if (dragLookActive) {
+    dragLookActive = false;
+    if (!dragMoved && e.target === canvas && e.button === 0) {
+      requestLockSafe();
+    }
+  }
+});
+
+canvas.addEventListener("wheel", (e) => {
+  if (!engineRunning) return;
+  e.preventDefault();
+  const now = performance.now();
+  if (now - lastWheelTime < 120) return;
+  lastWheelTime = now;
+  const inLevel = modRef?._doom_is_in_level?.() === 1;
+  if (!inLevel) return;
+  if (e.deltaY > 0) {
+    dispatchDoomKey("]", "BracketRight", 221, "keydown");
+    setTimeout(() => dispatchDoomKey("]", "BracketRight", 221, "keyup"), 40);
+  } else if (e.deltaY < 0) {
+    dispatchDoomKey("[", "BracketLeft", 219, "keydown");
+    setTimeout(() => dispatchDoomKey("[", "BracketLeft", 219, "keyup"), 40);
+  }
+}, { passive: false });
+
+focusBanner.addEventListener("click", () => {
+  activateControlFocus();
+  requestLockSafe();
+});
+
+function syncOverlayBox() {
+  const cRect = canvas.getBoundingClientRect();
+  const wRect = stageWrap.getBoundingClientRect();
+  if (cRect.width < 10 || cRect.height < 10) return;
+  const key = `${Math.round(cRect.left - wRect.left)},${Math.round(cRect.top - wRect.top)},${Math.round(cRect.width)},${Math.round(cRect.height)}`;
+  if (key !== lastOverlayBox) {
+    lastOverlayBox = key;
+    crosshairLayer.style.left = `${cRect.left - wRect.left}px`;
+    crosshairLayer.style.top = `${cRect.top - wRect.top}px`;
+    crosshairLayer.style.width = `${cRect.width}px`;
+    crosshairLayer.style.height = `${cRect.height}px`;
+  }
+}
+
+new ResizeObserver(syncOverlayBox).observe(stageWrap);
+new ResizeObserver(syncOverlayBox).observe(canvas);
+window.addEventListener("resize", syncOverlayBox);
+document.addEventListener("fullscreenchange", () => setTimeout(syncOverlayBox, 50));
+
+function startHudLoop() {
+  function tick() {
+    if (engineRunning && modRef) {
+      syncOverlayBox();
+
+      if (heldPitchKeyDir !== 0) {
+        pushLookDelta(0, heldPitchKeyDir * 5.5);
+      }
+
+      const inLevel = modRef._doom_is_in_level?.() === 1;
+      if (inLevel) {
+        const yPct = Number(modRef._doom_get_view_center_y_pct?.() || 42);
+        currentCenterYPct = Number.isFinite(yPct) && yPct > 20 && yPct < 80 ? yPct : 42;
+        const locked = modRef._doom_get_aim_locked?.() === 1;
+        const showCh = crosshairStyle !== "off";
+
+        crosshairLayer.hidden = false;
+        crosshairReticle.hidden = !showCh;
+        crosshairReticle.style.top = `${currentCenterYPct.toFixed(2)}%`;
+        crosshairReticle.classList.toggle("locked", locked);
+
+        if (locked && aimMode > 0 && showCh) {
+          const hp = modRef._doom_get_aim_hp?.() || 0;
+          const maxHp = Math.max(1, modRef._doom_get_aim_max_hp?.() || hp || 1);
+          const dist = modRef._doom_get_aim_dist?.() || 0;
+          const meters = Math.max(1, Math.round(dist / 32));
+          const hpPct = Math.max(0, Math.min(100, Math.round((hp * 100) / maxHp)));
+          lockHud.hidden = false;
+          lockHud.style.top = `calc(${currentCenterYPct.toFixed(2)}% + 26px)`;
+          lockText.textContent = `🎯 锁定 · HP ${hp} · ${meters}m`;
+          lockHpFill.style.width = `${hpPct}%`;
+        } else {
+          lockHud.hidden = true;
+        }
+
+        const yaw = ((modRef._doom_get_view_yaw?.() || 0) / 10).toFixed(0);
+        const pitch = ((modRef._doom_get_view_pitch?.() || 0) / 10);
+        poseHud.hidden = false;
+        poseHud.textContent = `水平 ${yaw}° | 俯仰 ${pitch >= 0 ? "+" : ""}${pitch.toFixed(1)}°`;
+      } else {
+        crosshairLayer.hidden = true;
+        lockHud.hidden = true;
+        poseHud.hidden = true;
+      }
+    }
+    requestAnimationFrame(tick);
+  }
+  requestAnimationFrame(tick);
+}
 
 function openDb() {
   return new Promise((resolve, reject) => {
@@ -369,6 +872,38 @@ function ensureDir(fs, p) {
   try { fs.mkdir(p); } catch {}
 }
 
+window.__doomDebug = {
+  get ready() { return engineRunning; },
+  mode,
+  addLook(dx, dy) { modRef?._doom_add_look_delta?.(dx, dy); },
+  resetPitch() { modRef?._doom_reset_pitch?.(); },
+  logDiag() { modRef?._doom_log_aim_diag?.(); },
+  setAimAssist(m) {
+    aimMode = Math.max(0, Math.min(2, Number(m) || 0));
+    syncAimBtn();
+  },
+  getState() {
+    if (!modRef) return { ready: false };
+    return {
+      ready: engineRunning,
+      inLevel: modRef._doom_is_in_level?.() === 1,
+      aimAssist: aimMode,
+      aimLocked: modRef._doom_get_aim_locked?.() === 1,
+      aimDist: modRef._doom_get_aim_dist?.() || 0,
+      aimHp: modRef._doom_get_aim_hp?.() || 0,
+      aimMaxHp: modRef._doom_get_aim_max_hp?.() || 0,
+      aimDxDeg: (modRef._doom_get_aim_dx?.() || 0) / 10,
+      aimDyDeg: (modRef._doom_get_aim_dy?.() || 0) / 10,
+      yawDeg: (modRef._doom_get_view_yaw?.() || 0) / 10,
+      pitchDeg: (modRef._doom_get_view_pitch?.() || 0) / 10,
+      centerYPct: Number(modRef._doom_get_view_center_y_pct?.() || 42),
+      crosshairVisible: !crosshairLayer.hidden && !crosshairReticle.hidden,
+      crosshairLocked: crosshairReticle.classList.contains("locked"),
+      crosshairTopPct: parseFloat(crosshairReticle.style.top || "42")
+    };
+  }
+};
+
 async function bootDoom() {
   bootOverlay.hidden = false;
   setStatus("正在准备资产...");
@@ -388,21 +923,21 @@ async function bootDoom() {
       btnClearWad.hidden = true;
       const gzUrl = mode === "doom2" ? "./assets/doom/freedoom2.wad.gz" : "./assets/doom/doom1.wad.gz";
       iwadName = mode === "doom2" ? "freedoom2.wad" : "doom1.wad";
-      wadBadge.textContent = mode === "doom2" ? "DOOM 2 引擎 · Freedoom 2 (32关)" : "1993 原版 DOOM 1 (Shareware v1.9)";
-      bootTitle.textContent = mode === "doom2" ? "正在加载 DOOM 2 原版引擎..." : "正在加载 1993 原版 DOOM 1...";
+      wadBadge.textContent = mode === "doom2" ? "DOOM 2 · 全视角+磁吸 (32关)" : "1993 DOOM 1 · 全视角+磁吸";
+      bootTitle.textContent = mode === "doom2" ? "正在加载 Crispy DOOM 2 全视角引擎..." : "正在加载 1993 DOOM 1 全视角引擎...";
       bootSub.textContent = "正在下载并解压 WAD 资源，稍后自动进入...";
       iwadBytes = await fetchGzWad(gzUrl);
     }
 
     setStatus("启动 WASM...");
-    const { default: createDoomModule } = await import("./assets/doom/chocolate-doom.js?v=6.5");
+    const { default: createDoomModule } = await import("./assets/doom/crispy-doom.js?v=6.6");
     const runtimePath = `/iwads/${iwadName}`;
     const args = [
       "-window",
       "-iwad", runtimePath,
       "-savedir", "/savegames",
       "-config", "/config/default.cfg",
-      "-extraconfig", "/config/chocolate-doom.cfg"
+      "-extraconfig", "/config/crispy-doom.cfg"
     ];
     if (wantWarp) {
       if (mode === "doom2") args.push("-warp", "1", "-skill", "3");
@@ -412,8 +947,7 @@ async function bootDoom() {
     const mod = await createDoomModule({
       canvas,
       keyboardListeningElement: window,
-      locateFile: (p) => `./assets/doom/${p}`,
-      noInitialRun: true,
+      locateFile: (p) => `./assets/doom/${p}?v=6.6`,
       onAbort: (reason) => {
         setStatus("引擎异常中止", "err");
         bootOverlay.hidden = false;
@@ -426,7 +960,7 @@ async function bootDoom() {
           ensureDir(m.FS, "/iwads");
           ensureDir(m.FS, "/savegames");
           m.FS.writeFile("/config/default.cfg", CONFIG_CFG + "\n");
-          m.FS.writeFile("/config/chocolate-doom.cfg", EXTRA_CFG + "\n");
+          m.FS.writeFile("/config/crispy-doom.cfg", EXTRA_CFG + "\n");
           m.FS.writeFile(runtimePath, iwadBytes);
         }
       ],
@@ -434,8 +968,19 @@ async function bootDoom() {
       printErr: (t) => console.warn("[DOOM]", t)
     });
 
+    modRef = mod;
+    mod._doom_set_aim_assist?.(aimMode);
+
     try {
-      mod.callMain(args);
+      const mainRet = mod.callMain(args);
+      if (mainRet && typeof mainRet.catch === "function") {
+        mainRet.catch((e) => {
+          const msg = String(e || "");
+          if (!msg.includes("unwind") && !msg.includes("SimulateInfiniteLoop")) {
+            console.error("[DOOM MAIN ERR]", e);
+          }
+        });
+      }
     } catch (e) {
       const msg = String(e || "");
       if (!msg.includes("unwind") && !msg.includes("SimulateInfiniteLoop")) throw e;
@@ -443,9 +988,10 @@ async function bootDoom() {
 
     engineRunning = true;
     bootOverlay.hidden = true;
-    setStatus("1993 原版运行中", "ok");
+    setStatus("Crispy 7.2 运行中", "ok");
     activateControlFocus();
-    syncFocusHint();
+    syncPointerLockStatus();
+    startHudLoop();
   } catch (err) {
     setStatus("启动失败", "err");
     bootOverlay.hidden = false;
@@ -483,8 +1029,14 @@ btnRestart.addEventListener("click", () => {
   next.set("r", String(Date.now()));
   location.search = next.toString();
 });
-btnPointer.addEventListener("click", () => { activateControlFocus(); canvas.requestPointerLock?.(); });
-btnFullscreen.addEventListener("click", () => { stageWrap.requestFullscreen?.(); activateControlFocus(); });
+btnPointer.addEventListener("click", () => {
+  activateControlFocus();
+  requestLockSafe();
+});
+btnFullscreen.addEventListener("click", () => {
+  stageWrap.requestFullscreen?.();
+  activateControlFocus();
+});
 
 stageWrap.addEventListener("dragover", (e) => { e.preventDefault(); dropMask.hidden = false; });
 stageWrap.addEventListener("dragleave", () => { dropMask.hidden = true; });

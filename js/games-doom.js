@@ -1,7 +1,7 @@
-// Authentic 1993/1994 Chocolate Doom WASM Host (Isolated Iframe per Episode)
+// Crispy Doom 7.2 WASM Host (Freelook 360°+Vertical Pitch, Tactical Crosshair & Half-Life Aim Assist)
 // Interface: mount(container, ctx) -> { reset(), destroy(), onNetStart?, onNetAction? }
 
-function mountChocolateDoom(container, ctx, mode, hintText) {
+function mountCrispyDoom(container, ctx, mode, hintText) {
   const wrap = document.createElement("div");
   wrap.className = "game-inner-col";
   wrap.style.width = "100%";
@@ -13,7 +13,7 @@ function mountChocolateDoom(container, ctx, mode, hintText) {
   iframe.style.border = "1px solid rgba(148, 163, 184, 0.25)";
   iframe.style.borderRadius = "10px";
   iframe.style.background = "#05070c";
-  iframe.src = `./doom-runner.html?mode=${encodeURIComponent(mode)}&v=6.5`;
+  iframe.src = `./doom-runner.html?mode=${encodeURIComponent(mode)}&v=6.6`;
   iframe.addEventListener("load", () => {
     try {
       iframe.focus();
@@ -26,14 +26,14 @@ function mountChocolateDoom(container, ctx, mode, hintText) {
   container.appendChild(wrap);
 
   ctx.setHint(hintText);
-  ctx.setStatus(mode === "doom2" ? "Chocolate Doom 1994 · DOOM 2" : "Chocolate Doom 1993 · DOOM 1");
+  ctx.setStatus(mode === "doom2" ? "Crispy DOOM 2 · 全视角+磁吸准星" : "Crispy DOOM 1 · 全视角+磁吸准星");
 
   return {
     reset() {
-      iframe.src = `./doom-runner.html?mode=${encodeURIComponent(mode)}&v=6.5&r=${Date.now()}`;
+      iframe.src = `./doom-runner.html?mode=${encodeURIComponent(mode)}&v=6.6&r=${Date.now()}`;
     },
     onNetStart() {
-      iframe.src = `./doom-runner.html?mode=${encodeURIComponent(mode)}&warp=1&v=6.5&r=${Date.now()}`;
+      iframe.src = `./doom-runner.html?mode=${encodeURIComponent(mode)}&warp=1&v=6.6&r=${Date.now()}`;
     },
     onNetAction() {},
     destroy() {
@@ -47,17 +47,17 @@ function mountChocolateDoom(container, ctx, mode, hintText) {
 
 export const GAMES_DOOM = {
   doom1_px: (container, ctx) =>
-    mountChocolateDoom(
+    mountCrispyDoom(
       container,
       ctx,
       "doom1",
-      "点击画面聚焦后：WASD/方向键移动 · F / 左键 / Ctrl 开火 · 空格 / E 开门 · Enter 进游戏（或点顶部「▶ 直进第一关」）"
+      "点击画面锁定鼠标：360°+上下自由环视 · 准星靠近怪物自动磁吸锁敌 · 左键/F开火 · WASD移动 · 滚轮切枪 · E/空格开门 · Esc释放"
     ),
   doom2_px: (container, ctx) =>
-    mountChocolateDoom(
+    mountCrispyDoom(
       container,
       ctx,
       "doom2",
-      "点击画面聚焦后：WASD/方向键移动 · F / 左键 / Ctrl 开火 · 空格 / E 开门（支持拖入或顶部导入正版 DOOM2.WAD）"
+      "点击画面锁定鼠标：360°+上下自由环视 · 准星靠近怪物自动磁吸锁敌 · 左键/F开火 · WASD移动 · 支持拖入正版 DOOM2.WAD"
     )
 };

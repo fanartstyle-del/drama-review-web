@@ -1,9 +1,11 @@
 Open-Source & Shareware Licenses for DOOM Engine Assets
 =========================================================
 
-1. Chocolate Doom (WebAssembly port)
+1. Crispy Doom 7.2 (WebAssembly port, customized for web freelook & aim-assist)
    - License: GNU General Public License v2.0 (GPLv2)
-   - Source: https://github.com/gabrielbotandev/doom-wasm (Chocolate Doom 3.x)
+   - Upstream Source: https://github.com/fabiangreffrath/crispy-doom (tag crispy-doom-7.2)
+   - Custom WASM bridge (src/doom/doom_web_assist.c & doom_web_assist.h) built
+     with Emscripten under GPLv2-compatible terms.
 
 2. DOOM Shareware v1.9 (doom1.wad)
    - MD5: f0cefca49926d00903cf57551d901abe (4,196,020 bytes)
