@@ -3,18 +3,17 @@ import {
   isBattleUnlocked,
   markBattleUnlocked,
   verifyBattlePass
-} from "./battle-auth.js?v=8.6";
-import { sfx } from "./battle-sfx.js?v=8.6";
-import { createBattleNet } from "./battle-net.js?v=8.6";
-import { createBattleSocial } from "./battle-social.js?v=8.6";
-import { SOLO_GAMES } from "./games-solo.js?v=8.6";
-import { MP_GAMES } from "./games-mp.js?v=8.6";
-import { GAMES_3D } from "./games-3d.js?v=8.6";
-import { GAMES_PIXEL } from "./games-pixel.js?v=8.6";
-import { GAMES_DOOM } from "./games-doom.js?v=8.6";
-import { VAMPIRE_GAMES } from "./games-vampire.js?v=8.6";
-import { OPENTTD_GAMES } from "./games-openttd.js?v=8.6";
-import { ROAD_RASH_GAMES } from "./games-roadrash.js?v=8.6";
+} from "./battle-auth.js?v=8.7";
+import { sfx } from "./battle-sfx.js?v=8.7";
+import { createBattleNet } from "./battle-net.js?v=8.7";
+import { createBattleSocial } from "./battle-social.js?v=8.7";
+import { SOLO_GAMES } from "./games-solo.js?v=8.7";
+import { MP_GAMES } from "./games-mp.js?v=8.7";
+import { GAMES_3D } from "./games-3d.js?v=8.7";
+import { GAMES_PIXEL } from "./games-pixel.js?v=8.7";
+import { GAMES_DOOM } from "./games-doom.js?v=8.7";
+import { VAMPIRE_GAMES } from "./games-vampire.js?v=8.7";
+import { OPENTTD_GAMES } from "./games-openttd.js?v=8.7";
 
 const BEST_KEY_PREFIX = "drama_battle_best_v1_";
 const CHAT_PREFS_KEY = "drama_battle_chat_prefs_v1";
@@ -47,9 +46,7 @@ const GAMES_CATALOG = [
   { id: "doom2_px", name: "毁灭战士 2 · 32关中文版", icon: "🔥", engine: "pixel", cats: ["3d", "pixel", "solo", "mp"], mp: true, maxPlayers: 2, keywords: "doom2 freedoom wad", desc: "全 32 关中文选关直通 + 状态栏中文覆盖！支持 2 人同图合作 / 死斗联机、全方位自由视角与磁吸准星！" },
   { id: "vampire_vs", name: "吸血鬼幸存者", icon: "🦇", engine: "pixel", cats: ["pixel", "solo", "mp"], mp: true, maxPlayers: 2, keywords: "vampire survivors", desc: "三大经典地图 + 6 职业 + 10 武器 10 超武进化 + 五连光柱宝箱抽奖 + 哥特配乐 + 双人同图合作复活！" },
   { id: "openttd_hd", name: "运输大亨豪华版 · 汉化高清版", icon: "🚂", engine: "pixel", cats: ["pixel", "solo", "puzzle"], mp: false, maxPlayers: 1, keywords: "openttd transport tycoon deluxe 运输大亨 模拟经营 铁路 高清 汉化", desc: "经典开源模拟经营神作 OpenTTD 网页原生版！内置官方简体中文 + 文泉驿高清矢量中文字体 + OpenGFX2 重制高清图形 + 150% HiDPI 高清界面缩放与原版爵士配乐，支持本地永久存档！" },
-  { id: "road_rash", name: "暴力摩托 · 狂飙格斗版", icon: "🏍️", engine: "3d", cats: ["3d", "pixel", "solo", "mp"], mp: true, maxPlayers: 2, keywords: "road rash 暴力摩托 摩托 赛车 格斗 铁链 交警 怀旧", desc: "经典伪3D起伏公路摩托格斗飙车！支持挥拳/飞脚踹车/夺取铁链撬棍、躲避交警追捕、5大公路赛道、车库买车升级与双人跨网同场竞速！" },
-  // 5 真 3D 立体游戏
-  { id: "doom3d", name: "3D 迷宫射击", icon: "🔫", engine: "3d", cats: ["3d", "solo", "mp"], mp: true, maxPlayers: 2, keywords: "fps wolf3d", desc: "真光线投射 3D 第一人称迷宫射击，立体怪潮 + 雷达小地图，支持联机击杀对决！" },
+  // 真 3D 立体游戏
   { id: "tunnel3d", name: "3D 赛博极速隧道", icon: "🚀", engine: "3d", cats: ["3d", "solo", "mp"], mp: true, maxPlayers: 2, desc: "3D 透视旋转光环隧道极速穿行，收集蓝色晶体并刷新跨网极速记录！" },
   { id: "stack3d", name: "3D 立体叠叠乐", icon: "🏗️", engine: "3d", cats: ["3d", "solo", "mp"], mp: true, maxPlayers: 2, desc: "等轴测 3D 三面受光彩虹高塔，精准落块触发完美扩宽连击与高度对决！" },
   { id: "racer3d", name: "3D 复古霓虹赛车", icon: "🏎️", engine: "3d", cats: ["3d", "solo", "mp"], mp: true, maxPlayers: 2, keywords: "outrun racing", desc: "经典街机伪 3D 弯道竞速，按 Shift 氮气冲刺飙到 320 公里/时，闪避霓虹车流！" },
@@ -77,7 +74,6 @@ const GAME_ROLE_TIPS = {
   doom1_px: "全神贯注清理火星恶魔潮 · 实时比拼击杀与通关积分！",
   doom2_px: "双管超级霰弹已上膛！全速推进地狱关卡挑战首领！",
   vampire_vs: "双人真同图合作割草！共享经验条升级，倒地后靠近队友墓碑可原地救援复活！",
-  road_rash: "双人同赛道狂飙竞速！公路上可实时看见好友幽灵重机，比拼冲线名次与击倒赏金！",
   snake: "房主操控左侧🔵蓝蛇 · 好友操控右侧🔴红蛇，抢吃黄金果！",
   gomoku: "房主执⚫黑子先手 · 好友执⚪白子后手，五连即胜！",
   pong: "房主守左侧🔵蓝拍 · 好友守右侧🔴红拍，7分决胜！",
@@ -812,7 +808,7 @@ async function openGame(gameId) {
 
   net?.updateProfile({ gameId });
 
-  const mountFn = ROAD_RASH_GAMES[gameId] || OPENTTD_GAMES[gameId] || VAMPIRE_GAMES[gameId] || GAMES_DOOM[gameId] || GAMES_3D[gameId] || GAMES_PIXEL[gameId] || MP_GAMES[gameId] || SOLO_GAMES[gameId];
+  const mountFn = OPENTTD_GAMES[gameId] || VAMPIRE_GAMES[gameId] || GAMES_DOOM[gameId] || GAMES_3D[gameId] || GAMES_PIXEL[gameId] || MP_GAMES[gameId] || SOLO_GAMES[gameId];
   const ctx = {
     sfx,
     net,
