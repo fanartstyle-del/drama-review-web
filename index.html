@@ -7,7 +7,7 @@
 <title>短剧实时听译审片台 · 纯浏览器网页版</title>
 <link rel="icon" type="image/svg+xml" href="./icon.svg">
 <link rel="manifest" href="./manifest.json">
-<link rel="stylesheet" href="./styles.css?v=7.4">
+<link rel="stylesheet" href="./styles.css?v=7.5">
 </head>
 <body>
 <div id="drama-review-app">
@@ -688,6 +688,16 @@
               <option value="append_ep">➕ 全部按集号（EP01/EP02...）追加新建时间线</option>
             </select>
           </label>
+          <div id="jy-batch-restart-box" class="jy-batch-restart-box active">
+            <label class="chk" title="开启后批量写入前自动安全关闭剪映，全部集数写完后自动重开剪映刷新草稿时间线">
+              <input type="checkbox" id="jy-batch-auto-restart" checked>
+              <span>⚡ 批量导入自动重启剪映（关闭剪映 → 批量写入/替换 → 自动重开）</span>
+            </label>
+            <div class="jy-batch-restart-foot">
+              <span id="jy-batch-restart-status" class="jy-banner-sub">检测本机剪映桥接状态中...</span>
+              <button type="button" id="btn-jy-batch-reopen" title="立即重启并唤起本机剪映专业版刷新草稿">🔄 重启/唤起剪映</button>
+            </div>
+          </div>
           <div class="jy-field-hint">右侧可逐集核对或手动指定每集要写入的目标时间线。</div>
         </div>
 
@@ -1119,6 +1129,6 @@
   </div>
 </div>
 
-<script type="module" src="./js/app.js?v=7.4"></script>
+<script type="module" src="./js/app.js?v=7.5"></script>
 </body>
 </html>

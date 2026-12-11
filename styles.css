@@ -1659,6 +1659,33 @@ kbd.sc-kbd {
   background: rgba(245, 158, 11, 0.12);
   color: var(--warn);
 }
+.jy-batch-restart-box {
+  margin: 6px 0;
+  padding: 7px 9px;
+  border-radius: 7px;
+  border: 1px dashed rgba(148, 163, 184, 0.35);
+  background: rgba(148, 163, 184, 0.06);
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+.jy-batch-restart-box.active {
+  border-style: solid;
+  border-color: rgba(46, 204, 113, 0.5);
+  background: rgba(46, 204, 113, 0.09);
+}
+.jy-batch-restart-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.jy-batch-restart-foot button {
+  padding: 2px 8px;
+  font-size: 11px;
+}
 .jy-summary-bar {
   font-size: 11.5px;
   color: var(--text);

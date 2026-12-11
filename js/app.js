@@ -5425,6 +5425,10 @@ const jyBatchEpCountEl = document.getElementById("jy-batch-ep-count");
 const jySingleTlSectionEl = document.getElementById("jy-single-tl-section");
 const jyBatchTlSectionEl = document.getElementById("jy-batch-tl-section");
 const jyBatchMapModeEl = document.getElementById("jy-batch-map-mode");
+const jyBatchRestartBoxEl = document.getElementById("jy-batch-restart-box");
+const jyBatchAutoRestartEl = document.getElementById("jy-batch-auto-restart");
+const jyBatchRestartStatusEl = document.getElementById("jy-batch-restart-status");
+const btnJyBatchReopen = document.getElementById("btn-jy-batch-reopen");
 const jySingleClipsPaneEl = document.getElementById("jy-single-clips-pane");
 const jyBatchEpsPaneEl = document.getElementById("jy-batch-eps-pane");
 const jyBatchSummaryEl = document.getElementById("jy-batch-summary");
@@ -5786,8 +5790,31 @@ async function refreshJianyingHealth(preferredProj = "", { timeoutMs = 4500 } = 
     renderJyBatchEpList();
   }
   updateJyRunExportButtonText();
+  syncJyBatchRestartUi();
   updateLocalAsrHint();
   return res;
+}
+
+function syncJyBatchRestartUi() {
+  const checked = Boolean(jyBatchAutoRestartEl && jyBatchAutoRestartEl.checked);
+  const online = Boolean(jyHealthData && jyHealthData.online);
+  if (jyBatchRestartBoxEl) {
+    jyBatchRestartBoxEl.classList.toggle("active", checked);
+  }
+  if (btnJyBatchReopen) {
+    btnJyBatchReopen.hidden = !online;
+  }
+  if (jyBatchRestartStatusEl) {
+    if (online) {
+      jyBatchRestartStatusEl.textContent = checked
+        ? "🟢 桥接在线：批量写入前自动关闭剪映，写完自动重启刷新"
+        : "⏸ 已关闭自动重启：将静默写入（若剪映正打开此工程需退回首页刷新）";
+    } else {
+      jyBatchRestartStatusEl.textContent = checked
+        ? "⚪ 未连桥接：直写时跳过重启（如需自动关闭并重开剪映请先启动本机桥接）"
+        : "⚪ 当前未连桥接：请退回剪映首页后再批量直写";
+    }
+  }
 }
 
 function updateJyRunExportButtonText() {
@@ -5837,6 +5864,7 @@ function setJyExportMode(mode) {
   if (jyBatchEpsPaneEl) jyBatchEpsPaneEl.hidden = !isBatch || isRender;
   if (btnJyOfflineZip) btnJyOfflineZip.hidden = isRender;
   updateJyRunExportButtonText();
+  syncJyBatchRestartUi();
   if (jyExportMode !== "render") updateJyProjectAndDupHints();
 
   if (isRender) {
@@ -6092,6 +6120,7 @@ function persistJyModalSettings() {
     excludeFlagged: jyExcludeFlaggedEl.checked,
     excludeUnresolved: jyExcludeUnresolvedEl.checked,
     autoRefreshJianying: jyAutoRefreshEl ? jyAutoRefreshEl.checked : true,
+    batchAutoRestart: jyBatchAutoRestartEl ? jyBatchAutoRestartEl.checked : true,
     autoAudio: jyAutoAudioEl ? jyAutoAudioEl.checked : false,
     replaceExistingTimeline: isJyReplaceExistingEnabled(),
     mediaRoot: jyMediaRootEl.value.trim()
@@ -6253,12 +6282,19 @@ function openJianyingModal() {
   jyExcludeFlaggedEl.checked = saved.excludeFlagged !== false;
   jyExcludeUnresolvedEl.checked = Boolean(saved.excludeUnresolved);
   if (jyAutoRefreshEl) jyAutoRefreshEl.checked = saved.autoRefreshJianying !== false;
+  if (jyBatchAutoRestartEl) {
+    const defBatchRestart = saved.batchAutoRestart !== undefined
+      ? Boolean(saved.batchAutoRestart)
+      : (saved.autoRefreshJianying !== false);
+    jyBatchAutoRestartEl.checked = defBatchRestart;
+  }
   if (jyAutoAudioEl) jyAutoAudioEl.checked = Boolean(saved.autoAudio);
   if (jyReplaceExistingEl) jyReplaceExistingEl.checked = Boolean(saved.replaceExistingTimeline);
   if (jyBatchMapModeEl) {
     jyBatchMapModeEl.value = saved.replaceExistingTimeline ? "smart_replace" : "smart_empty";
   }
   syncJyReplaceToggleUi();
+  syncJyBatchRestartUi();
   jyMediaRootEl.value = saved.mediaRoot || "";
   jyResultBoxEl.hidden = true;
   jyResultBoxEl.innerHTML = "";
@@ -7314,8 +7350,39 @@ if (jyTimelineSelectEl) {
 });
 if (jyAutoRefreshEl) {
   jyAutoRefreshEl.onchange = () => {
+    if (!jyAutoRefreshEl.checked && jyBatchAutoRestartEl) {
+      jyBatchAutoRestartEl.checked = false;
+    }
+    syncJyBatchRestartUi();
     persistJyModalSettings();
     updateJyProjectAndDupHints();
+  };
+}
+if (jyBatchAutoRestartEl) {
+  jyBatchAutoRestartEl.onchange = () => {
+    if (jyBatchAutoRestartEl.checked && jyAutoRefreshEl) {
+      jyAutoRefreshEl.checked = true;
+    }
+    syncJyBatchRestartUi();
+    persistJyModalSettings();
+    updateJyProjectAndDupHints();
+  };
+}
+if (btnJyBatchReopen) {
+  btnJyBatchReopen.onclick = async () => {
+    btnJyBatchReopen.disabled = true;
+    const orig = btnJyBatchReopen.textContent;
+    btnJyBatchReopen.textContent = "⏳ 重启中...";
+    try {
+      await reopenJianyingViaBridge({ restart: true });
+      showOsd("🎬 已重启并唤起剪映专业版");
+      setTimeout(() => refreshJianyingHealth(), 800);
+    } catch (e) {
+      showOsd(`⚠️ ${(e && e.message) || e}`);
+    } finally {
+      btnJyBatchReopen.disabled = false;
+      btnJyBatchReopen.textContent = orig;
+    }
   };
 }
 [jyExcludeFlaggedEl, jyExcludeUnresolvedEl].forEach((el) => {
@@ -7585,11 +7652,15 @@ btnJyRunExport.onclick = async () => {
       let res;
       if (bridgeOnline) {
         const chosen = collectBatchChoices();
+        const batchRestartOn = Boolean(jyBatchAutoRestartEl && jyBatchAutoRestartEl.checked);
+        const effAutoRefresh = Boolean(autoRefreshFlag || batchRestartOn);
         const batchJobId = `jy-batch-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
         startJyProgressPolling(batchJobId, `⏳ 正在并行校验 ${chosen.length} 集素材时长...`);
-        jyResultBoxEl.textContent = autoRefreshFlag
-          ? `⏳ 正在批量写入 ${chosen.length} 集到《${effectiveProjName}》（若工程打开中将自动关闭并重开剪映）...`
-          : `⏳ 正在批量写入 ${chosen.length} 集到剪映工程《${effectiveProjName}》（并行 ffprobe 对齐时间轴）...`;
+        jyResultBoxEl.textContent = batchRestartOn
+          ? `⏳ 正在批量写入 ${chosen.length} 集到《${effectiveProjName}》（将自动安全关闭剪映 → 批量写入 → 自动重启剪映）...`
+          : (effAutoRefresh
+            ? `⏳ 正在批量写入 ${chosen.length} 集到《${effectiveProjName}》（若工程打开中将自动关闭并重开剪映）...`
+            : `⏳ 正在批量写入 ${chosen.length} 集到剪映工程《${effectiveProjName}》（并行 ffprobe 对齐时间轴）...`);
 
         res = await exportBatchViaJianyingBridge({
           jobId: batchJobId,
@@ -7599,7 +7670,8 @@ btnJyRunExport.onclick = async () => {
           duplicatePolicy: jyDupPolicyEl.value,
           aspectRatio: jyAspectEl.value,
           stripTrailingPeriod: jyStripPeriodEl.checked,
-          autoRefreshJianying: autoRefreshFlag,
+          autoRefreshJianying: effAutoRefresh,
+          forceRestartJianying: batchRestartOn,
           autoAudio: Boolean(jyAutoAudioEl && jyAutoAudioEl.checked),
           mediaRoot: jyMediaRootEl.value.trim(),
           asrLang: asrLangSel.value === "auto" ? "es" : asrLangSel.value,
