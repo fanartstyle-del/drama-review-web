@@ -1,0 +1,16 @@
+Open-Source & Shareware Licenses for DOOM Engine Assets
+=========================================================
+
+1. Chocolate Doom (WebAssembly port)
+   - License: GNU General Public License v2.0 (GPLv2)
+   - Source: https://github.com/gabrielbotandev/doom-wasm (Chocolate Doom 3.x)
+
+2. DOOM Shareware v1.9 (doom1.wad)
+   - MD5: f0cefca49926d00903cf57551d901abe (4,196,020 bytes)
+   - Freely distributable official Episode 1 shareware IWAD by id Software.
+
+3. Freedoom: Phase 2 v0.13.0 (freedoom2.wad)
+   - License: BSD 3-Clause License
+   - Source: https://github.com/freedoom/freedoom
+   - Full 32-level open-source DOOM II compatible IWAD. Commercial DOOM2.WAD
+     is not bundled; players owning DOOM2.WAD can load it locally in-browser.

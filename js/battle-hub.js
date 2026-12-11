@@ -3,15 +3,15 @@ import {
   isBattleUnlocked,
   markBattleUnlocked,
   verifyBattlePass
-} from "./battle-auth.js?v=6.3";
-import { sfx } from "./battle-sfx.js?v=6.3";
-import { createBattleNet } from "./battle-net.js?v=6.3";
-import { createBattleSocial } from "./battle-social.js?v=6.3";
-import { SOLO_GAMES } from "./games-solo.js?v=6.3";
-import { MP_GAMES } from "./games-mp.js?v=6.3";
-import { GAMES_3D } from "./games-3d.js?v=6.3";
-import { GAMES_PIXEL } from "./games-pixel.js?v=6.3";
-import { GAMES_DOOM } from "./games-doom.js?v=6.3";
+} from "./battle-auth.js?v=6.4";
+import { sfx } from "./battle-sfx.js?v=6.4";
+import { createBattleNet } from "./battle-net.js?v=6.4";
+import { createBattleSocial } from "./battle-social.js?v=6.4";
+import { SOLO_GAMES } from "./games-solo.js?v=6.4";
+import { MP_GAMES } from "./games-mp.js?v=6.4";
+import { GAMES_3D } from "./games-3d.js?v=6.4";
+import { GAMES_PIXEL } from "./games-pixel.js?v=6.4";
+import { GAMES_DOOM } from "./games-doom.js?v=6.4";
 
 const BEST_KEY_PREFIX = "drama_battle_best_v1_";
 const CHAT_PREFS_KEY = "drama_battle_chat_prefs_v1";
@@ -40,8 +40,8 @@ let chatPrefs = loadChatPrefs();
 
 const GAMES_CATALOG = [
   // 像素经典 DOOM 1 & DOOM 2（置顶展示）
-  { id: "doom1_px", name: "毁灭战士 1 · 像素版", icon: "🔫", engine: "pixel", cats: ["3d", "pixel", "solo", "mp"], mp: true, maxPlayers: 2, desc: "320×200 原生像素纹理光线投射 FPS！含火星 E1M1~E1M3、散弹枪、爆炸油桶与经典硬汉状态栏！" },
-  { id: "doom2_px", name: "毁灭战士 2 · 像素版", icon: "🔥", engine: "pixel", cats: ["3d", "pixel", "solo", "mp"], mp: true, maxPlayers: 2, desc: "像素地狱篇章！标配双管超级霰弹枪+火箭筒+等离子枪，激战骷髅兵、肥魔与机械魔王 Boss！" },
+  { id: "doom1_px", name: "毁灭战士 1 · 1993 原版", icon: "🔫", engine: "pixel", cats: ["3d", "pixel", "solo", "mp"], mp: true, maxPlayers: 2, desc: "正宗 1993 原版 Chocolate Doom WASM + 官方共享版 doom1.wad！完整收录 E1M1~E1M9 原味标题、音效与贴图！" },
+  { id: "doom2_px", name: "毁灭战士 2 · 1994 原版引擎", icon: "🔥", engine: "pixel", cats: ["3d", "pixel", "solo", "mp"], mp: true, maxPlayers: 2, desc: "1994 原版 Chocolate Doom 引擎！内置开源 32 关 Freedoom 2，并支持拖入正版 DOOM2.WAD 一键畅玩原版！" },
   // 5 真 3D 立体游戏
   { id: "doom3d", name: "3D 迷宫射击", icon: "🔫", engine: "3d", cats: ["3d", "solo", "mp"], mp: true, maxPlayers: 2, desc: "真光线投射 3D 第一人称迷宫 FPS，Z-Buffer 立体怪潮 + 雷达，支持联机击杀 PK！" },
   { id: "tunnel3d", name: "3D 赛博极速隧道", icon: "🚀", engine: "3d", cats: ["3d", "solo", "mp"], mp: true, maxPlayers: 2, desc: "3D 透视旋转光环隧道极速穿行，收集蓝色晶体并刷新跨网极速记录！" },

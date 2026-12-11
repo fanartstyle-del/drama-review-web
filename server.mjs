@@ -15,7 +15,11 @@ const MIME = {
   ".svg": "image/svg+xml",
   ".png": "image/png",
   ".vtt": "text/vtt; charset=utf-8",
-  ".srt": "text/plain; charset=utf-8"
+  ".srt": "text/plain; charset=utf-8",
+  ".wasm": "application/wasm",
+  ".gz": "application/octet-stream",
+  ".wad": "application/octet-stream",
+  ".data": "application/octet-stream"
 };
 
 function parsePort() {

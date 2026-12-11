@@ -1,0 +1,405 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Chocolate DOOM 1993/1994 原版引擎</title>
+<style>
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  html, body {
+    margin: 0;
+    padding: 0;
+    width: 100%;
+    height: 100%;
+    background: #060911;
+    color: #e2e8f0;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+  }
+  .runner-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 7px 10px;
+    background: #0f172a;
+    border-bottom: 1px solid rgba(148, 163, 184, 0.22);
+    flex-wrap: wrap;
+    font-size: 12px;
+  }
+  .bar-left, .bar-right {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+  .status-pill {
+    padding: 2px 9px;
+    border-radius: 999px;
+    font-weight: 700;
+    background: rgba(56, 189, 248, 0.16);
+    color: #7dd3fc;
+    border: 1px solid rgba(56, 189, 248, 0.35);
+  }
+  .status-pill.ok {
+    background: rgba(34, 197, 94, 0.16);
+    color: #4ade80;
+    border-color: rgba(34, 197, 94, 0.4);
+  }
+  .status-pill.err {
+    background: rgba(239, 68, 68, 0.18);
+    color: #fca5a5;
+    border-color: rgba(239, 68, 68, 0.45);
+  }
+  button, .upload-label {
+    background: #1e293b;
+    color: #e2e8f0;
+    border: 1px solid rgba(148, 163, 184, 0.32);
+    border-radius: 7px;
+    padding: 4px 9px;
+    font-size: 11.5px;
+    font-weight: 600;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+  }
+  button:hover, .upload-label:hover {
+    border-color: #38bdf8;
+    background: #273449;
+  }
+  .upload-label {
+    background: rgba(234, 179, 8, 0.14);
+    border-color: rgba(250, 204, 21, 0.4);
+    color: #fde047;
+  }
+  .upload-label input { display: none; }
+  .stage-wrap {
+    position: relative;
+    flex: 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 6px;
+    background: radial-gradient(circle at center, #130b0f, #05070c);
+    min-height: 0;
+  }
+  #doom-canvas {
+    width: auto;
+    height: 100%;
+    max-width: 100%;
+    max-height: 100%;
+    aspect-ratio: 4 / 3;
+    background: #000;
+    border: 1px solid rgba(148, 163, 184, 0.25);
+    border-radius: 6px;
+    image-rendering: pixelated;
+    image-rendering: crisp-edges;
+    outline: none;
+    cursor: crosshair;
+  }
+  .boot-overlay {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    background: rgba(5, 8, 16, 0.85);
+    pointer-events: none;
+    font-size: 13px;
+    color: #bae6fd;
+  }
+  .boot-overlay[hidden] { display: none !important; }
+  .drop-mask {
+    position: absolute;
+    inset: 8px;
+    border: 2px dashed #facc15;
+    border-radius: 10px;
+    background: rgba(15, 23, 42, 0.85);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 15px;
+    font-weight: 700;
+    color: #fde047;
+    pointer-events: none;
+  }
+  .drop-mask[hidden] { display: none !important; }
+  .runner-foot {
+    padding: 5px 10px;
+    background: #0b1120;
+    border-top: 1px solid rgba(148, 163, 184, 0.16);
+    font-size: 11px;
+    color: #94a3b8;
+    text-align: center;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+</style>
+</head>
+<body>
+  <div class="runner-bar">
+    <div class="bar-left">
+      <span id="status-pill" class="status-pill">正在启动引擎...</span>
+      <span id="wad-badge" style="color:#cbd5e1;font-weight:600">DOOM</span>
+    </div>
+    <div class="bar-right">
+      <label class="upload-label" title="如果你有正版 DOOM.WAD 或 DOOM2.WAD，可点此导入，永久保存在浏览器中">
+        📂 <span id="upload-text">导入正版 WAD</span>
+        <input type="file" id="wad-file-input" accept=".wad,.iwad">
+      </label>
+      <button type="button" id="btn-clear-wad" hidden>↺ 恢复内置</button>
+      <button type="button" id="btn-pointer">🎯 锁鼠标</button>
+      <button type="button" id="btn-fullscreen">⛶ 全屏</button>
+      <button type="button" id="btn-restart">🔄 重启</button>
+    </div>
+  </div>
+
+  <div class="stage-wrap" id="stage-wrap">
+    <canvas id="doom-canvas" width="320" height="200" tabindex="0"></canvas>
+    <div id="boot-overlay" class="boot-overlay">
+      <strong id="boot-title">正在装载 1993 Chocolate Doom WASM 引擎...</strong>
+      <span id="boot-sub" style="font-size:12px;color:#94a3b8">首次加载正在解压游戏资源</span>
+    </div>
+    <div id="drop-mask" class="drop-mask" hidden>松手即可导入本地 .WAD 文件并立刻启动！</div>
+  </div>
+
+  <div id="runner-foot" class="runner-foot">
+    操作：方向键 / WASD 移动 · Ctrl 或鼠标左键开火 · 空格开门/确认 · Shift 疾跑 · 1~7 切枪 · Tab 地图 · Esc 菜单（支持直接拖入 DOOM.WAD / DOOM2.WAD）
+  </div>
+
+<script type="module">
+const params = new URLSearchParams(location.search);
+const mode = params.get("mode") === "doom2" ? "doom2" : "doom1";
+const DB_NAME = "drama_doom_custom_wads_v1";
+const STORE = "wads";
+
+const CONFIG_CFG = [
+  "fullscreen 0",
+  "window_width 320",
+  "window_height 200",
+  "grabmouse 0",
+  "use_mouse 1",
+  "key_right 77",
+  "key_left 75",
+  "key_up 17",
+  "key_down 31",
+  "key_strafeleft 30",
+  "key_straferight 32",
+  "key_fire 29",
+  "key_use 57",
+  "key_speed 42",
+  "snd_musicdevice 0",
+  "snd_sfxdevice 3"
+].join("\n");
+
+const EXTRA_CFG = [
+  "smooth_pixel_scaling 0",
+  "force_software_renderer 1"
+].join("\n");
+
+const statusPill = document.getElementById("status-pill");
+const wadBadge = document.getElementById("wad-badge");
+const uploadText = document.getElementById("upload-text");
+const wadInput = document.getElementById("wad-file-input");
+const btnClearWad = document.getElementById("btn-clear-wad");
+const btnPointer = document.getElementById("btn-pointer");
+const btnFullscreen = document.getElementById("btn-fullscreen");
+const btnRestart = document.getElementById("btn-restart");
+const stageWrap = document.getElementById("stage-wrap");
+const canvas = document.getElementById("doom-canvas");
+const bootOverlay = document.getElementById("boot-overlay");
+const bootTitle = document.getElementById("boot-title");
+const bootSub = document.getElementById("boot-sub");
+const dropMask = document.getElementById("drop-mask");
+const runnerFoot = document.getElementById("runner-foot");
+
+uploadText.textContent = mode === "doom2" ? "导入本地 DOOM2.WAD" : "导入本地 DOOM.WAD";
+if (mode === "doom2") {
+  runnerFoot.textContent = "已加载 DOOM 2 原版引擎(内置开源 Freedoom2 32关) · 也可拖入或点击右上角导入正版 DOOM2.WAD · Ctrl/左键开火 · 空格开门 · Tab地图";
+} else {
+  runnerFoot.textContent = "已加载 1993 原版 DOOM 1 引擎 + 官方共享版 doom1.wad (E1M1~E1M9 原汁原味) · Ctrl/左键开火 · 空格开门 · Esc 菜单";
+}
+
+function openDb() {
+  return new Promise((resolve, reject) => {
+    const req = indexedDB.open(DB_NAME, 1);
+    req.onupgradeneeded = () => {
+      if (!req.result.objectStoreNames.contains(STORE)) req.result.createObjectStore(STORE);
+    };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+}
+
+async function loadSavedWad(key) {
+  try {
+    const db = await openDb();
+    return await new Promise((resolve) => {
+      const tx = db.transaction(STORE, "readonly");
+      const r = tx.objectStore(STORE).get(key);
+      r.onsuccess = () => resolve(r.result || null);
+      r.onerror = () => resolve(null);
+    });
+  } catch { return null; }
+}
+
+async function saveCustomWad(key, name, bytes) {
+  const db = await openDb();
+  await new Promise((resolve, reject) => {
+    const tx = db.transaction(STORE, "readwrite");
+    tx.objectStore(STORE).put({ name, bytes }, key);
+    tx.oncomplete = resolve;
+    tx.onerror = () => reject(tx.error);
+  });
+}
+
+async function deleteCustomWad(key) {
+  const db = await openDb();
+  await new Promise((resolve) => {
+    const tx = db.transaction(STORE, "readwrite");
+    tx.objectStore(STORE).delete(key);
+    tx.oncomplete = resolve;
+    tx.onerror = resolve;
+  });
+}
+
+async function fetchGzWad(url) {
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(`资源下载失败 HTTP ${res.status}`);
+  if (typeof DecompressionStream !== "undefined" && res.body) {
+    const ds = new DecompressionStream("gzip");
+    const ab = await new Response(res.body.pipeThrough(ds)).arrayBuffer();
+    return new Uint8Array(ab);
+  }
+  throw new Error("当前浏览器不支持 DecompressionStream gzip 解压");
+}
+
+function setStatus(txt, tone = "") {
+  statusPill.textContent = txt;
+  statusPill.className = "status-pill" + (tone ? " " + tone : "");
+}
+
+function ensureDir(fs, p) {
+  try { fs.mkdir(p); } catch {}
+}
+
+async function bootDoom() {
+  bootOverlay.hidden = false;
+  setStatus("正在准备资产...");
+  try {
+    const saved = await loadSavedWad(mode);
+    let iwadName;
+    let iwadBytes;
+
+    if (saved && saved.bytes) {
+      iwadName = String(saved.name || (mode === "doom2" ? "doom2.wad" : "doom.wad")).replace(/[^a-zA-Z0-9._-]/g, "_");
+      iwadBytes = saved.bytes instanceof Uint8Array ? saved.bytes : new Uint8Array(saved.bytes);
+      btnClearWad.hidden = false;
+      wadBadge.textContent = `正版自导入: ${iwadName}`;
+      bootTitle.textContent = `正在启动 ${iwadName}...`;
+      bootSub.textContent = "已从浏览器本地库读取自定义 IWAD";
+    } else {
+      btnClearWad.hidden = true;
+      const gzUrl = mode === "doom2" ? "./assets/doom/freedoom2.wad.gz" : "./assets/doom/doom1.wad.gz";
+      iwadName = mode === "doom2" ? "freedoom2.wad" : "doom1.wad";
+      wadBadge.textContent = mode === "doom2" ? "DOOM 2 引擎 · Freedoom 2 (32关)" : "1993 原版 DOOM 1 (Shareware v1.9)";
+      bootTitle.textContent = mode === "doom2" ? "正在加载 DOOM 2 原版引擎..." : "正在加载 1993 原版 DOOM 1...";
+      bootSub.textContent = "正在下载并解压 WAD 资源，稍后自动进入...";
+      iwadBytes = await fetchGzWad(gzUrl);
+    }
+
+    setStatus("启动 WASM...");
+    const { default: createDoomModule } = await import("./assets/doom/chocolate-doom.js?v=6.4");
+    const runtimePath = `/iwads/${iwadName}`;
+    const args = [
+      "-window",
+      "-iwad", runtimePath,
+      "-savedir", "/savegames",
+      "-config", "/config/default.cfg",
+      "-extraconfig", "/config/chocolate-doom.cfg"
+    ];
+
+    const mod = await createDoomModule({
+      canvas,
+      keyboardListeningElement: canvas,
+      locateFile: (p) => `./assets/doom/${p}`,
+      noInitialRun: true,
+      onAbort: (reason) => {
+        setStatus("引擎异常中止", "err");
+        bootOverlay.hidden = false;
+        bootTitle.textContent = "WASM 引擎异常";
+        bootSub.textContent = String(reason || "Abort");
+      },
+      preRun: [
+        (m) => {
+          ensureDir(m.FS, "/config");
+          ensureDir(m.FS, "/iwads");
+          ensureDir(m.FS, "/savegames");
+          m.FS.writeFile("/config/default.cfg", CONFIG_CFG + "\n");
+          m.FS.writeFile("/config/chocolate-doom.cfg", EXTRA_CFG + "\n");
+          m.FS.writeFile(runtimePath, iwadBytes);
+        }
+      ],
+      print: (t) => console.log("[DOOM]", t),
+      printErr: (t) => console.warn("[DOOM]", t)
+    });
+
+    try {
+      mod.callMain(args);
+    } catch (e) {
+      const msg = String(e || "");
+      if (!msg.includes("unwind") && !msg.includes("SimulateInfiniteLoop")) throw e;
+    }
+
+    bootOverlay.hidden = true;
+    setStatus("1993 原版运行中", "ok");
+    canvas.focus();
+  } catch (err) {
+    setStatus("启动失败", "err");
+    bootOverlay.hidden = false;
+    bootTitle.textContent = "启动失败";
+    bootSub.textContent = err?.message || String(err);
+    console.error("[DOOM BOOT ERROR]", err);
+  }
+}
+
+async function importWadFile(file) {
+  if (!file) return;
+  if (!/\.(wad|iwad)$/i.test(file.name)) {
+    alert("请选择 .wad 或 .iwad 后缀的毁灭战士资源文件（例如 DOOM.WAD / DOOM2.WAD）");
+    return;
+  }
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  await saveCustomWad(mode, file.name, bytes);
+  location.reload();
+}
+
+wadInput.addEventListener("change", (e) => importWadFile(e.target.files?.[0]));
+btnClearWad.addEventListener("click", async () => {
+  await deleteCustomWad(mode);
+  location.reload();
+});
+btnRestart.addEventListener("click", () => location.reload());
+btnPointer.addEventListener("click", () => { canvas.requestPointerLock?.(); canvas.focus(); });
+btnFullscreen.addEventListener("click", () => { stageWrap.requestFullscreen?.(); canvas.focus(); });
+canvas.addEventListener("click", () => canvas.focus());
+
+stageWrap.addEventListener("dragover", (e) => { e.preventDefault(); dropMask.hidden = false; });
+stageWrap.addEventListener("dragleave", () => { dropMask.hidden = true; });
+stageWrap.addEventListener("drop", (e) => {
+  e.preventDefault();
+  dropMask.hidden = true;
+  importWadFile(e.dataTransfer?.files?.[0]);
+});
+
+bootDoom();
+</script>
+</body>
+</html>
