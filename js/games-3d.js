@@ -75,6 +75,7 @@ function mountDoom3D(container, ctx) {
   }
 
   function shoot() {
+    if (ctx.isPaused?.()) return;
     if (over) { resetGame(); return; }
     if (flashTimer > 0) return;
     flashTimer = 8;
@@ -125,7 +126,7 @@ function mountDoom3D(container, ctx) {
   }
 
   function step() {
-    if (over) return;
+    if (ctx.isPaused?.() || over) return;
     if (flashTimer > 0) flashTimer--;
     if (hurtTimer > 0) hurtTimer--;
 
@@ -164,6 +165,7 @@ function mountDoom3D(container, ctx) {
           over = true;
           ctx.sfx.play("lose");
           ctx.setStatus(`阵亡！波次 ${wave} · 最终分 ${score}`);
+          ctx.reportPkState?.({ score, over: true }, true);
         } else {
           ctx.setStatus(`波次 ${wave} · HP ${Math.ceil(hp)} · 得分 ${score}`);
         }
@@ -320,12 +322,13 @@ function mountDoom3D(container, ctx) {
   }
 
   const onKD = (e) => {
+    if (ctx.isPaused?.()) return;
     if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", " "].includes(e.key)) e.preventDefault();
     keys[e.key] = true;
     if (e.key === " ") shoot();
   };
   const onKU = (e) => { keys[e.key] = false; };
-  const onDown = (e) => { dragging = true; lastDragX = e.clientX; shoot(); };
+  const onDown = (e) => { if (ctx.isPaused?.()) return; dragging = true; lastDragX = e.clientX; shoot(); };
   const onMove = (e) => {
     if (!dragging) return;
     pa += (e.clientX - lastDragX) * 0.008;
@@ -402,7 +405,7 @@ function mountTunnel3D(container, ctx) {
   }
 
   function step() {
-    if (over) return;
+    if (ctx.isPaused?.() || over) return;
     if (keys.ArrowLeft || keys.a || keys.A) shipA += 0.07;
     if (keys.ArrowRight || keys.d || keys.D) shipA -= 0.07;
     speed = Math.min(0.24, speed + 0.000045);
@@ -419,6 +422,7 @@ function mountTunnel3D(container, ctx) {
           over = true;
           ctx.sfx.play("lose");
           ctx.setStatus(`撞毁！最终里程 ${score}`);
+          ctx.reportPkState?.({ score, over: true }, true);
         }
       }
     }
@@ -530,8 +534,9 @@ function mountTunnel3D(container, ctx) {
     const my = ((e.clientY - rect.top) / rect.height) * H - H / 2;
     shipA = Math.atan2(my, mx);
   };
-  const onDown = () => { if (over) resetGame(); };
+  const onDown = () => { if (!ctx.isPaused?.() && over) resetGame(); };
   const onKD = (e) => {
+    if (ctx.isPaused?.()) return;
     keys[e.key] = true;
     if (over && e.key === " ") { e.preventDefault(); resetGame(); }
   };
@@ -665,6 +670,7 @@ function mountStack3D(container, ctx) {
       over = true;
       ctx.sfx.play("lose");
       ctx.setStatus(`倒塌！最终堆高 ${score} 层`);
+      ctx.reportPkState?.({ score, over: true }, true);
       return;
     }
 
@@ -704,6 +710,7 @@ function mountStack3D(container, ctx) {
 
   function step() {
     camY += (targetCamY - camY) * 0.12;
+    if (ctx.isPaused?.()) return;
     if (active && !over) {
       active[active.axis] += active.dir;
       if (active[active.axis] > 140) active.dir = -Math.abs(active.dir);
@@ -753,9 +760,11 @@ function mountStack3D(container, ctx) {
   }
 
   const onKD = (e) => {
+    if (ctx.isPaused?.()) return;
     if (e.key === " " || e.key === "Enter") { e.preventDefault(); placeBlock(); }
   };
-  canvas.addEventListener("mousedown", placeBlock);
+  const onDown = () => { if (!ctx.isPaused?.()) placeBlock(); };
+  canvas.addEventListener("mousedown", onDown);
   window.addEventListener("keydown", onKD);
   resetGame();
   rafId = requestAnimationFrame(render);
@@ -766,7 +775,7 @@ function mountStack3D(container, ctx) {
     onNetAction(msg) { if (msg.payload?.type === "pk_score") oppScore = msg.payload.score; },
     destroy() {
       cancelAnimationFrame(rafId);
-      canvas.removeEventListener("mousedown", placeBlock);
+      canvas.removeEventListener("mousedown", onDown);
       window.removeEventListener("keydown", onKD);
     }
   };
@@ -818,6 +827,7 @@ function mountRacer3D(container, ctx) {
   }
 
   function step() {
+    if (ctx.isPaused?.()) return;
     if (crashed > 0) crashed--;
     const maxSpd = (keys.Shift && !crashed) ? 2.35 : 1.75;
     if (keys.ArrowUp || keys.w || keys.W || keys.Shift) spd = Math.min(maxSpd, spd + 0.025);
@@ -836,7 +846,7 @@ function mountRacer3D(container, ctx) {
     if (newScore > score) {
       score = newScore;
       ctx.onScore(score, "racer3d");
-      if (ctx.isMultiplayer() && score % 15 === 0) ctx.net.sendAction({ type: "pk_score", score });
+      if (ctx.isMultiplayer() && score % 10 === 0) ctx.net.sendAction({ type: "pk_score", score });
     }
 
     for (const c of cars) {
@@ -1008,13 +1018,14 @@ function mountVoxel3D(container, ctx) {
   }
 
   function step() {
-    if (over) return;
+    if (ctx.isPaused?.() || over) return;
     if (keys.ArrowLeft || keys.a || keys.A) bx -= 0.11;
     if (keys.ArrowRight || keys.d || keys.D) bx += 0.11;
     if (Math.abs(bx) > 3.1) {
       over = true;
       ctx.sfx.play("lose");
       ctx.setStatus(`掉出 3D 斜坡！最终分 ${score}`);
+      ctx.reportPkState?.({ score, over: true }, true);
       return;
     }
 
@@ -1042,6 +1053,7 @@ function mountVoxel3D(container, ctx) {
           over = true;
           ctx.sfx.play("lose");
           ctx.setStatus(`撞上 3D 红柱！得分 ${score}`);
+          ctx.reportPkState?.({ score, over: true }, true);
         }
       }
     }
@@ -1124,6 +1136,7 @@ function mountVoxel3D(container, ctx) {
   }
 
   const onKD = (e) => {
+    if (ctx.isPaused?.()) return;
     if (["ArrowLeft","ArrowRight"," "].includes(e.key)) e.preventDefault();
     keys[e.key] = true;
     if (e.key === " ") {
@@ -1132,7 +1145,7 @@ function mountVoxel3D(container, ctx) {
     }
   };
   const onKU = (e) => { keys[e.key] = false; };
-  const onDown = () => { if (over) resetGame(); else if (by === 0) { bvy = 0.25; ctx.sfx.play("click"); } };
+  const onDown = () => { if (ctx.isPaused?.()) return; if (over) resetGame(); else if (by === 0) { bvy = 0.25; ctx.sfx.play("click"); } };
 
   canvas.addEventListener("mousedown", onDown);
   window.addEventListener("keydown", onKD);

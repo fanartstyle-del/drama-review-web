@@ -67,6 +67,7 @@ function mountDinoPx(container, ctx) {
   }
 
   function jump() {
+    if (ctx.isPaused?.()) return;
     if (over) { resetGame(); return; }
     if (jumps < 2) {
       vy = jumps === 0 ? -9.8 : -8.5;
@@ -76,7 +77,7 @@ function mountDinoPx(container, ctx) {
   }
 
   function step() {
-    if (over) return;
+    if (ctx.isPaused?.() || over) return;
     frame++;
     speed = Math.min(11.5, 5.2 + dist * 0.0022);
     dist += speed * 0.14;
@@ -106,12 +107,12 @@ function mountDinoPx(container, ctx) {
         over = true;
         ctx.sfx.play("lose");
         ctx.setStatus(`撞上障碍！里程 ${sc}`);
+        ctx.reportPkState?.({ score: sc, over: true }, true);
       }
     }
     obs = obs.filter((o) => o.x > -50);
     if (!over && frame % 12 === 0) {
       ctx.onScore(sc, "dino_px");
-      if (ctx.isMultiplayer()) ctx.net.sendAction({ type: "pk_score", score: sc });
       ctx.setStatus(oppScore !== null ? `我 ${sc}m : ${oppScore}m` : `像素狂奔：${sc} m`);
     }
   }
@@ -182,6 +183,7 @@ function mountDinoPx(container, ctx) {
   }
 
   const onKD = (e) => {
+    if (ctx.isPaused?.()) return;
     if ([" ", "ArrowUp", "ArrowDown"].includes(e.key)) e.preventDefault();
     if (e.key === " " || e.key === "ArrowUp" || e.key === "w" || e.key === "W") jump();
     if (e.key === "ArrowDown" || e.key === "s" || e.key === "S") duck = true;
@@ -269,7 +271,7 @@ function mountInvadersPx(container, ctx) {
   }
 
   function step() {
-    if (over) return;
+    if (ctx.isPaused?.() || over) return;
     frame++;
     if (fireCd > 0) fireCd--;
     if (tripleTimer > 0) tripleTimer--;
@@ -292,7 +294,11 @@ function mountInvadersPx(container, ctx) {
     for (const a of aliens) {
       a.x += dir * spd;
       if (a.x < 18 || a.x + a.w > W - 18) edgeHit = true;
-      if (a.y + a.h >= H - 56) { over = true; ctx.sfx.play("lose"); }
+      if (a.y + a.h >= H - 56) {
+        over = true;
+        ctx.sfx.play("lose");
+        ctx.reportPkState?.({ score, over: true }, true);
+      }
     }
     if (edgeHit) {
       dir *= -1;
@@ -347,7 +353,11 @@ function mountInvadersPx(container, ctx) {
         eb.y = 9999;
         lives--;
         ctx.sfx.play("alarm");
-        if (lives <= 0) { over = true; ctx.sfx.play("lose"); }
+        if (lives <= 0) {
+          over = true;
+          ctx.sfx.play("lose");
+          ctx.reportPkState?.({ score, over: true }, true);
+        }
       }
     }
     eBullets = eBullets.filter((eb) => eb.y < H + 20);
@@ -416,12 +426,13 @@ function mountInvadersPx(container, ctx) {
   }
 
   const onKD = (e) => {
+    if (ctx.isPaused?.()) return;
     if (["ArrowLeft","ArrowRight","ArrowUp"," "].includes(e.key)) e.preventDefault();
     keys[e.key] = true;
     if (over && e.key === " ") resetGame();
   };
   const onKU = (e) => { keys[e.key] = false; };
-  const onDown = () => { if (over) resetGame(); };
+  const onDown = () => { if (ctx.isPaused?.()) return; if (over) resetGame(); };
   canvas.addEventListener("mousedown", onDown);
   window.addEventListener("keydown", onKD);
   window.addEventListener("keyup", onKU);
@@ -430,6 +441,7 @@ function mountInvadersPx(container, ctx) {
 
   return {
     reset: resetGame,
+    onNetStart: () => resetGame(),
     destroy() {
       cancelAnimationFrame(rafId);
       canvas.removeEventListener("mousedown", onDown);
@@ -476,7 +488,7 @@ function mountBreakoutPx(container, ctx) {
   }
 
   function step() {
-    if (over) return;
+    if (ctx.isPaused?.() || over) return;
     if (fireTimer > 0) fireTimer--;
     if (keys.ArrowLeft || keys.a || keys.A) padX = Math.max(8, padX - 7);
     if (keys.ArrowRight || keys.d || keys.D) padX = Math.min(W - padW - 8, padX + 7);
@@ -517,7 +529,11 @@ function mountBreakoutPx(container, ctx) {
       }
     }
     balls = balls.filter((b) => b.y < H + 20);
-    if (balls.length === 0) { over = true; ctx.sfx.play("lose"); }
+    if (balls.length === 0) {
+      over = true;
+      ctx.sfx.play("lose");
+      ctx.reportPkState?.({ score, over: true }, true);
+    }
 
     for (const p of pups) {
       p.y += p.vy;
@@ -599,8 +615,8 @@ function mountBreakoutPx(container, ctx) {
     const x = ((e.clientX - rect.left) / rect.width) * W;
     padX = Math.max(8, Math.min(W - padW - 8, x - padW / 2));
   };
-  const onDown = () => { if (over) resetGame(); };
-  const onKD = (e) => { if (["ArrowLeft","ArrowRight"].includes(e.key)) e.preventDefault(); keys[e.key] = true; };
+  const onDown = () => { if (ctx.isPaused?.()) return; if (over) resetGame(); };
+  const onKD = (e) => { if (ctx.isPaused?.()) return; if (["ArrowLeft","ArrowRight"].includes(e.key)) e.preventDefault(); keys[e.key] = true; };
   const onKU = (e) => { keys[e.key] = false; };
   canvas.addEventListener("mousemove", onMove);
   canvas.addEventListener("mousedown", onDown);
@@ -611,6 +627,7 @@ function mountBreakoutPx(container, ctx) {
 
   return {
     reset: resetGame,
+    onNetStart: () => resetGame(),
     destroy() {
       cancelAnimationFrame(rafId);
       canvas.removeEventListener("mousemove", onMove);
@@ -652,6 +669,8 @@ function mountTankPx(container, ctx) {
 
   let grid = [], p1 = null, p2 = null, enemies = [], bullets = [];
   let score = 0, wave = 1, over = false, frame = 0, keys = {}, rafId = 0;
+  let p2Remote = { dir: -1, fire: false, until: 0 };
+  let lastCmdSentAt = 0, lastCmdDir = -1, lastCmdFire = false;
 
   function isHost() { return !ctx.isMultiplayer() || ctx.getMyIndex() === 0; }
 
@@ -667,9 +686,14 @@ function mountTankPx(container, ctx) {
     p1 = { x: 4 * SZ + 4, y: 12 * SZ + 4, dir: 0, cd: 0, alive: true, color: "#facc15" };
     p2 = ctx.isMultiplayer() ? { x: 10 * SZ + 4, y: 12 * SZ + 4, dir: 0, cd: 0, alive: true, color: "#38bdf8" } : null;
     enemies = []; bullets = []; score = 0; wave = 1; over = false; frame = 0;
+    p2Remote = { dir: -1, fire: false, until: 0 };
+    lastCmdSentAt = 0; lastCmdDir = -1; lastCmdFire = false;
     spawnEnemies(4);
-    ctx.setHint("WASD/方向键开坦克 · 空格/J 开炮保卫底部基地！支持联机双人协同作战");
+    ctx.setHint(ctx.isMultiplayer() ? "💛 P1(房主) + 💙 P2(好友) 协同守卫老鹰基地！WASD/方向键 + 空格/J 开炮" : "WASD/方向键开坦克 · 空格/J 开炮保卫底部基地！支持联机双人协同作战");
     ctx.setStatus("波次 1 · 得分 0");
+    if (ctx.isMultiplayer() && isHost()) {
+      ctx.net.sendAction({ type: "tank_state", grid, p1, p2, enemies, bullets, score, wave, over });
+    }
   }
 
   function blockedTile(tx, ty, size = 24) {
@@ -705,7 +729,7 @@ function mountTankPx(container, ctx) {
 
   function step() {
     frame++;
-    if (over) return;
+    if (ctx.isPaused?.() || over) return;
     const myIdx = ctx.isMultiplayer() ? ctx.getMyIndex() : 0;
 
     // Input for local tank
@@ -717,7 +741,14 @@ function mountTankPx(container, ctx) {
     const wantFire = !!(keys[" "] || keys.j || keys.J);
 
     if (ctx.isMultiplayer() && myIdx === 1) {
-      if (moveD >= 0 || wantFire) ctx.net.sendAction({ type: "tank_cmd", dir: moveD, fire: wantFire });
+      const now = performance.now();
+      const changed = moveD !== lastCmdDir || wantFire !== lastCmdFire;
+      if ((moveD >= 0 || wantFire || changed) && (changed || now - lastCmdSentAt >= 48)) {
+        lastCmdSentAt = now;
+        lastCmdDir = moveD;
+        lastCmdFire = wantFire;
+        ctx.net.sendAction({ type: "tank_cmd", dir: moveD, fire: wantFire });
+      }
       return;
     }
 
@@ -725,6 +756,13 @@ function mountTankPx(container, ctx) {
     if (p2 && p2.cd > 0) p2.cd--;
     if (moveD >= 0) moveTank(p1, moveD, 2.5);
     if (wantFire) fireTank(p1, "player");
+    if (p2 && p2Remote.until > performance.now()) {
+      if (p2Remote.dir >= 0) moveTank(p2, p2Remote.dir, 2.5);
+      if (p2Remote.fire) fireTank(p2, "player");
+    }
+
+    const prevOver = over;
+    const prevWave = wave;
 
     // AI Enemies
     for (const e of enemies) {
@@ -785,12 +823,14 @@ function mountTankPx(container, ctx) {
       ctx.sfx.play("win");
     }
     ctx.setStatus(over ? `基地沦陷 · 得分 ${score}` : `波次 ${wave} · 敌坦 ${enemies.length} · 得分 ${score}`);
-    if (ctx.isMultiplayer() && isHost() && frame % 2 === 0) {
+    if (over && !prevOver) ctx.reportPkState?.({ score, over: true }, true);
+    const syncEvery = ctx.net?.isReliableP2P?.() ? 3 : 5;
+    if (ctx.isMultiplayer() && isHost() && (over !== prevOver || wave !== prevWave || frame % syncEvery === 0)) {
       ctx.net.sendAction({ type: "tank_state", grid, p1, p2, enemies, bullets, score, wave, over });
     }
   }
 
-  function drawTank(t, bodyColor) {
+  function drawTank(t, bodyColor, tag = "") {
     if (!t || !t.alive) return;
     g.fillStyle = bodyColor;
     g.fillRect(Math.floor(t.x), Math.floor(t.y), 24, 24);
@@ -800,6 +840,13 @@ function mountTankPx(container, ctx) {
     const bx = [10, 16, 10, -2][t.dir], by = [-2, 10, 16, 10][t.dir];
     const bw = t.dir % 2 === 0 ? 4 : 10, bh = t.dir % 2 === 0 ? 10 : 4;
     g.fillRect(Math.floor(t.x + bx), Math.floor(t.y + by), bw, bh);
+    if (tag) {
+      g.fillStyle = bodyColor;
+      g.font = "bold 9px monospace";
+      g.textAlign = "center";
+      g.fillText(tag, Math.floor(t.x + 12), Math.max(10, Math.floor(t.y - 3)));
+      g.textAlign = "left";
+    }
   }
 
   function render() {
@@ -821,8 +868,8 @@ function mountTankPx(container, ctx) {
         }
       }
     }
-    drawTank(p1, p1?.color || "#facc15");
-    if (p2) drawTank(p2, p2.color);
+    drawTank(p1, p1?.color || "#facc15", ctx.isMultiplayer() ? "P1" : "");
+    if (p2) drawTank(p2, p2.color, "P2");
     for (const e of enemies) drawTank(e, e.hp > 1 ? "#a855f7" : "#ef4444");
 
     g.fillStyle = "#fff";
@@ -844,12 +891,18 @@ function mountTankPx(container, ctx) {
   }
 
   const onKD = (e) => {
+    if (ctx.isPaused?.()) return;
     if (["ArrowUp","ArrowDown","ArrowLeft","ArrowRight"," "].includes(e.key)) e.preventDefault();
     keys[e.key] = true;
-    if (over && e.key === " ") resetGame();
+    if (over && e.key === " " && !ctx.isMultiplayer()) resetGame();
   };
   const onKU = (e) => { keys[e.key] = false; };
-  canvas.addEventListener("mousedown", () => { if (over) resetGame(); else fireTank(p1, "player"); });
+  canvas.addEventListener("mousedown", () => {
+    if (ctx.isPaused?.()) return;
+    if (over) { if (!ctx.isMultiplayer()) resetGame(); return; }
+    if (ctx.isMultiplayer() && !isHost()) ctx.net.sendAction({ type: "tank_cmd", dir: -1, fire: true });
+    else fireTank(p1, "player");
+  });
   window.addEventListener("keydown", onKD);
   window.addEventListener("keyup", onKU);
   resetGame();
@@ -861,10 +914,14 @@ function mountTankPx(container, ctx) {
     onNetAction(msg) {
       const p = msg.payload || {};
       if (p.type === "tank_cmd" && isHost() && p2) {
+        p2Remote = { dir: p.dir ?? -1, fire: !!p.fire, until: performance.now() + 260 };
         if (p.dir >= 0) moveTank(p2, p.dir, 2.5);
         if (p.fire) fireTank(p2, "player");
       } else if (p.type === "tank_state" && !isHost()) {
         grid = p.grid; p1 = p.p1; p2 = p.p2; enemies = p.enemies; bullets = p.bullets; score = p.score; wave = p.wave; over = p.over;
+        ctx.setStatus(over ? `基地沦陷 · 得分 ${score}` : `波次 ${wave} · 敌坦 ${enemies.length} · 得分 ${score}`);
+        ctx.onScore(score, "tank_px");
+        if (over) ctx.reportPkState?.({ score, over: true }, true);
       }
     },
     destroy() {
@@ -942,7 +999,7 @@ function mountSurvivorPx(container, ctx) {
   }
 
   function step() {
-    if (over || paused) return;
+    if (ctx.isPaused?.() || over || paused) return;
     frame++;
     if (keys.ArrowLeft || keys.a || keys.A) player.x = Math.max(14, player.x - player.spd);
     if (keys.ArrowRight || keys.d || keys.D) player.x = Math.min(W - 14, player.x + player.spd);
@@ -1009,7 +1066,6 @@ function mountSurvivorPx(container, ctx) {
         mobs.splice(i, 1);
         kills++;
         ctx.onScore(kills, "survivor_px");
-        if (ctx.isMultiplayer() && kills % 5 === 0) ctx.net.sendAction({ type: "pk_score", score: kills });
         continue;
       }
       const d = Math.hypot(player.x - m.x, player.y - m.y) || 1;
@@ -1021,6 +1077,7 @@ function mountSurvivorPx(container, ctx) {
           player.hp = 0;
           over = true;
           ctx.sfx.play("lose");
+          ctx.reportPkState?.({ score: kills, over: true }, true);
         }
       }
     }
@@ -1117,12 +1174,13 @@ function mountSurvivorPx(container, ctx) {
   }
 
   const onKD = (e) => {
+    if (ctx.isPaused?.()) return;
     if (["ArrowUp","ArrowDown","ArrowLeft","ArrowRight"," "].includes(e.key)) e.preventDefault();
     keys[e.key] = true;
     if (over && e.key === " ") resetGame();
   };
   const onKU = (e) => { keys[e.key] = false; };
-  canvas.addEventListener("mousedown", () => { if (over) resetGame(); });
+  canvas.addEventListener("mousedown", () => { if (!ctx.isPaused?.() && over) resetGame(); });
   window.addEventListener("keydown", onKD);
   window.addEventListener("keyup", onKU);
   resetGame();

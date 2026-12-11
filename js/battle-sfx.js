@@ -88,6 +88,17 @@ export const sfx = {
         tone(440, 0.09, "square", 0.06);
         tone(330, 0.12, "square", 0.06, 0.09);
         break;
+      case "countdown":
+        tone(660, 0.1, "triangle", 0.09);
+        break;
+      case "go":
+        tone(880, 0.18, "triangle", 0.1);
+        tone(1318, 0.22, "triangle", 0.09, 0.04);
+        break;
+      case "emote":
+        tone(740, 0.06, "sine", 0.07);
+        tone(1046, 0.09, "sine", 0.06, 0.05);
+        break;
       default:
         tone(480, 0.06, "sine", 0.06);
         break;

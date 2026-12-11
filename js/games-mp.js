@@ -29,6 +29,7 @@ function mountSnake(container, ctx) {
   let food = { x: 14, y: 11, golden: false };
   let tickTimer = null;
   let boost = false;
+  let boost2 = false;
   let tickCount = 0;
   let winnerText = "";
 
@@ -63,6 +64,8 @@ function mountSnake(container, ctx) {
   function resetGame() {
     clearInterval(tickTimer);
     winnerText = "";
+    boost = false;
+    boost2 = false;
     const mp = ctx.isMultiplayer();
     const room = ctx.getRoom();
     const n1 = mp ? (room?.players?.[0]?.nick || "P1") : "我";
@@ -72,8 +75,12 @@ function mountSnake(container, ctx) {
     spawnFood([...p1.body, ...(p2 ? p2.body : [])]);
     aiToggleBtn.style.display = mp ? "none" : "";
     aiToggleBtn.textContent = withAi ? "🤖 AI对手：开启" : "🤖 AI对手：关闭";
-    ctx.setHint("WASD / 方向键转向 · 按住 Shift 加速冲刺（支持离线AI对战与联机双蛇抢食）");
+    ctx.setHint(mp ? "🔵 P1(左) vs 🔴 P2(右) · WASD/方向键转向 · Shift 加速抢金果！" : "WASD / 方向键转向 · 按住 Shift 加速冲刺（支持离线AI对战与联机双蛇抢食）");
     updateStatus();
+    draw();
+    if (mp && isHost()) {
+      ctx.net.sendAction({ type: "snake_state", p1, p2, food, winnerText });
+    }
     tickTimer = setInterval(stepTick, 115);
   }
 
@@ -88,6 +95,9 @@ function mountSnake(container, ctx) {
     const mySnake = (ctx.isMultiplayer() && ctx.getMyIndex() === 1 && p2) ? p2 : p1;
     scoreBadge.textContent = `我的分：${mySnake.score}`;
     ctx.onScore(mySnake.score, "snake");
+    if (ctx.isMultiplayer()) {
+      ctx.reportPkState?.({ score: mySnake.score, over: !!winnerText });
+    }
   }
 
   function chooseAiDir(snake, other) {
@@ -139,15 +149,22 @@ function mountSnake(container, ctx) {
   }
 
   function stepTick() {
+    if (ctx.isPaused?.()) {
+      draw();
+      return;
+    }
     tickCount++;
     if (isHost()) {
       if (!winnerText) {
         if (!ctx.isMultiplayer() && p2 && withAi) chooseAiDir(p2, p1);
-        const p1Steps = boost && !ctx.isMultiplayer() ? 2 : 1;
+        const p1Steps = boost ? 2 : 1;
         for (let i = 0; i < p1Steps; i++) {
           if (p1.alive) moveSnake(p1, p2);
         }
-        if (p2 && p2.alive) moveSnake(p2, p1);
+        const p2Steps = (ctx.isMultiplayer() && boost2) ? 2 : 1;
+        for (let i = 0; i < p2Steps; i++) {
+          if (p2 && p2.alive) moveSnake(p2, p1);
+        }
 
         if (!p1.alive || (p2 && !p2.alive)) {
           if (!p1.alive && p2 && !p2.alive) winnerText = "平局！双双撞毁";
@@ -184,6 +201,13 @@ function mountSnake(container, ctx) {
         g.fillStyle = !s.alive ? "#475569" : (i === 0 ? s.headColor : s.color);
         g.fillRect(seg.x * SZ + 2, seg.y * SZ + 2, SZ - 4, SZ - 4);
       }
+      if (s.body.length) {
+        const head = s.body[0];
+        g.fillStyle = s.headColor;
+        g.font = "bold 11px sans-serif";
+        g.textAlign = "center";
+        g.fillText(s.name || "", head.x * SZ + SZ / 2, Math.max(12, head.y * SZ - 4));
+      }
     }
 
     if (winnerText) {
@@ -202,8 +226,13 @@ function mountSnake(container, ctx) {
   };
 
   const onKeyDown = (e) => {
+    if (ctx.isPaused?.()) return;
     if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", " "].includes(e.key)) e.preventDefault();
-    if (e.key === "Shift") { boost = true; return; }
+    if (e.key === "Shift") {
+      if (ctx.isMultiplayer() && ctx.getMyIndex() === 1) ctx.net.sendAction({ type: "snake_boost", on: true });
+      else boost = true;
+      return;
+    }
     let nd = null;
     if (e.key === "ArrowUp" || e.key === "w" || e.key === "W") nd = { x: 0, y: -1 };
     else if (e.key === "ArrowDown" || e.key === "s" || e.key === "S") nd = { x: 0, y: 1 };
@@ -214,12 +243,17 @@ function mountSnake(container, ctx) {
     const mySnake = (ctx.isMultiplayer() && ctx.getMyIndex() === 1 && p2) ? p2 : p1;
     if (nd.x === -mySnake.dir.x && nd.y === -mySnake.dir.y) return;
     if (ctx.isMultiplayer() && ctx.getMyIndex() === 1) {
-      ctx.net.sendAction({ type: "snake_dir", dir: nd });
+      ctx.net.sendAction({ type: "snake_dir", dir: nd }, { reliable: true });
     } else {
       mySnake.nextDir = nd;
     }
   };
-  const onKeyUp = (e) => { if (e.key === "Shift") boost = false; };
+  const onKeyUp = (e) => {
+    if (e.key === "Shift") {
+      if (ctx.isMultiplayer() && ctx.getMyIndex() === 1) ctx.net.sendAction({ type: "snake_boost", on: false });
+      else boost = false;
+    }
+  };
 
   window.addEventListener("keydown", onKeyDown);
   window.addEventListener("keyup", onKeyUp);
@@ -232,6 +266,8 @@ function mountSnake(container, ctx) {
       const p = msg.payload || {};
       if (p.type === "snake_dir" && isHost() && p2) {
         if (p.dir.x !== -p2.dir.x || p.dir.y !== -p2.dir.y) p2.nextDir = p.dir;
+      } else if (p.type === "snake_boost" && isHost()) {
+        boost2 = !!p.on;
       } else if (p.type === "snake_state" && !isHost()) {
         p1 = p.p1;
         p2 = p.p2;
@@ -389,8 +425,12 @@ function mountGomoku(container, ctx) {
     }
     updateTurnText();
     draw();
+    if (ctx.isMultiplayer()) {
+      const iWon = winner === myColor();
+      ctx.reportPkState?.({ score: winner ? (iWon ? 500 : 100) : history.length * 10, over: !!winner, statusText: winner ? (iWon ? "🏆 胜" : "败") : (turn === myColor() ? "⏳ 对方思考" : "⚡ 轮到TA") });
+    }
     if (emitNet && ctx.isMultiplayer()) {
-      ctx.net.sendAction({ type: "gomoku_move", r, c });
+      ctx.net.sendAction({ type: "gomoku_move", r, c, step: history.length }, { reliable: true });
     } else if (!ctx.isMultiplayer() && !winner && turn === 2) {
       setTimeout(aiMove, 220);
     }
@@ -442,6 +482,7 @@ function mountGomoku(container, ctx) {
   }
 
   canvas.onclick = (e) => {
+    if (ctx.isPaused?.()) return;
     if (winner) {
       if (!ctx.isMultiplayer()) resetGame();
       return;
@@ -474,7 +515,10 @@ function mountGomoku(container, ctx) {
     onNetStart() { resetGame(); },
     onNetAction(msg) {
       const p = msg.payload || {};
-      if (p.type === "gomoku_move") placeStone(p.r, p.c, false);
+      if (p.type === "gomoku_move") {
+        if (p.step !== undefined && p.step !== history.length + 1) return;
+        placeStone(p.r, p.c, false);
+      }
     },
     destroy() {
       canvas.onclick = null;
@@ -541,11 +585,18 @@ function mountPong(container, ctx) {
     lastSentPaddleY = -999;
     resetBall(Math.random() < 0.5 ? 1 : -1);
     diffSel.style.display = ctx.isMultiplayer() ? "none" : "";
-    ctx.setHint("移动鼠标 / ↑↓ / W S 操控光速球拍！7分制决胜（房间自动开启低延迟传输）");
+    const myIdx = ctx.isMultiplayer() ? ctx.getMyIndex() : 0;
+    ctx.setHint(ctx.isMultiplayer()
+      ? `你是${myIdx === 0 ? "左侧🔵蓝拍" : "右侧🔴红拍"} · 移动鼠标 / ↑↓ / W S 拦截光速弹球！7分制决胜`
+      : "移动鼠标 / ↑↓ / W S 操控光速球拍！7分制决胜（房间自动开启低延迟传输）");
     ctx.setStatus("0 : 0");
+    if (ctx.isMultiplayer() && isHost()) {
+      ctx.net.sendAction({ type: "pong_state", p1Y: Math.round(p1Y), ball, s1, s2, winner });
+    }
   }
 
   function step() {
+    if (ctx.isPaused?.()) return;
     const now = performance.now();
     const myIdx = ctx.isMultiplayer() ? ctx.getMyIndex() : 0;
     const spd = 6.5;
@@ -619,6 +670,9 @@ function mountPong(container, ctx) {
       }
 
       ctx.setStatus(winner || `左 ${s1} : ${s2} 右`);
+      if (ctx.isMultiplayer() && scoreChanged) {
+        ctx.reportPkState?.({ score: s1 * 100, over: !!winner }, !!winner);
+      }
       if (ctx.isMultiplayer() && (scoreChanged || now - lastStateSentAt >= 50)) {
         lastStateSentAt = now;
         ctx.net.sendAction({
@@ -646,6 +700,17 @@ function mountPong(container, ctx) {
     g.fillRect(16, p1Y, 12, PH);
     g.fillStyle = "#f43f5e";
     g.fillRect(W - 28, p2Y, 12, PH);
+
+    if (ctx.isMultiplayer()) {
+      const myIdx = ctx.getMyIndex();
+      g.font = "bold 11px sans-serif";
+      g.textAlign = "left";
+      g.fillStyle = "#7dd3fc";
+      g.fillText(myIdx === 0 ? "我方 P1" : "对手 P1", 12, 20);
+      g.textAlign = "right";
+      g.fillStyle = "#fda4af";
+      g.fillText(myIdx === 1 ? "我方 P2" : "对手 P2", W - 12, 20);
+    }
 
     g.fillStyle = "#facc15";
     g.beginPath();
@@ -704,6 +769,7 @@ function mountPong(container, ctx) {
         s2 = p.s2;
         winner = p.winner || "";
         ctx.setStatus(winner || `左 ${s1} : ${s2} 右`);
+        ctx.reportPkState?.({ score: s2 * 100, over: !!winner });
       }
     },
     destroy() {
@@ -850,7 +916,11 @@ function mountConnect4(container, ctx) {
     }
     render();
     updateStatus();
-    if (emitNet && ctx.isMultiplayer()) ctx.net.sendAction({ type: "c4_drop", col });
+    if (ctx.isMultiplayer()) {
+      const iWon = winner === myColor();
+      ctx.reportPkState?.({ score: winner ? (iWon ? 500 : 100) : 50, over: !!winner, statusText: winner ? (iWon ? "🏆 胜" : "败") : (turn === myColor() ? "⏳ 对方思考" : "⚡ 轮到TA") });
+    }
+    if (emitNet && ctx.isMultiplayer()) ctx.net.sendAction({ type: "c4_drop", col }, { reliable: true });
     else if (!ctx.isMultiplayer() && !winner && turn === 2) {
       setTimeout(() => {
         const [bestCol] = minimax(grid.map((row) => [...row]), 4, -1e9, 1e9, true);
@@ -868,6 +938,7 @@ function mountConnect4(container, ctx) {
         cell.type = "button";
         cell.className = "c4-cell" + (v === 1 ? " p1" : v === 2 ? " p2" : "") + (winCells.has(`${r},${c}`) ? " win" : "");
         cell.onclick = () => {
+          if (ctx.isPaused?.()) return;
           if (ctx.isMultiplayer() && turn !== myColor()) return;
           if (!ctx.isMultiplayer() && turn !== 1) return;
           dropInCol(c, true);
@@ -910,19 +981,26 @@ function mountReflex(container, ctx) {
   let roundTimer = null;
   let rafId = 0;
   let done = false;
+  let hitBanner = null; // { text, color, x, y, until }
 
   function isHost() {
     return !ctx.isMultiplayer() || ctx.getMyIndex() === 0;
   }
 
   function spawnNextTarget() {
+    if (ctx.isPaused?.()) {
+      clearTimeout(roundTimer);
+      roundTimer = setTimeout(spawnNextTarget, 180);
+      return;
+    }
     if (done || round >= MAX_ROUNDS) {
       done = true;
       const avg = reactionTimes.length ? Math.round(reactionTimes.reduce((a, b) => a + b, 0) / reactionTimes.length) : 0;
       ctx.sfx.play("win");
       ctx.onScore(score, "reflex");
+      ctx.reportPkState?.({ score, over: true }, true);
       ctx.setStatus(ctx.isMultiplayer() ? `对决结束 · 我 ${score} : ${oppScore} 对手` : `10 轮完成 · ${score} 分（均速 ${avg}ms）`);
-      if (ctx.isMultiplayer() && isHost()) ctx.net.sendAction({ type: "reflex_end", score, oppScore });
+      if (ctx.isMultiplayer() && isHost()) ctx.net.sendAction({ type: "reflex_end", score, oppScore }, { reliable: true });
       return;
     }
     round++;
@@ -939,7 +1017,7 @@ function mountReflex(container, ctx) {
     };
     target = t;
     if (ctx.isMultiplayer() && isHost()) {
-      ctx.net.sendAction({ type: "reflex_target", round, target: { ...t, bornAt: undefined } });
+      ctx.net.sendAction({ type: "reflex_target", round, target: { ...t, bornAt: undefined } }, { reliable: true });
     }
     if (kind === "trap") {
       clearTimeout(roundTimer);
@@ -958,6 +1036,7 @@ function mountReflex(container, ctx) {
     score = 0;
     oppScore = 0;
     target = null;
+    hitBanner = null;
     reactionTimes = [];
     done = false;
     ctx.setHint("抢点青靶(+100) 与金靶(+200)，千万别点红色陷阱(-80)！联机同屏比谁手快！");
@@ -979,7 +1058,7 @@ function mountReflex(container, ctx) {
       g.fillText(`对手 ${oppScore}`, W - 18, 28);
     }
 
-    if (target && !done) {
+    if (target && !done && !ctx.isPaused?.()) {
       const color = target.kind === "gold" ? "#facc15" : (target.kind === "trap" ? "#ef4444" : "#22d3ee");
       g.beginPath();
       g.arc(target.x, target.y, target.r + 6, 0, Math.PI * 2);
@@ -998,6 +1077,19 @@ function mountReflex(container, ctx) {
       g.textBaseline = "middle";
       g.fillText(target.kind === "trap" ? "✖" : (target.kind === "gold" ? "+200" : "+100"), target.x, target.y);
       g.textBaseline = "alphabetic";
+    } else if (!done) {
+      const pulse = 0.55 + 0.35 * Math.sin(performance.now() * 0.008);
+      g.fillStyle = `rgba(125, 211, 252, ${pulse})`;
+      g.font = "bold 16px sans-serif";
+      g.textAlign = "center";
+      g.fillText(ctx.isPaused?.() ? "⏳ 等待开局倒计时..." : "🎯 靶心即将出现，手指准备好！", W / 2, H / 2);
+    }
+
+    if (hitBanner && performance.now() < hitBanner.until) {
+      g.fillStyle = hitBanner.color;
+      g.font = "bold 16px sans-serif";
+      g.textAlign = "center";
+      g.fillText(hitBanner.text, hitBanner.x, hitBanner.y);
     }
 
     if (done) {
@@ -1016,7 +1108,7 @@ function mountReflex(container, ctx) {
   }
 
   canvas.onmousedown = (e) => {
-    if (done || !target) return;
+    if (ctx.isPaused?.() || done || !target) return;
     const rect = canvas.getBoundingClientRect();
     const mx = ((e.clientX - rect.left) / rect.width) * W;
     const my = ((e.clientY - rect.top) / rect.height) * H;
@@ -1027,12 +1119,14 @@ function mountReflex(container, ctx) {
       if (pts > 0) reactionTimes.push(ms);
       score = Math.max(0, score + pts);
       ctx.sfx.play(pts > 0 ? "score" : "alarm");
+      hitBanner = { text: pts > 0 ? `⚡ 你抢先 +${pts} (${ms}ms)` : `💥 误触陷阱 ${pts}`, color: pts > 0 ? "#4ade80" : "#f87171", x: target.x, y: target.y, until: performance.now() + 680 };
       const hitId = target.id;
       target = null;
       ctx.setStatus(`命中 (${ms}ms) · 得分 ${score}`);
       ctx.onScore(score, "reflex");
+      ctx.reportPkState?.({ score, over: false }, true);
       if (ctx.isMultiplayer()) {
-        ctx.net.sendAction({ type: "reflex_hit", hitId, pts, newScore: score });
+        ctx.net.sendAction({ type: "reflex_hit", hitId, pts, newScore: score }, { reliable: true });
       }
       if (isHost()) {
         clearTimeout(roundTimer);
@@ -1054,7 +1148,10 @@ function mountReflex(container, ctx) {
         target = { ...p.target, bornAt: performance.now() };
       } else if (p.type === "reflex_hit") {
         oppScore = p.newScore;
-        if (target && target.id === p.hitId) target = null;
+        if (target && target.id === p.hitId) {
+          hitBanner = { text: "💨 对手抢先命中!", color: "#fda4af", x: target.x, y: target.y, until: performance.now() + 680 };
+          target = null;
+        }
         ctx.setStatus(`我 ${score} : ${oppScore} 对手`);
         if (isHost() && !done) {
           clearTimeout(roundTimer);
@@ -1062,6 +1159,7 @@ function mountReflex(container, ctx) {
         }
       } else if (p.type === "reflex_end" && !isHost()) {
         done = true;
+        ctx.reportPkState?.({ score, over: true }, true);
       }
     },
     destroy() {

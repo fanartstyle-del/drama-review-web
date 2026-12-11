@@ -636,12 +636,17 @@ const server = http.createServer(async (req, res) => {
             return;
           }
           room.status = "playing";
-          const seed = Math.floor(Math.random() * 1000000000);
+          const seed = Math.floor(Math.random() * 1000000000) + 1;
+          const startedAt = Date.now();
+          const countdownMs = 3000;
+          room.startSeed = seed;
+          room.startedAt = startedAt;
+          room.countdownMs = countdownMs;
           const snap = serializeRoom(room);
           broadcastRoomEvent(room, "room_state", snap);
-          broadcastRoomEvent(room, "room_start", { code: room.code, gameId: room.gameId, seed, room: snap });
+          broadcastRoomEvent(room, "room_start", { code: room.code, gameId: room.gameId, seed, startedAt, countdownMs, room: snap });
           broadcastPresence();
-          sendJson(res, 200, { ok: true, seed, room: snap });
+          sendJson(res, 200, { ok: true, seed, startedAt, countdownMs, room: snap });
           return;
         }
 

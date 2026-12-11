@@ -136,7 +136,85 @@
         <span id="stage-best-pill" class="stage-best">最高分 0</span>
         <button type="button" id="btn-stage-restart" class="primary">🔄 重新开始</button>
       </div>
-      <div id="battle-game-mount" class="game-mount"></div>
+
+      <!-- 实时联机对战 HUD 条 -->
+      <div id="stage-vs-bar" class="stage-vs-bar" hidden>
+        <div class="vs-side vs-me">
+          <div class="vs-player">
+            <span id="vs-me-avatar" class="vs-avatar">⚡</span>
+            <span id="vs-me-name" class="vs-name">我方</span>
+            <span id="vs-me-role" class="vs-role-tag">P1</span>
+          </div>
+          <div class="vs-score-row">
+            <strong id="vs-me-score" class="vs-score">0</strong>
+            <span id="vs-me-state" class="vs-state">准备中</span>
+          </div>
+        </div>
+
+        <div class="vs-center">
+          <div class="vs-progress-wrap">
+            <div class="vs-progress-track">
+              <div id="vs-bar-me" class="vs-bar-fill me" style="width:50%"></div>
+              <div id="vs-bar-opp" class="vs-bar-fill opp" style="width:50%"></div>
+            </div>
+            <span class="vs-badge">VS</span>
+          </div>
+          <div class="vs-emotes" id="vs-emote-btns">
+            <button type="button" class="emote-btn" data-emote="🔥 冲冲冲!">🔥 冲</button>
+            <button type="button" class="emote-btn" data-emote="😂 哈哈">😂 哈哈</button>
+            <button type="button" class="emote-btn" data-emote="😱 危险!">😱 危</button>
+            <button type="button" class="emote-btn" data-emote="👏 666!">👏 666</button>
+            <button type="button" class="emote-btn" data-emote="⚡ 快点开!">⚡ 快点</button>
+          </div>
+        </div>
+
+        <div class="vs-side vs-opp">
+          <div class="vs-player">
+            <span id="vs-opp-role" class="vs-role-tag opp">P2</span>
+            <span id="vs-opp-name" class="vs-name">等待对手</span>
+            <span id="vs-opp-avatar" class="vs-avatar">🎮</span>
+          </div>
+          <div class="vs-score-row">
+            <span id="vs-opp-state" class="vs-state">等待进房</span>
+            <strong id="vs-opp-score" class="vs-score">0</strong>
+          </div>
+        </div>
+      </div>
+
+      <div class="game-stage-wrap">
+        <div id="battle-game-mount" class="game-mount"></div>
+        <div id="stage-emote-layer" class="stage-emote-layer"></div>
+
+        <!-- 联机房间等待准备遮罩 -->
+        <div id="stage-waiting-overlay" class="stage-waiting-overlay" hidden>
+          <div class="wait-card">
+            <div class="wait-badge">⚔️ 联机房间已就位 · 房号 <b id="wait-room-code">----</b></div>
+            <h3 id="wait-title">等待房主点击开始对局</h3>
+            <div class="wait-matchup">
+              <div class="wait-slot" id="wait-slot-host">👑 房主</div>
+              <span class="wait-vs">VS</span>
+              <div class="wait-slot" id="wait-slot-guest">⏳ 等待好友加入...</div>
+            </div>
+            <p id="wait-role-tip" class="wait-role-tip">全员就位后房主点击开战，双方将同步进入 3 秒倒计时！</p>
+            <div class="wait-actions">
+              <button type="button" id="btn-overlay-start" class="primary" hidden>▶ 3 秒倒计时开战</button>
+              <button type="button" id="btn-overlay-invite" class="btn-ghost" hidden>✉️ 邀好友进房</button>
+              <button type="button" id="btn-overlay-nudge" class="primary" hidden>👋 催一下房主开局</button>
+              <button type="button" id="btn-overlay-warmup" class="btn-ghost">🔥 先单人热身</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- 全场同步 3 秒倒计时遮罩 -->
+        <div id="stage-countdown-overlay" class="stage-countdown-overlay" hidden>
+          <div class="cd-inner">
+            <div id="cd-matchup" class="cd-matchup">房主 VS 对手</div>
+            <div id="cd-number" class="cd-number">3</div>
+            <div id="cd-role-tip" class="cd-role-tip">全神贯注，准备开战！</div>
+          </div>
+        </div>
+      </div>
+
       <div id="stage-hint-bar" class="stage-hint">点击开始游玩</div>
     </section>
 

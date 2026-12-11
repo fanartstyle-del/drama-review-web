@@ -38,9 +38,9 @@ function saveChatPrefs(next) {
 let chatPrefs = loadChatPrefs();
 
 const GAMES_CATALOG = [
-  { id: "suika", name: "合成大西瓜", icon: "🍉", cats: ["solo"], mp: false, maxPlayers: 1, desc: "Q弹水晶果冻质感，支持点击单投或鼠标长按连续投放合成大西瓜，极度解压！" },
-  { id: "g2048", name: "2048 经典滑动", icon: "🔢", cats: ["solo", "puzzle"], mp: false, maxPlayers: 1, desc: "滑动方块加倍合成 2048，支持手势触屏与单步撤销。" },
-  { id: "minesweeper", name: "经典扫雷 Pro", icon: "💣", cats: ["solo", "puzzle"], mp: false, maxPlayers: 1, desc: "初/中/高级棋盘切换，首击安全区+插旗模式+快捷扫周围。" },
+  { id: "suika", name: "合成大西瓜", icon: "🍉", cats: ["solo"], mp: false, maxPlayers: 2, desc: "Q弹水晶果冻质感，支持点击单投或鼠标长按连续投放合成大西瓜，极度解压！" },
+  { id: "g2048", name: "2048 经典滑动", icon: "🔢", cats: ["solo", "puzzle"], mp: false, maxPlayers: 2, desc: "滑动方块加倍合成 2048，支持手势触屏与单步撤销。" },
+  { id: "minesweeper", name: "经典扫雷 Pro", icon: "💣", cats: ["solo", "puzzle"], mp: false, maxPlayers: 2, desc: "初/中/高级棋盘切换，首击安全区+插旗模式+快捷扫周围。" },
   { id: "flappy", name: "像素飞鸟冲刺", icon: "🐦", cats: ["solo", "mp"], mp: true, maxPlayers: 2, desc: "极简霓虹飞鸟穿管挑战，支持虚拟局域网玩家同场计分 PK！" },
   { id: "tetris", name: "俄罗斯方块对战", icon: "🧱", cats: ["solo", "mp", "puzzle"], mp: true, maxPlayers: 2, desc: "7-Bag + 暂存(Hold) + 阴影落点，联机消2行以上给对手送垃圾行！" },
   { id: "snake", name: "贪吃蛇大作战", icon: "🐍", cats: ["mp"], mp: true, maxPlayers: 2, desc: "吃黄金果加速冲刺，可离线对抗 AI 蛇，或联机双蛇抢食对决！" },
@@ -56,11 +56,22 @@ const GAMES_CATALOG = [
   { id: "voxel3d", name: "3D 霓虹斜坡滚球", icon: "🧊", engine: "3d", cats: ["3d", "solo", "mp"], mp: true, maxPlayers: 2, desc: "透视网格 3D 斜坡极速滚球跑酷，腾空跳跃跨过红柱与绿加速板！" },
   // 5 复古像素热门游戏
   { id: "dino_px", name: "像素恐龙狂奔 Pro", icon: "🦖", engine: "pixel", cats: ["pixel", "solo", "mp"], mp: true, maxPlayers: 2, desc: "8-bit 像素恐龙支持二段跳与下蹲躲翼龙，昼夜交替极速狂奔 PK！" },
-  { id: "invaders_px", name: "像素太空侵略者", icon: "👾", engine: "pixel", cats: ["pixel", "solo"], mp: false, maxPlayers: 1, desc: "经典点阵外星舰队 + 可打穿掩体 + 三向散弹道具与红色飞碟 UFO！" },
-  { id: "breakout_px", name: "像素炫彩打砖块", icon: "🧱", engine: "pixel", cats: ["pixel", "solo"], mp: false, maxPlayers: 1, desc: "像素砖墙闯关，随机掉落宽板(W)、多球分裂(M)、穿甲火球(F)！" },
+  { id: "invaders_px", name: "像素太空侵略者", icon: "👾", engine: "pixel", cats: ["pixel", "solo"], mp: false, maxPlayers: 2, desc: "经典点阵外星舰队 + 可打穿掩体 + 三向散弹道具与红色飞碟 UFO！" },
+  { id: "breakout_px", name: "像素炫彩打砖块", icon: "🧱", engine: "pixel", cats: ["pixel", "solo"], mp: false, maxPlayers: 2, desc: "像素砖墙闯关，随机掉落宽板(W)、多球分裂(M)、穿甲火球(F)！" },
   { id: "tank_px", name: "像素坦克大战 1990", icon: "🚜", engine: "pixel", cats: ["pixel", "mp"], mp: true, maxPlayers: 2, desc: "致敬经典红砖钢板守老鹰基地战场，支持跨网/P2P 双人协同开炮！" },
   { id: "survivor_px", name: "像素肉鸽割草", icon: "⚔️", engine: "pixel", cats: ["pixel", "solo", "mp"], mp: true, maxPlayers: 2, desc: "爆爽像素幸存者！自动放飞刀+环绕光刃+落雷，升级三选一割草无双！" }
 ];
+
+const GAME_ROLE_TIPS = {
+  snake: "房主操控左侧🔵蓝蛇 · 好友操控右侧🔴红蛇，抢吃黄金果！",
+  gomoku: "房主执⚫黑子先手 · 好友执⚪白子后手，五连即胜！",
+  pong: "房主守左侧🔵蓝拍 · 好友守右侧🔴红拍，7分决胜！",
+  connect4: "房主执🔴红棋先投 · 好友执🟡黄棋后投，四连取胜！",
+  reflex: "同靶抢点 PK：谁先点中加分并触发下一靶，红靶扣分！",
+  flappy: "同种子管道竞速 · 画面内可见对手粉色幽灵鸟实时位置！",
+  tetris: "实时窥屏对手棋盘 · 一次消 2 行以上直接给对方送垃圾行！",
+  tank_px: "双人协同守基地：房主💛黄坦 + 好友💙蓝坦，共同迎战敌军！"
+};
 
 function getBestScore(gameId) {
   try {
@@ -96,6 +107,13 @@ let activeInstance = null;
 let activeSocialTab = "friends";
 let activeDmPeerLower = "";
 let netStarted = false;
+let isMatchCountdown = false;
+let warmupBypassWait = false;
+let countdownTimers = [];
+let pkState = { meScore: 0, meOver: false, oppScore: 0, oppOver: false, oppStatus: "" };
+let lastPkSentAt = 0;
+let lastPkSentScore = -1;
+let lastPkSentOver = false;
 
 // Screen DOM
 const lockScreenEl = document.getElementById("battle-lock-screen");
@@ -128,6 +146,37 @@ const stageStatusEl = document.getElementById("stage-status-pill");
 const stageBestEl = document.getElementById("stage-best-pill");
 const stageHintEl = document.getElementById("stage-hint-bar");
 const gameMountEl = document.getElementById("battle-game-mount");
+
+const stageVsBarEl = document.getElementById("stage-vs-bar");
+const vsMeAvatarEl = document.getElementById("vs-me-avatar");
+const vsMeNameEl = document.getElementById("vs-me-name");
+const vsMeRoleEl = document.getElementById("vs-me-role");
+const vsMeScoreEl = document.getElementById("vs-me-score");
+const vsMeStateEl = document.getElementById("vs-me-state");
+const vsOppAvatarEl = document.getElementById("vs-opp-avatar");
+const vsOppNameEl = document.getElementById("vs-opp-name");
+const vsOppRoleEl = document.getElementById("vs-opp-role");
+const vsOppScoreEl = document.getElementById("vs-opp-score");
+const vsOppStateEl = document.getElementById("vs-opp-state");
+const vsBarMeEl = document.getElementById("vs-bar-me");
+const vsBarOppEl = document.getElementById("vs-bar-opp");
+const emoteLayerEl = document.getElementById("stage-emote-layer");
+
+const waitingOverlayEl = document.getElementById("stage-waiting-overlay");
+const waitRoomCodeEl = document.getElementById("wait-room-code");
+const waitTitleEl = document.getElementById("wait-title");
+const waitSlotHostEl = document.getElementById("wait-slot-host");
+const waitSlotGuestEl = document.getElementById("wait-slot-guest");
+const waitRoleTipEl = document.getElementById("wait-role-tip");
+const btnOverlayStartEl = document.getElementById("btn-overlay-start");
+const btnOverlayInviteEl = document.getElementById("btn-overlay-invite");
+const btnOverlayNudgeEl = document.getElementById("btn-overlay-nudge");
+const btnOverlayWarmupEl = document.getElementById("btn-overlay-warmup");
+
+const countdownOverlayEl = document.getElementById("stage-countdown-overlay");
+const cdMatchupEl = document.getElementById("cd-matchup");
+const cdNumberEl = document.getElementById("cd-number");
+const cdRoleTipEl = document.getElementById("cd-role-tip");
 
 const mpModeTagEl = document.getElementById("mp-mode-tag");
 const mpRoomControlsEl = document.getElementById("mp-room-controls");
@@ -319,14 +368,257 @@ function describeUserLoc(u, roomsMap) {
   return "大厅逛街中";
 }
 
+function getMyRoleIndex(room = net?.getRoom()) {
+  const me = net?.getMe();
+  if (!room || !me) return 0;
+  if (room.hostId === me.id) return 0;
+  const idx = (room.players || []).findIndex((p) => p.id === me.id);
+  return idx > 0 ? idx : 1;
+}
+
+function isMatchPaused() {
+  if (isMatchCountdown) return true;
+  if (waitingOverlayEl && !waitingOverlayEl.hidden) return true;
+  return false;
+}
+
+function resetPkCounters() {
+  pkState = { meScore: 0, meOver: false, oppScore: 0, oppOver: false, oppStatus: "" };
+  lastPkSentAt = 0;
+  lastPkSentScore = -1;
+  lastPkSentOver = false;
+  renderVsBar();
+}
+
+function renderVsBar() {
+  if (!stageVsBarEl) return;
+  const room = net?.getRoom();
+  const me = net?.getMe();
+  if (!room || !currentGameId || room.gameId !== currentGameId) {
+    stageVsBarEl.hidden = true;
+    return;
+  }
+  stageVsBarEl.hidden = false;
+  const myIdx = getMyRoleIndex(room);
+  const myP = (room.players || []).find((p) => me && p.id === me.id) || me || { nick: "我方", avatar: "⚡" };
+  const oppP = (room.players || []).find((p) => me && p.id !== me.id) || null;
+
+  vsMeAvatarEl.textContent = myP.avatar || "⚡";
+  vsMeNameEl.textContent = myP.nick || "我方";
+  vsMeRoleEl.textContent = myIdx === 0 ? "P1 房主" : "P2 好友";
+  vsMeRoleEl.className = "vs-role-tag" + (myIdx === 0 ? "" : " opp");
+  vsMeScoreEl.textContent = String(pkState.meScore || 0);
+  vsMeStateEl.textContent = isMatchCountdown
+    ? "倒计时就绪"
+    : (pkState.meOver ? "🏁 已完成" : (room.status === "playing" ? "🔥 对战中" : "等待开始"));
+
+  if (oppP) {
+    vsOppAvatarEl.textContent = oppP.avatar || "🎮";
+    vsOppNameEl.textContent = oppP.nick || "对手";
+    vsOppRoleEl.textContent = myIdx === 0 ? "P2 好友" : "P1 房主";
+    vsOppRoleEl.className = "vs-role-tag" + (myIdx === 0 ? " opp" : "");
+    vsOppScoreEl.textContent = String(pkState.oppScore || 0);
+    vsOppStateEl.textContent = pkState.oppStatus || (pkState.oppOver ? "🏁 已结束" : (room.status === "playing" ? "🔥 对战中" : "✅ 已入房就绪"));
+  } else {
+    vsOppAvatarEl.textContent = "⏳";
+    vsOppNameEl.textContent = "等待好友入房";
+    vsOppRoleEl.textContent = "P2";
+    vsOppScoreEl.textContent = "0";
+    vsOppStateEl.textContent = "点击邀请好友";
+  }
+
+  const sMe = Math.max(0, Number(pkState.meScore) || 0);
+  const sOpp = Math.max(0, Number(pkState.oppScore) || 0);
+  const sum = sMe + sOpp;
+  const mePct = sum <= 0 ? 50 : Math.max(12, Math.min(88, Math.round((sMe / sum) * 100)));
+  vsBarMeEl.style.width = `${mePct}%`;
+  vsBarOppEl.style.width = `${100 - mePct}%`;
+}
+
+function syncStageMpOverlays() {
+  const room = net?.getRoom();
+  const me = net?.getMe();
+  renderVsBar();
+  if (!waitingOverlayEl) return;
+
+  const inSameGameRoom = !!(room && currentGameId && room.gameId === currentGameId);
+  if (!inSameGameRoom || room.status === "playing" || isMatchCountdown || warmupBypassWait) {
+    waitingOverlayEl.hidden = true;
+    return;
+  }
+
+  waitingOverlayEl.hidden = false;
+  const amHost = !!(me && room.hostId === me.id);
+  const players = room.players || [];
+  const hostP = players.find((p) => p.id === room.hostId) || players[0];
+  const guestP = players.find((p) => p.id !== room.hostId);
+
+  waitRoomCodeEl.textContent = room.code;
+  waitSlotHostEl.textContent = hostP ? `👑 ${hostP.avatar || ""} ${hostP.nick}` : "👑 房主";
+  waitSlotHostEl.classList.add("ready");
+  if (guestP) {
+    waitSlotGuestEl.textContent = `✅ ${guestP.avatar || ""} ${guestP.nick}`;
+    waitSlotGuestEl.classList.add("ready");
+  } else {
+    waitSlotGuestEl.textContent = "⏳ 等待好友加入...";
+    waitSlotGuestEl.classList.remove("ready");
+  }
+
+  waitRoleTipEl.textContent = GAME_ROLE_TIPS[currentGameId] || "双方同场实时计分 PK · 房主点开战后统一进入 3 秒倒计时！";
+  if (amHost) {
+    waitTitleEl.textContent = guestP ? "双方已就位，可以开始联机对局！" : "房间已创建，等待好友加入...";
+    btnOverlayStartEl.hidden = false;
+    btnOverlayStartEl.disabled = !guestP;
+    btnOverlayStartEl.textContent = guestP ? "▶ 3 秒倒计时开战" : "⏳ 等待好友进入房间...";
+    btnOverlayInviteEl.hidden = !!guestP;
+    btnOverlayNudgeEl.hidden = true;
+  } else {
+    waitTitleEl.textContent = "已进入联机房间 · 等待房主开启 3 秒倒计时";
+    btnOverlayStartEl.hidden = true;
+    btnOverlayInviteEl.hidden = true;
+    btnOverlayNudgeEl.hidden = false;
+  }
+}
+
+function spawnEmoteFloat(text, avatar = "💬", isOpp = false) {
+  if (!emoteLayerEl) return;
+  const node = document.createElement("div");
+  node.className = "emote-float" + (isOpp ? " opp" : "");
+  node.textContent = `${avatar} ${text}`;
+  const shift = Math.round((Math.random() - 0.5) * 34);
+  node.style.left = `calc(50% + ${shift}%)`;
+  emoteLayerEl.appendChild(node);
+  setTimeout(() => node.remove(), 2250);
+}
+
+function clearCountdown() {
+  for (const t of countdownTimers) clearTimeout(t);
+  countdownTimers = [];
+  isMatchCountdown = false;
+  if (countdownOverlayEl) {
+    countdownOverlayEl.classList.remove("fade-out");
+    countdownOverlayEl.hidden = true;
+  }
+}
+
+function reportPkState(patch = {}, force = false) {
+  const nextScore = patch.score !== undefined ? Math.max(0, Math.round(Number(patch.score) || 0)) : pkState.meScore;
+  const nextOver = patch.over !== undefined ? !!patch.over : pkState.meOver;
+  pkState.meScore = nextScore;
+  pkState.meOver = nextOver;
+  renderVsBar();
+
+  const room = net?.getRoom();
+  if (!room || room.gameId !== currentGameId || (room.players?.length || 0) < 2) return;
+  const now = Date.now();
+  const overChanged = nextOver !== lastPkSentOver;
+  const scoreChanged = nextScore !== lastPkSentScore;
+  if (!force && !overChanged && (!scoreChanged || now - lastPkSentAt < 280)) return;
+  lastPkSentAt = now;
+  lastPkSentScore = nextScore;
+  lastPkSentOver = nextOver;
+  net.sendAction(
+    {
+      type: overChanged && nextOver ? "hub_pk_over" : "hub_pk_score",
+      score: nextScore,
+      over: nextOver,
+      statusText: patch.statusText || ""
+    },
+    { reliable: overChanged }
+  );
+}
+
+async function runSyncedMatchStart(info) {
+  clearCountdown();
+  socialModalEl.hidden = true;
+  warmupBypassWait = false;
+
+  const targetGid = info?.gameId || currentGameId;
+  if (targetGid && currentGameId !== targetGid) {
+    await openGame(targetGid);
+  }
+
+  const room = info?.room || net?.getRoom();
+  const myIdx = getMyRoleIndex(room);
+  const p1 = room?.players?.[0];
+  const p2 = room?.players?.[1];
+  const matchupText = p1 && p2 ? `${p1.avatar || ""} ${p1.nick}  VS  ${p2.avatar || ""} ${p2.nick}` : "⚔️ 双人联机实时对决";
+
+  isMatchCountdown = true;
+  resetPkCounters();
+  if (waitingOverlayEl) waitingOverlayEl.hidden = true;
+  if (countdownOverlayEl) {
+    countdownOverlayEl.classList.remove("fade-out");
+    countdownOverlayEl.hidden = false;
+  }
+  if (cdMatchupEl) cdMatchupEl.textContent = matchupText;
+  if (cdRoleTipEl) {
+    const roleHint = GAME_ROLE_TIPS[targetGid] || "全神贯注，比拼更高分数与操作！";
+    cdRoleTipEl.textContent = `你是 ${myIdx === 0 ? "P1 房主" : "P2 好友"} · ${roleHint}`;
+  }
+
+  const totalMs = Math.max(2400, Math.min(3000, Number(info?.countdownMs) || 3000));
+  const stepMs = Math.round(totalMs / 3);
+  const showDigit = (txt, isGo = false) => {
+    if (!cdNumberEl) return;
+    cdNumberEl.textContent = txt;
+    cdNumberEl.classList.remove("is-go");
+    if (isGo) cdNumberEl.classList.add("is-go");
+    cdNumberEl.style.animation = "none";
+    void cdNumberEl.offsetWidth;
+    cdNumberEl.style.animation = "";
+  };
+
+  showDigit("3", false);
+  sfx.play("countdown");
+
+  countdownTimers.push(setTimeout(() => {
+    showDigit("2", false);
+    sfx.play("countdown");
+  }, stepMs));
+
+  countdownTimers.push(setTimeout(() => {
+    showDigit("1", false);
+    sfx.play("countdown");
+  }, stepMs * 2));
+
+  countdownTimers.push(setTimeout(() => {
+    isMatchCountdown = false;
+    showDigit("GO!", true);
+    sfx.play("go");
+    if (countdownOverlayEl) countdownOverlayEl.classList.add("fade-out");
+    syncStageMpOverlays();
+    if (activeInstance?.onNetStart) {
+      activeInstance.onNetStart(info?.seed || Date.now(), room?.players || [], myIdx);
+    } else {
+      activeInstance?.reset?.();
+    }
+    reportPkState({ score: 0, over: false }, true);
+  }, totalMs));
+
+  countdownTimers.push(setTimeout(() => {
+    if (countdownOverlayEl) {
+      countdownOverlayEl.hidden = true;
+      countdownOverlayEl.classList.remove("fade-out");
+    }
+  }, totalMs + 420));
+}
+
 async function quickJumpToRoom(code, gameId) {
   try {
-    if (gameId && currentGameId !== gameId) {
-      await openGame(gameId);
+    const joined = await net.joinRoom(code, gameId, false);
+    const targetGid = joined?.gameId || gameId;
+    if (targetGid && currentGameId !== targetGid && !isMatchCountdown) {
+      await openGame(targetGid);
     }
-    await net.joinRoom(code, gameId, false);
+    warmupBypassWait = false;
+    syncStageMpOverlays();
     sfx.play("score");
-    showToast(`⚡ 已加入房间 ${code}`);
+    showToast(
+      joined?.status === "playing"
+        ? `⚡ 已加入进行中房间 ${joined?.code || code}`
+        : `⚡ 已加入房间 ${joined?.code || code}，等待房主开局`
+    );
   } catch (err) {
     showToast("❌ " + err.message);
   }
@@ -454,8 +746,11 @@ function renderPresence(pres) {
 function renderRoomState(room) {
   const me = net?.getMe();
   if (!room) {
+    clearCountdown();
+    warmupBypassWait = false;
     mpRoomControlsEl.hidden = false;
     mpRoomBoxEl.hidden = true;
+    syncStageMpOverlays();
     return;
   }
   mpRoomControlsEl.hidden = true;
@@ -466,11 +761,16 @@ function renderRoomState(room) {
   room.players.forEach((p, idx) => {
     const row = document.createElement("div");
     row.className = "mp-player-item";
-    row.innerHTML = `<span>${escHtml(p.avatar)} ${escHtml(p.nick)}${me && p.id === me.id ? " (我)" : ""}</span><span>${idx === 0 ? "👑 房主" : "玩家 2"}</span>`;
+    const isHostPlayer = p.id === room.hostId || idx === 0;
+    row.innerHTML = `<span>${escHtml(p.avatar)} ${escHtml(p.nick)}${me && p.id === me.id ? " (我)" : ""}</span><span>${isHostPlayer ? "👑 房主 P1" : "⚔️ 好友 P2"}</span>`;
     mpRoomPlayersEl.appendChild(row);
   });
-  const amHost = me && room.hostId === me.id;
+  const amHost = !!(me && room.hostId === me.id);
   btnMpStartEl.style.display = amHost ? "" : "none";
+  if (amHost) {
+    btnMpStartEl.textContent = room.status === "playing" ? "🔁 再来一局 (3秒倒计时)" : "▶ 3 秒倒计时开战";
+  }
+  syncStageMpOverlays();
 }
 
 function destroyActiveGame() {
@@ -484,6 +784,8 @@ function destroyActiveGame() {
 async function openGame(gameId) {
   const meta = GAMES_CATALOG.find((g) => g.id === gameId);
   if (!meta) return;
+  clearCountdown();
+  warmupBypassWait = false;
   destroyActiveGame();
   currentGameId = gameId;
   lobbyViewEl.hidden = true;
@@ -505,29 +807,35 @@ async function openGame(gameId) {
     },
     getMyIndex: () => {
       const r = net?.getRoom();
-      const me = net?.getMe();
-      if (!r || !me) return 0;
-      const idx = r.players.findIndex((p) => p.id === me.id);
-      return idx >= 0 ? idx : 0;
+      return getMyRoleIndex(r);
     },
+    isPaused: () => isMatchPaused(),
+    reportPkState,
     onScore: (score, key = gameId) => {
       const best = setBestScore(key, score);
       stageBestEl.textContent = `最高分 ${best}`;
+      if (key === currentGameId) reportPkState({ score });
     },
     setStatus: (txt) => { stageStatusEl.textContent = txt; },
     setHint: (txt) => { stageHintEl.textContent = txt; }
   };
 
+  resetPkCounters();
   activeInstance = mountFn(gameMountEl, ctx);
+  syncStageMpOverlays();
   sfx.play("click");
 }
 
 function backToLobby() {
+  clearCountdown();
+  warmupBypassWait = false;
   destroyActiveGame();
   currentGameId = "";
   stageViewEl.hidden = true;
   lobbyViewEl.hidden = false;
   btnLobbyBackEl.hidden = true;
+  if (stageVsBarEl) stageVsBarEl.hidden = true;
+  if (waitingOverlayEl) waitingOverlayEl.hidden = true;
   net?.updateProfile({ gameId: "" });
   renderLobby();
 }
@@ -878,14 +1186,47 @@ async function enterArcadeWorkspace() {
     onPresence: renderPresence,
     onRoom: renderRoomState,
     onStart: (info) => {
-      if (info?.gameId && currentGameId !== info.gameId) {
-        openGame(info.gameId).then(() => activeInstance?.onNetStart?.(info.seed, info.room?.players || [], 0));
-      } else {
-        activeInstance?.onNetStart?.(info.seed, info.room?.players || [], 0);
-      }
-      sfx.play("score");
+      runSyncedMatchStart(info);
     },
-    onAction: (msg) => activeInstance?.onNetAction?.(msg),
+    onAction: (msg) => {
+      const p = msg?.payload || {};
+      if (p.type === "hub_emote") {
+        spawnEmoteFloat(p.text || "🔥", p.avatar || "💬", true);
+        sfx.play("emote");
+        appendChatLine({ avatar: p.avatar || "💬", fromNick: msg.fromNick || "对手", text: p.text || "🔥" });
+        return;
+      }
+      if (p.type === "hub_nudge") {
+        spawnEmoteFloat("👋 快开局呀！", p.avatar || "⚡", true);
+        sfx.play("score");
+        showToast(`👋 ${msg.fromNick || "好友"} 催你点击开始对局啦！`);
+        appendChatLine({ avatar: p.avatar || "👋", fromNick: msg.fromNick || "好友", text: "催你点击「开始联机对局」啦！" });
+        return;
+      }
+      if (p.type === "hub_rematch") {
+        spawnEmoteFloat("🔁 求再来一局！", p.avatar || "⚔️", true);
+        sfx.play("score");
+        showToast(`🔁 ${msg.fromNick || "好友"} 发起再来一局邀请！`);
+        return;
+      }
+      if (p.type === "hub_pk_score" || p.type === "hub_pk_over") {
+        pkState.oppScore = Math.max(0, Math.round(Number(p.score) || 0));
+        if (p.type === "hub_pk_over" || p.over) pkState.oppOver = true;
+        if (p.statusText) pkState.oppStatus = p.statusText;
+        renderVsBar();
+        if (p.type === "hub_pk_over" && pkState.meOver) {
+          const resTxt = pkState.meScore > pkState.oppScore
+            ? `🏆 最终结算：我方 ${pkState.meScore} vs ${pkState.oppScore} 对手（获胜！）`
+            : pkState.meScore < pkState.oppScore
+              ? `💀 最终结算：我方 ${pkState.meScore} vs ${pkState.oppScore} 对手`
+              : `🤝 最终结算：${pkState.meScore} 平局！`;
+          showToast(resTxt);
+          appendChatLine({ avatar: "🏁", fromNick: "战报", text: resTxt });
+        }
+        return;
+      }
+      activeInstance?.onNetAction?.(msg);
+    },
     onChat: appendChatLine
   });
 
@@ -1019,16 +1360,90 @@ document.querySelectorAll("#lobby-cats .cat-btn").forEach((btn) => {
 });
 document.getElementById("lobby-game-search")?.addEventListener("input", renderLobby);
 
+async function startOrRestartRoom() {
+  const room = net?.getRoom();
+  const me = net?.getMe();
+  if (!room) {
+    activeInstance?.reset?.();
+    sfx.play("click");
+    return;
+  }
+  if (me && room.hostId === me.id) {
+    if ((room.players?.length || 0) < 2) {
+      showToast("⏳ 当前房间仅 1 人，先点击「✉️ 邀好友」等好友进房后再开局！");
+      btnOverlayInviteEl?.focus();
+      sfx.play("alarm");
+      return;
+    }
+    try {
+      await net.startRoom();
+    } catch (err) {
+      showToast("❌ " + err.message);
+    }
+  } else {
+    net.sendAction({ type: "hub_rematch", avatar: me?.avatar || "⚔️" }, { reliable: true });
+    showToast("📨 已向房主发送「请求开始/再来一局」通知！");
+    sfx.play("click");
+  }
+}
+
 btnLobbyBackEl.onclick = backToLobby;
 document.getElementById("btn-stage-lobby").onclick = backToLobby;
 document.getElementById("btn-stage-restart").onclick = () => {
+  const room = net?.getRoom();
+  const me = net?.getMe();
+  if (room && room.gameId === currentGameId && (room.players?.length || 0) >= 2 && me && room.hostId === me.id) {
+    startOrRestartRoom();
+    return;
+  }
   activeInstance?.reset?.();
   sfx.play("click");
 };
 
+window.addEventListener("keydown", (e) => {
+  if (!isMatchCountdown) return;
+  const tag = (e.target?.tagName || "").toUpperCase();
+  if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+  if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", " ", "w", "a", "s", "d", "W", "A", "S", "D", "c", "C", "j", "J"].includes(e.key)) {
+    e.preventDefault();
+    e.stopPropagation();
+  }
+}, true);
+
+btnOverlayStartEl && (btnOverlayStartEl.onclick = startOrRestartRoom);
+btnOverlayInviteEl && (btnOverlayInviteEl.onclick = () => {
+  activeSocialTab = "friends";
+  socialModalEl.hidden = false;
+  renderSocialModal();
+});
+btnOverlayNudgeEl && (btnOverlayNudgeEl.onclick = () => {
+  const me = net?.getMe();
+  net?.sendAction({ type: "hub_nudge", avatar: me?.avatar || "⚡" }, { reliable: true });
+  spawnEmoteFloat("👋 已催促房主开局！", me?.avatar || "⚡", false);
+  showToast("👋 已提醒房主点击开始对局！");
+  sfx.play("emote");
+});
+btnOverlayWarmupEl && (btnOverlayWarmupEl.onclick = () => {
+  warmupBypassWait = true;
+  syncStageMpOverlays();
+  sfx.play("click");
+});
+
+document.querySelectorAll("#vs-emote-btns .emote-btn").forEach((btn) => {
+  btn.onclick = () => {
+    const txt = btn.dataset.emote || btn.textContent || "🔥";
+    const me = net?.getMe();
+    spawnEmoteFloat(txt, me?.avatar || "⚡", false);
+    sfx.play("emote");
+    net?.sendAction({ type: "hub_emote", text: txt, avatar: me?.avatar || "⚡" }, { reliable: true });
+    appendChatLine({ avatar: me?.avatar || "⚡", fromNick: me?.nick || "我", text: txt });
+  };
+});
+
 document.getElementById("btn-mp-create").onclick = async () => {
   if (!currentGameId) return;
   try {
+    warmupBypassWait = false;
     const meta = GAMES_CATALOG.find((g) => g.id === currentGameId);
     const room = await net.createRoom(currentGameId, meta?.maxPlayers || 2);
     appendChatLine({ avatar: "⚡", fromNick: "系统", text: `已在虚拟局域网创建房号 ${room.code}，所有人均可看见并一键加入！` });
@@ -1041,6 +1456,7 @@ document.getElementById("btn-mp-create").onclick = async () => {
 document.getElementById("btn-mp-quick").onclick = async () => {
   if (!currentGameId) return;
   try {
+    warmupBypassWait = false;
     const room = await net.joinRoom("", currentGameId, true);
     appendChatLine({ avatar: "🎯", fromNick: "系统", text: `成功匹配进入房间 ${room.code}` });
     sfx.play("score");
@@ -1055,13 +1471,7 @@ document.getElementById("btn-mp-join").onclick = async () => {
   await quickJumpToRoom(code, "");
 };
 
-btnMpStartEl.onclick = async () => {
-  try {
-    await net.startRoom();
-  } catch (err) {
-    showToast("❌ " + err.message);
-  }
-};
+btnMpStartEl.onclick = startOrRestartRoom;
 
 document.getElementById("btn-mp-leave").onclick = async () => {
   await net.leaveRoom();

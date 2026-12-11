@@ -200,6 +200,10 @@ function mountSuika(container, ctx) {
   }
 
   function stepPhysics() {
+    if (ctx.isPaused?.()) {
+      isHolding = false;
+      return;
+    }
     if (dropCooldown > 0) dropCooldown--;
     if (gameOver) return;
 
@@ -348,6 +352,7 @@ function mountSuika(container, ctx) {
         isHolding = false;
         ctx.sfx.play("lose");
         updateHud();
+        ctx.reportPkState?.({ score, over: true }, true);
       }
     } else {
       dangerTimer = Math.max(0, dangerTimer - 3);
@@ -459,6 +464,7 @@ function mountSuika(container, ctx) {
     aimX = ((x - rect.left) / rect.width) * W;
   };
   const onDown = (e) => {
+    if (ctx.isPaused?.()) return;
     if (e.button !== undefined && e.button !== 0) return;
     if (gameOver) {
       resetGame();
@@ -474,6 +480,7 @@ function mountSuika(container, ctx) {
     holdTicks = 0;
   };
   const onKey = (e) => {
+    if (ctx.isPaused?.()) return;
     if (e.key === "ArrowLeft" || e.key === "a" || e.key === "A") { aimX = Math.max(20, aimX - 18); }
     else if (e.key === "ArrowRight" || e.key === "d" || e.key === "D") { aimX = Math.min(W - 20, aimX + 18); }
     else if (e.key === " " || e.key === "Enter") { e.preventDefault(); if (gameOver) resetGame(); else dropFruit(); }
@@ -494,6 +501,7 @@ function mountSuika(container, ctx) {
 
   return {
     reset: resetGame,
+    onNetStart: () => resetGame(),
     destroy() {
       cancelAnimationFrame(rafId);
       canvas.removeEventListener("mousemove", onMove);
@@ -611,7 +619,7 @@ function mount2048(container, ctx) {
   }
 
   function move(dir) {
-    if (over) return;
+    if (ctx.isPaused?.() || over) return;
     const snap = grid.map((r) => [...r]);
     const oldScore = score;
     let moved = false;
@@ -644,6 +652,7 @@ function mount2048(container, ctx) {
       if (!canMove()) {
         over = true;
         ctx.sfx.play("lose");
+        ctx.reportPkState?.({ score, over: true }, true);
       }
       renderBoard();
     }
@@ -672,10 +681,11 @@ function mount2048(container, ctx) {
   };
 
   const onKey = (e) => {
+    if (ctx.isPaused?.()) return;
     if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(e.key)) e.preventDefault();
     if (e.key === "ArrowLeft" || e.key === "a" || e.key === "A") move("left");
     else if (e.key === "ArrowRight" || e.key === "d" || e.key === "D") move("right");
-    else if (e.key === "ArrowUp" || e.key === "w" || e.key === "W") move("up");
+    if (e.key === "ArrowUp" || e.key === "w" || e.key === "W") move("up");
     else if (e.key === "ArrowDown" || e.key === "s" || e.key === "S") move("down");
   };
 
@@ -698,6 +708,7 @@ function mount2048(container, ctx) {
 
   return {
     reset: resetGame,
+    onNetStart: () => resetGame(),
     destroy() {
       window.removeEventListener("keydown", onKey);
       boardEl.removeEventListener("touchstart", onTouchStart);
@@ -788,6 +799,7 @@ function mountMinesweeper(container, ctx) {
   }
 
   function reveal(r, c) {
+    if (ctx.isPaused?.()) return;
     const cell = cells[r][c];
     if (cell.open || cell.flag || gameOver) return;
     if (firstClick) {
@@ -803,6 +815,7 @@ function mountMinesweeper(container, ctx) {
       ctx.sfx.play("lose");
       renderGrid();
       updateHud();
+      ctx.reportPkState?.({ score: 0, over: true }, true);
       return;
     }
     ctx.sfx.play("click");
@@ -837,7 +850,7 @@ function mountMinesweeper(container, ctx) {
   }
 
   function toggleFlag(r, c) {
-    if (gameOver) return;
+    if (ctx.isPaused?.() || gameOver) return;
     const cell = cells[r][c];
     if (cell.open) {
       chordReveal(r, c);
@@ -860,6 +873,7 @@ function mountMinesweeper(container, ctx) {
       const pts = Math.max(100, (mines * 40) - elapsed * 2);
       ctx.sfx.play("win");
       ctx.onScore(pts, "minesweeper");
+      ctx.reportPkState?.({ score: pts, over: true }, true);
     }
   }
 
@@ -932,6 +946,7 @@ function mountMinesweeper(container, ctx) {
 
   return {
     reset: resetGame,
+    onNetStart: () => resetGame(),
     destroy() {
       clearInterval(timerId);
     }
@@ -952,28 +967,35 @@ function mountFlappy(container, ctx) {
 
   let rand = mulberry32(Date.now());
   let bird = { x: 110, y: H / 2, vy: 0 };
+  let oppBird = null;
   let pipes = [];
   let frame = 0;
   let score = 0;
   let oppScore = null;
+  let oppOver = false;
   let started = false;
   let over = false;
   let rafId = 0;
+  let lastPosSentAt = 0;
 
   function resetGame(seed) {
     rand = mulberry32(seed || Date.now());
     bird = { x: 110, y: H / 2, vy: 0 };
+    oppBird = ctx.isMultiplayer() ? { y: H / 2, over: false } : null;
     pipes = [];
     frame = 0;
     score = 0;
     oppScore = ctx.isMultiplayer() ? 0 : null;
+    oppOver = false;
     started = false;
     over = false;
-    ctx.setHint("按空格键 / W / 点击屏幕起飞冲刺！联机房间中实时显示双方得分 PK");
+    lastPosSentAt = 0;
+    ctx.setHint("按空格键 / W / 点击屏幕起飞冲刺！联机可见对手粉色幽灵鸟同屏竞速！");
     ctx.setStatus("准备起飞 · 得分 0");
   }
 
   function flap() {
+    if (ctx.isPaused?.()) return;
     if (over) {
       resetGame();
       return;
@@ -984,7 +1006,7 @@ function mountFlappy(container, ctx) {
   }
 
   function step() {
-    if (!started || over) return;
+    if (ctx.isPaused?.() || !started || over) return;
     frame++;
     bird.vy += 0.36;
     bird.y += bird.vy;
@@ -1003,13 +1025,15 @@ function mountFlappy(container, ctx) {
         ctx.sfx.play("score");
         ctx.onScore(score, "flappy");
         ctx.setStatus(oppScore !== null ? `我方 ${score} 分 vs 对手 ${oppScore} 分` : `当前得分：${score}`);
-        if (ctx.isMultiplayer()) ctx.net.sendAction({ type: "flappy_score", score });
+        if (ctx.isMultiplayer()) ctx.net.sendAction({ type: "flappy_pos", y: Math.round(bird.y), score, over: false }, { reliable: true });
       }
       if (bird.x + 13 > p.x && bird.x - 13 < p.x + 56) {
         if (bird.y - 13 < p.top || bird.y + 13 > p.bottom) {
           over = true;
           ctx.sfx.play("lose");
           ctx.setStatus(`坠毁！最终得分 ${score}`);
+          ctx.reportPkState?.({ score, over: true }, true);
+          if (ctx.isMultiplayer()) ctx.net.sendAction({ type: "flappy_pos", y: Math.round(bird.y), score, over: true }, { reliable: true });
         }
       }
     }
@@ -1019,6 +1043,14 @@ function mountFlappy(container, ctx) {
       over = true;
       ctx.sfx.play("lose");
       ctx.setStatus(`坠毁！最终得分 ${score}`);
+      ctx.reportPkState?.({ score, over: true }, true);
+      if (ctx.isMultiplayer()) ctx.net.sendAction({ type: "flappy_pos", y: Math.round(bird.y), score, over: true }, { reliable: true });
+    }
+
+    const now = performance.now();
+    if (ctx.isMultiplayer() && !over && now - lastPosSentAt >= 105) {
+      lastPosSentAt = now;
+      ctx.net.sendAction({ type: "flappy_pos", y: Math.round(bird.y), score, over: false });
     }
   }
 
@@ -1055,6 +1087,21 @@ function mountFlappy(container, ctx) {
     g.fillRect(0, H - 36, W, 36);
     g.fillStyle = "#22d3ee";
     g.fillRect(0, H - 36, W, 3);
+
+    // Ghost Opponent Bird
+    if (oppBird) {
+      g.save();
+      g.globalAlpha = oppOver ? 0.28 : 0.62;
+      g.fillStyle = "#f43f5e";
+      g.beginPath();
+      g.arc(bird.x + 14, oppBird.y, 13, 0, Math.PI * 2);
+      g.fill();
+      g.font = "bold 10px sans-serif";
+      g.textAlign = "center";
+      g.fillStyle = "#fda4af";
+      g.fillText(oppOver ? "对手💀" : "对手", bird.x + 14, oppBird.y - 18);
+      g.restore();
+    }
 
     // Bird
     g.save();
@@ -1126,9 +1173,12 @@ function mountFlappy(container, ctx) {
       resetGame(seed);
     },
     onNetAction(msg) {
-      if (msg.payload?.type === "flappy_score") {
-        oppScore = msg.payload.score;
-        ctx.setStatus(`我方 ${score} 分 vs 对手 ${oppScore} 分`);
+      const p = msg.payload || {};
+      if (p.type === "flappy_pos" || p.type === "flappy_score") {
+        if (p.score !== undefined) oppScore = p.score;
+        if (p.y !== undefined) oppBird = { y: p.y, over: !!p.over };
+        if (p.over) oppOver = true;
+        ctx.setStatus(`我方 ${score} 分 vs 对手 ${oppScore ?? 0} 分`);
       }
     },
     destroy() {
@@ -1230,6 +1280,9 @@ function mountTetris(container, ctx) {
     return bag.shift();
   }
 
+  let garbageAlertText = "";
+  let garbageAlertUntil = 0;
+
   function spawnPiece(type = pullType()) {
     const m = SHAPES[type].map((r) => [...r]);
     cur = { m, type, x: Math.floor((COLS - m[0].length) / 2), y: 0 };
@@ -1238,7 +1291,8 @@ function mountTetris(container, ctx) {
       over = true;
       ctx.sfx.play("lose");
       ctx.setStatus(`方块到顶 · 最终分 ${score}`);
-      if (ctx.isMultiplayer()) ctx.net.sendAction({ type: "tetris_lose", score });
+      ctx.reportPkState?.({ score, over: true }, true);
+      if (ctx.isMultiplayer()) ctx.net.sendAction({ type: "tetris_lose", score }, { reliable: true });
     }
   }
 
@@ -1278,7 +1332,7 @@ function mountTetris(container, ctx) {
       dropMs = Math.max(150, 700 - lines * 14);
       ctx.sfx.play("clear");
       if (ctx.isMultiplayer() && cleared >= 2) {
-        ctx.net.sendAction({ type: "tetris_garbage", lines: cleared === 4 ? 4 : cleared - 1 });
+        ctx.net.sendAction({ type: "tetris_garbage", lines: cleared === 4 ? 4 : cleared - 1 }, { reliable: true });
       }
     } else {
       ctx.sfx.play("drop");
@@ -1301,6 +1355,8 @@ function mountTetris(container, ctx) {
       board.push(row);
     }
     ctx.sfx.play("alarm");
+    garbageAlertText = `⚠️ 对手给你送来 ${count} 行垃圾行！`;
+    garbageAlertUntil = performance.now() + 1400;
   }
 
   function rotatePiece() {
@@ -1382,7 +1438,7 @@ function mountTetris(container, ctx) {
     if (!lastTs) lastTs = ts;
     const dt = ts - lastTs;
     lastTs = ts;
-    if (!over) {
+    if (!over && !ctx.isPaused?.()) {
       dropAcc += dt;
       if (dropAcc >= dropMs) {
         dropAcc = 0;
@@ -1426,6 +1482,15 @@ function mountTetris(container, ctx) {
       }
     }
 
+    if (garbageAlertUntil > performance.now() && !over) {
+      g.fillStyle = "rgba(239, 68, 68, 0.86)";
+      g.fillRect(0, 8, mainCanvas.width, 28);
+      g.fillStyle = "#fff";
+      g.font = "bold 13px sans-serif";
+      g.textAlign = "center";
+      g.fillText(garbageAlertText, mainCanvas.width / 2, 27);
+    }
+
     if (over) {
       g.fillStyle = "rgba(5, 8, 15, 0.78)";
       g.fillRect(0, 0, mainCanvas.width, mainCanvas.height);
@@ -1463,6 +1528,7 @@ function mountTetris(container, ctx) {
   }
 
   const onKey = (e) => {
+    if (ctx.isPaused?.()) return;
     if (["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", " "].includes(e.key)) e.preventDefault();
     if (over) return;
     if (e.key === "ArrowLeft" || e.key === "a" || e.key === "A") { if (!collides(cur.m, cur.x - 1, cur.y)) cur.x--; }
