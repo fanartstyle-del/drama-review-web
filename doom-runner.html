@@ -71,6 +71,14 @@
     border-color: #38bdf8;
     background: #273449;
   }
+  button.btn-warp {
+    background: rgba(34, 197, 94, 0.2);
+    border-color: rgba(74, 222, 128, 0.55);
+    color: #86efac;
+  }
+  button.btn-warp:hover {
+    background: rgba(34, 197, 94, 0.34);
+  }
   .upload-label {
     background: rgba(234, 179, 8, 0.14);
     border-color: rgba(250, 204, 21, 0.4);
@@ -87,7 +95,7 @@
     background: radial-gradient(circle at center, #130b0f, #05070c);
     min-height: 0;
   }
-  #doom-canvas {
+  #canvas {
     width: auto;
     height: 100%;
     max-width: 100%;
@@ -114,7 +122,23 @@
     font-size: 13px;
     color: #bae6fd;
   }
-  .boot-overlay[hidden] { display: none !important; }
+  .focus-banner {
+    position: absolute;
+    left: 50%;
+    bottom: 14px;
+    transform: translateX(-50%);
+    padding: 7px 14px;
+    border-radius: 999px;
+    background: rgba(15, 23, 42, 0.92);
+    border: 1px solid rgba(56, 189, 248, 0.65);
+    color: #bae6fd;
+    font-size: 12px;
+    font-weight: 700;
+    cursor: pointer;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.65);
+    z-index: 10;
+    white-space: nowrap;
+  }
   .drop-mask {
     position: absolute;
     inset: 8px;
@@ -129,7 +153,6 @@
     color: #fde047;
     pointer-events: none;
   }
-  .drop-mask[hidden] { display: none !important; }
   .runner-foot {
     padding: 5px 10px;
     background: #0b1120;
@@ -150,6 +173,7 @@
       <span id="wad-badge" style="color:#cbd5e1;font-weight:600">DOOM</span>
     </div>
     <div class="bar-right">
+      <button type="button" id="btn-warp" class="btn-warp" title="跳过开场菜单直接进入第1关实战">▶ 直进第一关</button>
       <label class="upload-label" title="如果你有正版 DOOM.WAD 或 DOOM2.WAD，可点此导入，永久保存在浏览器中">
         📂 <span id="upload-text">导入正版 WAD</span>
         <input type="file" id="wad-file-input" accept=".wad,.iwad">
@@ -162,41 +186,35 @@
   </div>
 
   <div class="stage-wrap" id="stage-wrap">
-    <canvas id="doom-canvas" width="320" height="200" tabindex="0"></canvas>
+    <canvas id="canvas" width="320" height="200" tabindex="0"></canvas>
     <div id="boot-overlay" class="boot-overlay">
       <strong id="boot-title">正在装载 1993 Chocolate Doom WASM 引擎...</strong>
       <span id="boot-sub" style="font-size:12px;color:#94a3b8">首次加载正在解压游戏资源</span>
     </div>
+    <button type="button" id="focus-banner" class="focus-banner" hidden>
+      👆 点此或画面激活键盘控制（WASD / 方向键移动 · F / 左键开火 · 空格 / E 开门）
+    </button>
     <div id="drop-mask" class="drop-mask" hidden>松手即可导入本地 .WAD 文件并立刻启动！</div>
   </div>
 
   <div id="runner-foot" class="runner-foot">
-    操作：方向键 / WASD 移动 · Ctrl 或鼠标左键开火 · 空格开门/确认 · Shift 疾跑 · 1~7 切枪 · Tab 地图 · Esc 菜单（支持直接拖入 DOOM.WAD / DOOM2.WAD）
+    操作：先点击游戏画面！WASD / 方向键移动 · F / J / 左键 / Ctrl 开火 · 空格 / E 开门确认 · Shift 疾跑 · 1~7 切枪 · Tab 地图
   </div>
 
 <script type="module">
 const params = new URLSearchParams(location.search);
 const mode = params.get("mode") === "doom2" ? "doom2" : "doom1";
+const wantWarp = params.get("warp") === "1";
 const DB_NAME = "drama_doom_custom_wads_v1";
 const STORE = "wads";
 
+// Keep Chocolate Doom's pure 1993/1994 vanilla defaults so arrow keys, Ctrl, Space, Enter work natively!
 const CONFIG_CFG = [
   "fullscreen 0",
   "window_width 320",
   "window_height 200",
   "grabmouse 0",
-  "use_mouse 1",
-  "key_right 77",
-  "key_left 75",
-  "key_up 17",
-  "key_down 31",
-  "key_strafeleft 30",
-  "key_straferight 32",
-  "key_fire 29",
-  "key_use 57",
-  "key_speed 42",
-  "snd_musicdevice 0",
-  "snd_sfxdevice 3"
+  "use_mouse 1"
 ].join("\n");
 
 const EXTRA_CFG = [
@@ -208,24 +226,85 @@ const statusPill = document.getElementById("status-pill");
 const wadBadge = document.getElementById("wad-badge");
 const uploadText = document.getElementById("upload-text");
 const wadInput = document.getElementById("wad-file-input");
+const btnWarp = document.getElementById("btn-warp");
 const btnClearWad = document.getElementById("btn-clear-wad");
 const btnPointer = document.getElementById("btn-pointer");
 const btnFullscreen = document.getElementById("btn-fullscreen");
 const btnRestart = document.getElementById("btn-restart");
 const stageWrap = document.getElementById("stage-wrap");
-const canvas = document.getElementById("doom-canvas");
+const canvas = document.getElementById("canvas");
 const bootOverlay = document.getElementById("boot-overlay");
 const bootTitle = document.getElementById("boot-title");
 const bootSub = document.getElementById("boot-sub");
+const focusBanner = document.getElementById("focus-banner");
 const dropMask = document.getElementById("drop-mask");
 const runnerFoot = document.getElementById("runner-foot");
 
 uploadText.textContent = mode === "doom2" ? "导入本地 DOOM2.WAD" : "导入本地 DOOM.WAD";
 if (mode === "doom2") {
-  runnerFoot.textContent = "已加载 DOOM 2 原版引擎(内置开源 Freedoom2 32关) · 也可拖入或点击右上角导入正版 DOOM2.WAD · Ctrl/左键开火 · 空格开门 · Tab地图";
+  runnerFoot.textContent = "先点画面聚焦！WASD/方向键移动 · F/左键/Ctrl开火 · 空格/E开门 · Enter进菜单 · 也可点上方「▶ 直进第一关」";
 } else {
-  runnerFoot.textContent = "已加载 1993 原版 DOOM 1 引擎 + 官方共享版 doom1.wad (E1M1~E1M9 原汁原味) · Ctrl/左键开火 · 空格开门 · Esc 菜单";
+  runnerFoot.textContent = "先点画面聚焦！WASD/方向键移动 · F/左键/Ctrl开火 · 空格/E开门 · Enter进菜单 · 点上方「▶ 直进第一关」直接进 E1M1";
 }
+
+let engineRunning = false;
+
+// Mirror WASD / E / F / J -> Vanilla DOOM keys cleanly on window for SDL2 Emscripten
+const KEY_MIRROR = {
+  KeyW: { key: "ArrowUp", code: "ArrowUp", keyCode: 38 },
+  KeyS: { key: "ArrowDown", code: "ArrowDown", keyCode: 40 },
+  KeyA: { key: ",", code: "Comma", keyCode: 188 },
+  KeyD: { key: ".", code: "Period", keyCode: 190 },
+  KeyE: { key: " ", code: "Space", keyCode: 32 },
+  KeyF: { key: "Control", code: "ControlRight", keyCode: 17 },
+  KeyJ: { key: "Control", code: "ControlRight", keyCode: 17 }
+};
+const BLOCK_SCROLL_KEYS = new Set(["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", " ", "Tab"]);
+
+function handleMirrorKey(e, type) {
+  if (!engineRunning || e.__doomMirrored) return;
+  const tag = (e.target?.tagName || "").toUpperCase();
+  if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+  if (BLOCK_SCROLL_KEYS.has(e.key) || KEY_MIRROR[e.code]) {
+    e.preventDefault();
+  }
+  const map = KEY_MIRROR[e.code];
+  if (map) {
+    const syn = new KeyboardEvent(type, {
+      key: map.key,
+      code: map.code,
+      keyCode: map.keyCode,
+      which: map.keyCode,
+      bubbles: true,
+      cancelable: true
+    });
+    Object.defineProperty(syn, "__doomMirrored", { value: true });
+    window.dispatchEvent(syn);
+  }
+}
+
+window.addEventListener("keydown", (e) => handleMirrorKey(e, "keydown"), true);
+window.addEventListener("keyup", (e) => handleMirrorKey(e, "keyup"), true);
+
+function activateControlFocus() {
+  try { window.focus(); } catch {}
+  try { canvas.focus({ preventScroll: true }); } catch {}
+  if (engineRunning) focusBanner.hidden = true;
+}
+
+function syncFocusHint() {
+  if (!engineRunning) {
+    focusBanner.hidden = true;
+    return;
+  }
+  focusBanner.hidden = document.hasFocus();
+}
+window.addEventListener("focus", syncFocusHint);
+window.addEventListener("blur", syncFocusHint);
+canvas.addEventListener("mousedown", () => {
+  activateControlFocus();
+});
+focusBanner.addEventListener("click", activateControlFocus);
 
 function openDb() {
   return new Promise((resolve, reject) => {
@@ -316,7 +395,7 @@ async function bootDoom() {
     }
 
     setStatus("启动 WASM...");
-    const { default: createDoomModule } = await import("./assets/doom/chocolate-doom.js?v=6.4");
+    const { default: createDoomModule } = await import("./assets/doom/chocolate-doom.js?v=6.5");
     const runtimePath = `/iwads/${iwadName}`;
     const args = [
       "-window",
@@ -325,10 +404,14 @@ async function bootDoom() {
       "-config", "/config/default.cfg",
       "-extraconfig", "/config/chocolate-doom.cfg"
     ];
+    if (wantWarp) {
+      if (mode === "doom2") args.push("-warp", "1", "-skill", "3");
+      else args.push("-warp", "1", "1", "-skill", "3");
+    }
 
     const mod = await createDoomModule({
       canvas,
-      keyboardListeningElement: canvas,
+      keyboardListeningElement: window,
       locateFile: (p) => `./assets/doom/${p}`,
       noInitialRun: true,
       onAbort: (reason) => {
@@ -358,9 +441,11 @@ async function bootDoom() {
       if (!msg.includes("unwind") && !msg.includes("SimulateInfiniteLoop")) throw e;
     }
 
+    engineRunning = true;
     bootOverlay.hidden = true;
     setStatus("1993 原版运行中", "ok");
-    canvas.focus();
+    activateControlFocus();
+    syncFocusHint();
   } catch (err) {
     setStatus("启动失败", "err");
     bootOverlay.hidden = false;
@@ -386,10 +471,20 @@ btnClearWad.addEventListener("click", async () => {
   await deleteCustomWad(mode);
   location.reload();
 });
-btnRestart.addEventListener("click", () => location.reload());
-btnPointer.addEventListener("click", () => { canvas.requestPointerLock?.(); canvas.focus(); });
-btnFullscreen.addEventListener("click", () => { stageWrap.requestFullscreen?.(); canvas.focus(); });
-canvas.addEventListener("click", () => canvas.focus());
+btnWarp.addEventListener("click", () => {
+  const next = new URLSearchParams(location.search);
+  next.set("warp", "1");
+  next.set("r", String(Date.now()));
+  location.search = next.toString();
+});
+btnRestart.addEventListener("click", () => {
+  const next = new URLSearchParams(location.search);
+  next.delete("warp");
+  next.set("r", String(Date.now()));
+  location.search = next.toString();
+});
+btnPointer.addEventListener("click", () => { activateControlFocus(); canvas.requestPointerLock?.(); });
+btnFullscreen.addEventListener("click", () => { stageWrap.requestFullscreen?.(); activateControlFocus(); });
 
 stageWrap.addEventListener("dragover", (e) => { e.preventDefault(); dropMask.hidden = false; });
 stageWrap.addEventListener("dragleave", () => { dropMask.hidden = true; });

@@ -13,7 +13,13 @@ function mountChocolateDoom(container, ctx, mode, hintText) {
   iframe.style.border = "1px solid rgba(148, 163, 184, 0.25)";
   iframe.style.borderRadius = "10px";
   iframe.style.background = "#05070c";
-  iframe.src = `./doom-runner.html?mode=${encodeURIComponent(mode)}&v=6.4`;
+  iframe.src = `./doom-runner.html?mode=${encodeURIComponent(mode)}&v=6.5`;
+  iframe.addEventListener("load", () => {
+    try {
+      iframe.focus();
+      iframe.contentWindow?.focus();
+    } catch (_e) {}
+  });
 
   wrap.appendChild(iframe);
   container.innerHTML = "";
@@ -24,10 +30,10 @@ function mountChocolateDoom(container, ctx, mode, hintText) {
 
   return {
     reset() {
-      iframe.src = `./doom-runner.html?mode=${encodeURIComponent(mode)}&v=6.4&r=${Date.now()}`;
+      iframe.src = `./doom-runner.html?mode=${encodeURIComponent(mode)}&v=6.5&r=${Date.now()}`;
     },
     onNetStart() {
-      this.reset();
+      iframe.src = `./doom-runner.html?mode=${encodeURIComponent(mode)}&warp=1&v=6.5&r=${Date.now()}`;
     },
     onNetAction() {},
     destroy() {
@@ -45,13 +51,13 @@ export const GAMES_DOOM = {
       container,
       ctx,
       "doom1",
-      "1993 原版 Chocolate Doom WASM + 官方共享版 doom1.wad · 点画面开始，方向键/WASD 移动，Ctrl/左键开火，空格开门"
+      "点击画面聚焦后：WASD/方向键移动 · F / 左键 / Ctrl 开火 · 空格 / E 开门 · Enter 进游戏（或点顶部「▶ 直进第一关」）"
     ),
   doom2_px: (container, ctx) =>
     mountChocolateDoom(
       container,
       ctx,
       "doom2",
-      "1994 原版引擎 + 32 关 Freedoom2（顶部可拖入/导入自备正版 DOOM2.WAD 永久生效）· Ctrl/左键开火，空格开门"
+      "点击画面聚焦后：WASD/方向键移动 · F / 左键 / Ctrl 开火 · 空格 / E 开门（支持拖入或顶部导入正版 DOOM2.WAD）"
     )
 };
