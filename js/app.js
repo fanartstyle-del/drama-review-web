@@ -37,7 +37,7 @@ import {
   transcribePcmViaLocalBridge,
   transcribeViaLocalBridge,
   wasBridgeSeenBefore
-} from "./jianying-bridge.js?v=3.6";
+} from "./jianying-bridge.js?v=3.7";
 import {
   parseFileEntries,
   readEntriesFromDataTransfer,
@@ -6232,6 +6232,9 @@ if (jyRenderProjectEl) {
   jyRenderProjectEl.onchange = () => {
     applyBatchRenderSavedSettings();
     refreshBatchRenderTimelines(false);
+    if (jyBackupsPanelEl && !jyBackupsPanelEl.hidden) {
+      loadAndRenderJyBackups();
+    }
   };
 }
 const btnJyRenderReload = document.getElementById("btn-jy-render-reload");
@@ -6576,7 +6579,13 @@ function startJyProgressPolling(jobId, initialText) {
 
 async function loadAndRenderJyBackups() {
   if (!jyBackupsPanelEl) return;
-  const projName = getEffectiveJyProjectName();
+  const projName = (jyExportMode === "render" && jyRenderProjectEl && jyRenderProjectEl.value)
+    ? jyRenderProjectEl.value.trim()
+    : getEffectiveJyProjectName();
+  if (!projName) {
+    jyBackupsPanelEl.innerHTML = `<div style="font-size:11.5px;color:var(--muted)">请先在下方选择目标剪映草稿工程后再查看历史备份快照。</div>`;
+    return;
+  }
   jyBackupsPanelEl.innerHTML = `<div style="font-size:11.5px;color:var(--muted)">⏳ 正在读取《${escHtml(projName)}》的历史备份快照...</div>`;
   try {
     const data = await listJianyingBackups(projName);
@@ -6781,8 +6790,28 @@ btnJyRunExport.onclick = async () => {
         `<div>📤 <b>已启动批量导出任务</b>：<code>${escHtml(res.jobId || "")}</code>（共 ${chosenTls.length} 条时间线）</div>` +
         `<div>• 目标目录：<code>${escHtml(outDir)}</code>（过程中请勿最小化剪映窗口或移动鼠标）</div>`;
     } catch (err) {
+      const msg = String((err && err.message) || err || "");
       jyResultBoxEl.className = "jy-result-box err";
-      jyResultBoxEl.textContent = `⚠️ 启动批量导出失败：${err.message}`;
+      if (msg.includes("屏幕录制") || msg.includes("辅助功能")) {
+        const permAction = msg.includes("屏幕录制") ? "open_screen" : "open_accessibility";
+        const permLabel = msg.includes("屏幕录制") ? "📺 一键打开系统「屏幕录制」设置" : "🔑 一键打开系统「辅助功能」设置";
+        jyResultBoxEl.innerHTML =
+          `<div>⚠️ <b>启动批量导出失败</b>：${escHtml(msg)}</div>` +
+          `<div style="margin-top:6px"><button type="button" id="btn-jy-err-open-perm">${permLabel}</button></div>`;
+        const permBtn = document.getElementById("btn-jy-err-open-perm");
+        if (permBtn) {
+          permBtn.onclick = async () => {
+            try {
+              await requestBatchExportPermissions(permAction);
+              showOsd("已打开系统隐私设置，请勾选 /Applications/JYBatchHelper.app");
+            } catch (e2) {
+              showOsd(`⚠️ ${e2.message}`);
+            }
+          };
+        }
+      } else {
+        jyResultBoxEl.textContent = `⚠️ 启动批量导出失败：${msg}`;
+      }
       btnJyRunExport.disabled = false;
     }
     return;
