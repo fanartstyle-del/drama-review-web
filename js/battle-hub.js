@@ -9,6 +9,8 @@ import { createBattleNet } from "./battle-net.js";
 import { createBattleSocial } from "./battle-social.js";
 import { SOLO_GAMES } from "./games-solo.js";
 import { MP_GAMES } from "./games-mp.js";
+import { GAMES_3D } from "./games-3d.js";
+import { GAMES_PIXEL } from "./games-pixel.js";
 
 const BEST_KEY_PREFIX = "drama_battle_best_v1_";
 const CHAT_PREFS_KEY = "drama_battle_chat_prefs_v1";
@@ -45,7 +47,19 @@ const GAMES_CATALOG = [
   { id: "gomoku", name: "五子棋对决", icon: "⚫", cats: ["mp", "puzzle"], mp: true, maxPlayers: 2, desc: "15×15 经典木纹棋盘，内置攻防评分 AI，也可跨网 1v1 联机对弈。" },
   { id: "pong", name: "霓虹光速弹球", icon: "🏓", cats: ["mp"], mp: true, maxPlayers: 2, desc: "三档 AI 守门 + 实时双拍光速对轰，7 分定胜负！" },
   { id: "connect4", name: "超级四子棋", icon: "🔴", cats: ["mp", "puzzle"], mp: true, maxPlayers: 2, desc: "7×6 立体重力四连棋，搭载 Alpha-Beta 策略 AI 与双人联机。" },
-  { id: "reflex", name: "极速反应抢点", icon: "🎯", cats: ["mp"], mp: true, maxPlayers: 2, desc: "10 轮毫秒反应靶心抢点，避开红色陷阱，联机同屏比谁手更快！" }
+  { id: "reflex", name: "极速反应抢点", icon: "🎯", cats: ["mp"], mp: true, maxPlayers: 2, desc: "10 轮毫秒反应靶心抢点，避开红色陷阱，联机同屏比谁手更快！" },
+  // 5 真 3D 立体游戏
+  { id: "doom3d", name: "3D 迷宫射击", icon: "🔫", engine: "3d", cats: ["3d", "solo", "mp"], mp: true, maxPlayers: 2, desc: "真光线投射 3D 第一人称迷宫 FPS，Z-Buffer 立体怪潮 + 雷达，支持联机击杀 PK！" },
+  { id: "tunnel3d", name: "3D 赛博极速隧道", icon: "🚀", engine: "3d", cats: ["3d", "solo", "mp"], mp: true, maxPlayers: 2, desc: "3D 透视旋转光环隧道极速穿行，收集蓝色晶体并刷新跨网极速记录！" },
+  { id: "stack3d", name: "3D 立体叠叠乐", icon: "🏗️", engine: "3d", cats: ["3d", "solo", "mp"], mp: true, maxPlayers: 2, desc: "等轴测 3D 三面受光彩虹高塔，精准落块触发完美扩宽连击与高度 PK！" },
+  { id: "racer3d", name: "3D 复古霓虹赛车", icon: "🏎️", engine: "3d", cats: ["3d", "solo", "mp"], mp: true, maxPlayers: 2, desc: "经典 OutRun 伪 3D 弯道竞速，Shift 氮气飙到 320km/h，闪避霓虹车流！" },
+  { id: "voxel3d", name: "3D 霓虹斜坡滚球", icon: "🧊", engine: "3d", cats: ["3d", "solo", "mp"], mp: true, maxPlayers: 2, desc: "透视网格 3D 斜坡极速滚球跑酷，腾空跳跃跨过红柱与绿加速板！" },
+  // 5 复古像素热门游戏
+  { id: "dino_px", name: "像素恐龙狂奔 Pro", icon: "🦖", engine: "pixel", cats: ["pixel", "solo", "mp"], mp: true, maxPlayers: 2, desc: "8-bit 像素恐龙支持二段跳与下蹲躲翼龙，昼夜交替极速狂奔 PK！" },
+  { id: "invaders_px", name: "像素太空侵略者", icon: "👾", engine: "pixel", cats: ["pixel", "solo"], mp: false, maxPlayers: 1, desc: "经典点阵外星舰队 + 可打穿掩体 + 三向散弹道具与红色飞碟 UFO！" },
+  { id: "breakout_px", name: "像素炫彩打砖块", icon: "🧱", engine: "pixel", cats: ["pixel", "solo"], mp: false, maxPlayers: 1, desc: "像素砖墙闯关，随机掉落宽板(W)、多球分裂(M)、穿甲火球(F)！" },
+  { id: "tank_px", name: "像素坦克大战 1990", icon: "🚜", engine: "pixel", cats: ["pixel", "mp"], mp: true, maxPlayers: 2, desc: "致敬经典红砖钢板守老鹰基地战场，支持跨网/P2P 双人协同开炮！" },
+  { id: "survivor_px", name: "像素肉鸽割草", icon: "⚔️", engine: "pixel", cats: ["pixel", "solo", "mp"], mp: true, maxPlayers: 2, desc: "爆爽像素幸存者！自动放飞刀+环绕光刃+落雷，升级三选一割草无双！" }
 ];
 
 function getBestScore(gameId) {
@@ -320,17 +334,28 @@ async function quickJumpToRoom(code, gameId) {
 
 function renderLobby() {
   gameGridEl.innerHTML = "";
-  const list = GAMES_CATALOG.filter((g) => activeCat === "all" || g.cats.includes(activeCat));
+  const kw = (document.getElementById("lobby-game-search")?.value || "").trim().toLowerCase();
+  const list = GAMES_CATALOG.filter((g) => {
+    if (activeCat !== "all" && !g.cats.includes(activeCat)) return false;
+    if (kw && !g.name.toLowerCase().includes(kw) && !g.desc.toLowerCase().includes(kw) && !g.id.toLowerCase().includes(kw)) return false;
+    return true;
+  });
   for (const g of list) {
     const best = getBestScore(g.id);
     const card = document.createElement("div");
     card.className = "game-card";
     card.dataset.gameId = g.id;
+    const engineTag = g.engine === "3d"
+      ? `<span class="gc-tag is-3d">🧊 3D引擎</span>`
+      : g.engine === "pixel"
+        ? `<span class="gc-tag is-px">👾 像素风</span>`
+        : "";
     card.innerHTML = `
       <div class="gc-top">
         <span class="gc-icon">${g.icon}</span>
         <div class="gc-tags">
-          ${g.mp ? `<span class="gc-tag mp">⚔️ 虚拟局域网联机</span>` : `<span class="gc-tag">🔥 离线单人</span>`}
+          ${engineTag}
+          ${g.mp ? `<span class="gc-tag mp">⚔️ 联机/PK</span>` : `<span class="gc-tag">🔥 单人</span>`}
         </div>
       </div>
       <div class="gc-title">${escHtml(g.name)}</div>
@@ -469,7 +494,7 @@ async function openGame(gameId) {
 
   net?.updateProfile({ gameId });
 
-  const mountFn = MP_GAMES[gameId] || SOLO_GAMES[gameId];
+  const mountFn = GAMES_3D[gameId] || GAMES_PIXEL[gameId] || MP_GAMES[gameId] || SOLO_GAMES[gameId];
   const ctx = {
     sfx,
     net,
@@ -992,6 +1017,7 @@ document.querySelectorAll("#lobby-cats .cat-btn").forEach((btn) => {
     renderLobby();
   };
 });
+document.getElementById("lobby-game-search")?.addEventListener("input", renderLobby);
 
 btnLobbyBackEl.onclick = backToLobby;
 document.getElementById("btn-stage-lobby").onclick = backToLobby;
