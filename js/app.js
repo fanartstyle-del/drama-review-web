@@ -4260,14 +4260,46 @@ speedSel.onchange = () => { player.playbackRate = parseFloat(speedSel.value); };
 document.getElementById("loop-one").onchange = () => { player.loop = document.getElementById("loop-one").checked; };
 document.getElementById("btn-prev").onclick = () => stepSegment(-1);
 document.getElementById("btn-next").onclick = () => stepSegment(1);
-document.getElementById("btn-help").onclick = () => {
-  settingsModalEl.hidden = true;
-  document.getElementById("help-modal").hidden = false;
-};
-document.getElementById("btn-close-help").onclick = () => { document.getElementById("help-modal").hidden = true; };
-document.getElementById("help-modal").onclick = (e) => {
-  if (e.target.id === "help-modal") document.getElementById("help-modal").hidden = true;
-};
+const helpModalEl = document.getElementById("help-modal");
+const btnGuideEl = document.getElementById("btn-guide");
+const guideGridEl = document.getElementById("guide-grid");
+
+function setGuideSection(section = "all") {
+  const target = section || "all";
+  document.querySelectorAll("#guide-tabs .guide-tab").forEach((tab) => {
+    tab.classList.toggle("active", tab.dataset.guideTab === target);
+  });
+  document.querySelectorAll("#guide-grid .guide-card").forEach((card) => {
+    card.hidden = target !== "all" && card.dataset.guideSec !== target;
+  });
+  if (guideGridEl) guideGridEl.classList.toggle("single-col", target !== "all");
+}
+
+function openGuideModal(section = "all") {
+  if (settingsModalEl) settingsModalEl.hidden = true;
+  setGuideSection(section);
+  if (helpModalEl) helpModalEl.hidden = false;
+}
+
+function closeGuideModal() {
+  if (helpModalEl) helpModalEl.hidden = true;
+}
+
+document.getElementById("btn-help")?.addEventListener("click", () => openGuideModal("all"));
+if (btnGuideEl) btnGuideEl.onclick = () => openGuideModal("all");
+document.getElementById("btn-close-help")?.addEventListener("click", closeGuideModal);
+if (helpModalEl) {
+  helpModalEl.onclick = (e) => {
+    if (e.target === helpModalEl) closeGuideModal();
+  };
+}
+document.querySelectorAll("#guide-tabs .guide-tab").forEach((tab) => {
+  tab.onclick = () => setGuideSection(tab.dataset.guideTab || "all");
+});
+document.getElementById("btn-guide-open-shortcuts")?.addEventListener("click", () => {
+  closeGuideModal();
+  document.getElementById("btn-shortcuts")?.click();
+});
 
 let osdTimer = null;
 function showOsd(text) {
@@ -4548,6 +4580,7 @@ async function toggleEpisodePretranslate() {
 if (btnPretranslateEpEl) btnPretranslateEpEl.onclick = toggleEpisodePretranslate;
 
 const QUICK_COMMANDS = [
+  { key: "cmd_guide", title: "📖 打开全板块操作说明", desc: "分 6 大板块速查导入、逐帧、听译、审批与剪映联动功能", run: () => openGuideModal("all") },
   { key: "cmd_pretrans", title: "⚡ 后台预译本集全部分场", desc: "趁看当前镜头时并发提前转写并翻译本集其余分场", run: () => toggleEpisodePretranslate() },
   { key: "cmd_safe", title: "📐 切换 TikTok/Reels 9:16 安全区框", desc: "预览平台右侧按钮与底部字幕遮挡区", run: () => runShortcutAction("toggleSafeArea") },
   { key: "cmd_zoom", title: "🔍 切换画面局部放大镜 (1x/2x/3x)", desc: "放大检视手部、脸部、道具细节", run: () => runShortcutAction("toggleZoom") },
@@ -4807,6 +4840,8 @@ window.addEventListener("keydown", (e) => {
     else closeGlobalSearch();
   } else if (e.key === "Escape" && searchModalEl && !searchModalEl.hidden) {
     closeGlobalSearch();
+  } else if (e.key === "Escape" && helpModalEl && !helpModalEl.hidden) {
+    closeGuideModal();
   }
 });
 
