@@ -1,5 +1,5 @@
-import { hashBattlePass } from "./battle-auth.js?v=7.8";
-import { BATTLE_SITE_SIG, VLAN_ROOT } from "./battle-net.js?v=7.8";
+import { hashBattlePass } from "./battle-auth.js?v=7.9";
+import { BATTLE_SITE_SIG, VLAN_ROOT } from "./battle-net.js?v=7.9";
 
 function isStaticHostingOrigin() {
   try {

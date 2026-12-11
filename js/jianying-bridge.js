@@ -614,11 +614,14 @@ async function parseSingleLocalProjectDir(projectHandle) {
           let sizeBytes = 0;
           const tlSub = await readOptionalDirHandle(timelinesDir, tid);
           if (tlSub) {
-            const tlDraft = await readOptionalFileHandle(tlSub, "draft_info.json");
-            if (tlDraft) {
-              try {
-                sizeBytes = (await tlDraft.getFile()).size || 0;
-              } catch (_e) {}
+            for (const fn of ["draft_info.json", "draft_content.json"]) {
+              const tlDraft = await readOptionalFileHandle(tlSub, fn);
+              if (tlDraft) {
+                try {
+                  const sz = (await tlDraft.getFile()).size || 0;
+                  if (sz > sizeBytes) sizeBytes = sz;
+                } catch (_e) {}
+              }
             }
           }
           timelineDetails.push({
@@ -634,7 +637,8 @@ async function parseSingleLocalProjectDir(projectHandle) {
   }
 
   if (!timelineDetails.length) {
-    const rootDraft = await readOptionalFileHandle(projectHandle, "draft_info.json");
+    const rootDraft = (await readOptionalFileHandle(projectHandle, "draft_info.json"))
+      || (await readOptionalFileHandle(projectHandle, "draft_content.json"));
     if (!rootDraft) return null;
     let sizeBytes = 0;
     let tid = "root";
@@ -642,6 +646,11 @@ async function parseSingleLocalProjectDir(projectHandle) {
     try {
       const f = await rootDraft.getFile();
       sizeBytes = f.size || 0;
+      const altDraft = await readOptionalFileHandle(projectHandle, "draft_content.json");
+      if (altDraft && altDraft.name !== rootDraft.name) {
+        const af = await altDraft.getFile().catch(() => null);
+        if (af && af.size > sizeBytes) sizeBytes = af.size;
+      }
       if (sizeBytes > 0 && sizeBytes < 8 * 1024 * 1024) {
         const head = await f.slice(0, 4096).text();
         if (head.trimStart().startsWith("{")) {
@@ -1056,4 +1065,4 @@ export {
   exportEpisodeLocalDirect,
   listLocalJianyingBackups,
   restoreLocalJianyingBackup
-} from "./jianying-local-writer.js?v=7.8";
+} from "./jianying-local-writer.js?v=7.9";

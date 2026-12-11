@@ -3,16 +3,16 @@ import {
   isBattleUnlocked,
   markBattleUnlocked,
   verifyBattlePass
-} from "./battle-auth.js?v=7.8";
-import { sfx } from "./battle-sfx.js?v=7.8";
-import { createBattleNet } from "./battle-net.js?v=7.8";
-import { createBattleSocial } from "./battle-social.js?v=7.8";
-import { SOLO_GAMES } from "./games-solo.js?v=7.8";
-import { MP_GAMES } from "./games-mp.js?v=7.8";
-import { GAMES_3D } from "./games-3d.js?v=7.8";
-import { GAMES_PIXEL } from "./games-pixel.js?v=7.8";
-import { GAMES_DOOM } from "./games-doom.js?v=7.8";
-import { VAMPIRE_GAMES } from "./games-vampire.js?v=7.8";
+} from "./battle-auth.js?v=7.9";
+import { sfx } from "./battle-sfx.js?v=7.9";
+import { createBattleNet } from "./battle-net.js?v=7.9";
+import { createBattleSocial } from "./battle-social.js?v=7.9";
+import { SOLO_GAMES } from "./games-solo.js?v=7.9";
+import { MP_GAMES } from "./games-mp.js?v=7.9";
+import { GAMES_3D } from "./games-3d.js?v=7.9";
+import { GAMES_PIXEL } from "./games-pixel.js?v=7.9";
+import { GAMES_DOOM } from "./games-doom.js?v=7.9";
+import { VAMPIRE_GAMES } from "./games-vampire.js?v=7.9";
 
 const BEST_KEY_PREFIX = "drama_battle_best_v1_";
 const CHAT_PREFS_KEY = "drama_battle_chat_prefs_v1";

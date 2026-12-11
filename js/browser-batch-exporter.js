@@ -647,15 +647,236 @@ function normalizeEpisodeNum(str) {
   return m ? parseInt(m[1], 10) : 0;
 }
 
+const EXT_MEDIA_DB = "drama_review_ext_media_handle_v1";
+const EXT_MEDIA_STORE = "handles";
+const EXT_MEDIA_KEY = "externalMediaRoot";
+
+function openExtMediaDb() {
+  return new Promise((resolve, reject) => {
+    if (typeof indexedDB === "undefined") {
+      reject(new Error("IndexedDB unavailable"));
+      return;
+    }
+    const req = indexedDB.open(EXT_MEDIA_DB, 1);
+    req.onupgradeneeded = () => {
+      const db = req.result;
+      if (!db.objectStoreNames.contains(EXT_MEDIA_STORE)) {
+        db.createObjectStore(EXT_MEDIA_STORE);
+      }
+    };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error || new Error("IndexedDB open error"));
+  });
+}
+
+export async function saveExternalMediaDirHandle(dirHandle) {
+  if (!dirHandle) return;
+  try {
+    const db = await openExtMediaDb();
+    await new Promise((resolve, reject) => {
+      const tx = db.transaction(EXT_MEDIA_STORE, "readwrite");
+      tx.objectStore(EXT_MEDIA_STORE).put(dirHandle, EXT_MEDIA_KEY);
+      tx.oncomplete = resolve;
+      tx.onerror = () => reject(tx.error);
+    });
+    db.close();
+  } catch (_e) {}
+}
+
+export async function getSavedExternalMediaDirHandle() {
+  try {
+    const db = await openExtMediaDb();
+    const handle = await new Promise((resolve, reject) => {
+      const tx = db.transaction(EXT_MEDIA_STORE, "readonly");
+      const req = tx.objectStore(EXT_MEDIA_STORE).get(EXT_MEDIA_KEY);
+      req.onsuccess = () => resolve(req.result || null);
+      req.onerror = () => reject(req.error);
+    });
+    db.close();
+    return handle || null;
+  } catch (_e) {
+    return null;
+  }
+}
+
+export async function clearExternalMediaDirHandle() {
+  try {
+    const db = await openExtMediaDb();
+    await new Promise((resolve, reject) => {
+      const tx = db.transaction(EXT_MEDIA_STORE, "readwrite");
+      tx.objectStore(EXT_MEDIA_STORE).delete(EXT_MEDIA_KEY);
+      tx.oncomplete = resolve;
+      tx.onerror = () => reject(tx.error);
+    });
+    db.close();
+  } catch (_e) {}
+}
+
+const SKIP_INDEX_DIRS = new Set([".git", "node_modules", "backups", "jyedit_meta", "__pycache__", ".trash"]);
+const VIDEO_EXT_RE = /\.(mp4|mov|mkv|webm|m4v|avi|ts|mpg|mpeg|flv)$/i;
+
+export async function indexDirectoryMediaFiles(dirHandle, { maxDepth = 5, maxFiles = 6000, rootRel = "" } = {}) {
+  const byRelPath = new Map();
+  const byName = new Map();
+  let fileCount = 0;
+  if (!dirHandle) return { byRelPath, byName, fileCount };
+
+  async function walk(handle, relPrefix, depth) {
+    if (depth > maxDepth || fileCount >= maxFiles) return;
+    try {
+      for await (const [name, entry] of handle.entries()) {
+        if (fileCount >= maxFiles) break;
+        if (!entry) continue;
+        const lowName = String(name || "").toLowerCase();
+        if (entry.kind === "directory") {
+          if (SKIP_INDEX_DIRS.has(lowName) || lowName.startsWith(".")) continue;
+          const nextPrefix = relPrefix ? `${relPrefix}/${lowName}` : lowName;
+          await walk(entry, nextPrefix, depth + 1);
+        } else if (entry.kind === "file") {
+          if (!VIDEO_EXT_RE.test(lowName)) continue;
+          fileCount++;
+          const relPath = relPrefix ? `${relPrefix}/${lowName}` : lowName;
+          byRelPath.set(relPath, entry);
+          if (!byName.has(lowName)) byName.set(lowName, []);
+          byName.get(lowName).push({ relPath, handle: entry });
+        }
+      }
+    } catch (_e) {}
+  }
+
+  await walk(dirHandle, String(rootRel || "").toLowerCase(), 0);
+  return { byRelPath, byName, fileCount };
+}
+
+function normalizeMediaPathString(rawPath) {
+  let s = String(rawPath || "").trim();
+  if (!s) return "";
+  s = s.replace(/^##_draftpath_placeholder_[^#]+_##[\\/]?/i, "");
+  try {
+    if (/%[0-9a-fA-F]{2}/.test(s)) s = decodeURIComponent(s);
+  } catch (_e) {}
+  return s.replace(/\\/g, "/");
+}
+
+function lookupFileInMediaIndex(indexObj, normPath, fallbackName = "") {
+  if (!indexObj) return null;
+  const { byRelPath, byName } = indexObj;
+  const cleanNorm = normalizeMediaPathString(normPath).toLowerCase();
+  const parts = cleanNorm.split("/").filter(Boolean);
+  // 1. Try matching trailing multi-segment paths (e.g. ep35/01.mp4 or jyedit_media/ep35/01.mp4)
+  if (parts.length > 1 && byRelPath && byRelPath.size) {
+    for (let start = 0; start < parts.length; start++) {
+      const suffix = parts.slice(start).join("/");
+      if (byRelPath.has(suffix)) return byRelPath.get(suffix);
+    }
+    for (const [relKey, fh] of byRelPath.entries()) {
+      for (let start = Math.max(0, parts.length - 3); start < parts.length; start++) {
+        const suffix = parts.slice(start).join("/");
+        if (relKey === suffix || relKey.endsWith("/" + suffix)) return fh;
+      }
+    }
+  }
+  // 2. Match exact file name
+  const leaf = (parts.length ? parts[parts.length - 1] : "") || String(fallbackName || "").trim().toLowerCase();
+  if (leaf && byName && byName.has(leaf)) {
+    const arr = byName.get(leaf);
+    if (arr && arr.length === 1) return arr[0].handle;
+    if (arr && arr.length > 1 && parts.length >= 2) {
+      const parentSeg = parts[parts.length - 2];
+      const hit = arr.find((x) => x.relPath.includes(`/${parentSeg}/`) || x.relPath.startsWith(`${parentSeg}/`));
+      if (hit) return hit.handle;
+    }
+    if (arr && arr.length) return arr[0].handle;
+  }
+  return null;
+}
+
+function cleanDraftSubtitleText(rawContent) {
+  let txt = "";
+  const str = String(rawContent || "").trim();
+  if (!str) return "";
+  if (str.startsWith("{")) {
+    try {
+      const parsed = JSON.parse(str);
+      txt = String(parsed.text || "");
+    } catch (_e) {
+      txt = str;
+    }
+  } else {
+    txt = str;
+  }
+  // Strip XML/Rich-text formatting tags occasionally saved by Windows Jianying desktop
+  txt = txt.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+  return txt;
+}
+
+function inferCommonParentDirHint(paths = []) {
+  const valid = paths.map((p) => String(p || "").trim()).filter((p) => p && !p.includes("##_draftpath_placeholder_"));
+  if (!valid.length) return "";
+  const isWin = valid.some((p) => /^[A-Za-z]:\\/.test(p) || p.includes("\\"));
+  const splitParts = valid.map((p) => {
+    const dir = p.replace(/[\\/][^\\/]+$/, "");
+    return dir.split(/[\\/]+/).filter(Boolean);
+  });
+  let common = splitParts[0] || [];
+  for (let i = 1; i < splitParts.length; i++) {
+    const cur = splitParts[i] || [];
+    let k = 0;
+    while (k < common.length && k < cur.length && common[k].toLowerCase() === cur[k].toLowerCase()) k++;
+    common = common.slice(0, k);
+  }
+  if (!common.length) {
+    return valid[0].replace(/[\\/][^\\/]+$/, "");
+  }
+  // If path shares up to EP folder, recommend its parent show directory when common >= 3 parts
+  if (common.length >= 3 && /^(ep\d+|第\d+集)$/i.test(common[common.length - 1])) {
+    common = common.slice(0, -1);
+  }
+  const sep = isWin ? "\\" : "/";
+  if (isWin && /^[A-Za-z]:$/.test(common[0])) {
+    return common.length === 1 ? `${common[0]}\\` : common.join(sep);
+  }
+  return (isWin ? "" : "/") + common.join(sep);
+}
+
+async function readDraftJsonCandidate(projHandle, timelineId) {
+  const tryNames = ["draft_info.json", "draft_content.json"];
+  const dirs = [];
+  if (timelineId && timelineId !== "root") {
+    const tlRoot = await projHandle.getDirectoryHandle("Timelines").catch(() => null);
+    const tlSub = tlRoot ? await tlRoot.getDirectoryHandle(timelineId).catch(() => null) : null;
+    if (tlSub) dirs.push(tlSub);
+  }
+  dirs.push(projHandle);
+
+  let sawEncrypted = false;
+  for (const d of dirs) {
+    for (const fn of tryNames) {
+      const fh = await d.getFileHandle(fn, { create: false }).catch(() => null);
+      if (!fh) continue;
+      try {
+        const f = await fh.getFile();
+        const text = await f.text();
+        const trimmed = text.trimStart();
+        if (trimmed.startsWith("{")) {
+          return { parsed: JSON.parse(text), encrypted: false };
+        }
+        if (f.size > 0) sawEncrypted = true;
+      } catch (_e) {}
+    }
+  }
+  return { parsed: null, encrypted: sawEncrypted };
+}
+
 export async function extractLocalDraftEpisodeClips(
   rootDirHandle,
   projectName,
   timelineId,
   timelineName,
   fallbackDataEpisodes = [],
-  getFilteredEpisodeClipsFn = null
+  getFilteredEpisodeClipsFn = null,
+  { externalMediaDirHandle = null, cachedExtIndex = null, cachedProjectIndex = null } = {}
 ) {
-  // 1. Try matching directly from imported web episodes first if file handles are richer & identical ep
   const tlLow = String(timelineName || "").trim().toLowerCase();
   const tlNum = normalizeEpisodeNum(timelineName);
   const findWebEpisodeClips = () => {
@@ -679,79 +900,97 @@ export async function extractLocalDraftEpisodeClips(
     })).filter((c) => c.file);
   };
 
-  // 2. Try reading files embedded inside Jianying draft project's media folder
+  // Build flat web file name map so even if timeline doesn't match EP code, individual video filenames match
+  const webFilesByName = new Map();
+  if (Array.isArray(fallbackDataEpisodes)) {
+    for (const ep of fallbackDataEpisodes) {
+      for (const seg of (ep && ep.segments) || []) {
+        const vers = Array.isArray(seg && seg.versions) ? seg.versions : [];
+        for (const ver of vers) {
+          const f = ver && ver.file;
+          if (f && f.name) webFilesByName.set(String(f.name).toLowerCase(), f);
+        }
+      }
+    }
+  }
+
+  let encryptedDraft = false;
+  const missingPaths = [];
+
   if (rootDirHandle && projectName) {
     try {
       let projHandle = rootDirHandle.name === projectName ? rootDirHandle : null;
       if (!projHandle) {
-        projHandle = await rootDirHandle.getDirectoryHandle(projectName).catch(() => null);
+        projHandle = await rootDirHandle.getDirectoryHandle(projectName, { create: false }).catch(() => null);
       }
       if (projHandle) {
-        let draftHandle = null;
-        if (timelineId && timelineId !== "root") {
-          const tlRoot = await projHandle.getDirectoryHandle("Timelines").catch(() => null);
-          const tlSub = tlRoot ? await tlRoot.getDirectoryHandle(timelineId).catch(() => null) : null;
-          if (tlSub) draftHandle = await tlSub.getFileHandle("draft_info.json").catch(() => null);
-        }
-        if (!draftHandle) {
-          draftHandle = await projHandle.getFileHandle("draft_info.json").catch(() => null);
-        }
-        if (draftHandle) {
-          const parsed = JSON.parse(await (await draftHandle.getFile()).text());
-          const videos = (parsed && parsed.materials && Array.isArray(parsed.materials.videos))
-            ? parsed.materials.videos
-            : [];
-          const texts = (parsed && parsed.materials && Array.isArray(parsed.materials.texts))
-            ? parsed.materials.texts
-            : [];
-          const tracks = Array.isArray(parsed && parsed.tracks) ? parsed.tracks : [];
-          const videoTrack = tracks.find((t) => t && t.type === "video" && Array.isArray(t.segments));
+        const { parsed, encrypted } = await readDraftJsonCandidate(projHandle, timelineId);
+        encryptedDraft = encrypted;
+        if (parsed) {
+          const videos = (parsed.materials && Array.isArray(parsed.materials.videos)) ? parsed.materials.videos : [];
+          const texts = (parsed.materials && Array.isArray(parsed.materials.texts)) ? parsed.materials.texts : [];
+          const tracks = Array.isArray(parsed.tracks) ? parsed.tracks : [];
+          const videoTracks = tracks.filter((t) => t && t.type === "video" && Array.isArray(t.segments) && t.segments.length);
           const textTracks = tracks.filter((t) => t && t.type === "text" && Array.isArray(t.segments));
-          const mediaDir = await projHandle.getDirectoryHandle("media").catch(() => null);
-          const fileMap = new Map();
-          if (mediaDir) {
-            for await (const [fname, entry] of mediaDir.entries()) {
-              if (entry && entry.kind === "file") {
-                fileMap.set(fname.toLowerCase(), entry);
-              }
-            }
-          }
 
-          if (videoTrack && videoTrack.segments.length && fileMap.size > 0) {
-            const vidById = new Map(videos.map((v) => [v.id, v]));
+          const vidById = new Map(videos.map((v) => [v.id, v]));
+          // Merge segments across video tracks that reference valid video materials, sorted by timeline position
+          const orderedVidSegs = videoTracks
+            .flatMap((tr) => tr.segments.filter((s) => vidById.has(s.material_id)))
+            .sort((a, b) => Number((a.target_timerange && a.target_timerange.start) || 0) - Number((b.target_timerange && b.target_timerange.start) || 0));
+
+          if (orderedVidSegs.length) {
+            const projIndex = cachedProjectIndex || await indexDirectoryMediaFiles(projHandle, { maxDepth: 4, maxFiles: 3000 });
+            let extIndex = cachedExtIndex;
+            if (!extIndex && externalMediaDirHandle) {
+              extIndex = await indexDirectoryMediaFiles(externalMediaDirHandle, { maxDepth: 6, maxFiles: 8000 });
+            }
+
             const textById = new Map(texts.map((t) => [t.id, t]));
             const allCues = [];
             textTracks.forEach((tr) => {
               const isZhTrack = String(tr.name || "").includes("中") || textTracks.indexOf(tr) > 0;
               (tr.segments || []).forEach((s) => {
                 const mat = textById.get(s.material_id);
-                let txt = "";
-                if (mat && mat.content) {
-                  try { txt = JSON.parse(mat.content).text || ""; } catch (_e) { txt = String(mat.content || ""); }
-                }
+                const txt = mat ? cleanDraftSubtitleText(mat.content) : "";
                 const trRange = s.target_timerange || {};
                 const startSec = Number(trRange.start || 0) / 1e6;
                 const endSec = startSec + Number(trRange.duration || 0) / 1e6;
-                if (txt.trim()) {
-                  allCues.push({ startSec, endSec, text: txt.trim(), isZh: isZhTrack });
-                }
+                if (txt) allCues.push({ startSec, endSec, text: txt, isZh: isZhTrack });
               });
             });
 
             const draftClips = [];
-            for (const seg of videoTrack.segments) {
+            for (const seg of orderedVidSegs) {
               const mat = vidById.get(seg.material_id);
               if (!mat) continue;
-              const rawName = String(mat.material_name || mat.path || "").split(/[\\/]/).pop() || "";
-              const fHandle = fileMap.get(rawName.toLowerCase());
-              if (!fHandle) continue;
-              const file = await fHandle.getFile();
+              const rawPath = String(mat.path || mat.local_material_id || "").trim();
+              const rawName = String(mat.material_name || "").trim() || rawPath.split(/[\\/]/).pop() || "";
+              const normPath = normalizeMediaPathString(rawPath);
+              const leafLower = (normPath.split("/").pop() || rawName).toLowerCase();
+
+              let fileObj = null;
+              const projHit = lookupFileInMediaIndex(projIndex, normPath, rawName);
+              if (projHit) {
+                fileObj = await projHit.getFile();
+              } else if (extIndex) {
+                const extHit = lookupFileInMediaIndex(extIndex, normPath, rawName);
+                if (extHit) fileObj = await extHit.getFile();
+              } else if (leafLower && webFilesByName.has(leafLower)) {
+                fileObj = webFilesByName.get(leafLower);
+              }
+
+              if (!fileObj) {
+                if (rawPath || rawName) missingPaths.push(rawPath || rawName);
+                continue;
+              }
+
               const trRange = seg.target_timerange || {};
               const srRange = seg.source_timerange || {};
               const tlStart = Number(trRange.start || 0) / 1e6;
               const tlEnd = tlStart + Number(trRange.duration || 0) / 1e6;
               const srcIn = Number(srRange.start || 0) / 1e6;
-              const srcOut = srcIn + Number(srRange.duration || 0) / 1e6;
+              const srcOut = srRange.duration ? (srcIn + Number(srRange.duration) / 1e6) : 0;
               const clipCues = allCues
                 .filter((c) => c.endSec > tlStart && c.startSec < tlEnd)
                 .map((c) => ({
@@ -761,19 +1000,133 @@ export async function extractLocalDraftEpisodeClips(
                   zh: c.isZh ? c.text : ""
                 }));
               draftClips.push({
-                file,
+                file: fileObj,
                 inSec: srcIn,
                 outSec: srcOut > srcIn + 0.05 ? srcOut : undefined,
-                durationSec: Math.max(0.5, srcOut - srcIn),
+                durationSec: Math.max(0.5, (srcOut > srcIn ? (srcOut - srcIn) : (tlEnd - tlStart)) || 5),
                 cues: clipCues
               });
             }
-            if (draftClips.length) return draftClips;
+
+            if (draftClips.length) {
+              return {
+                clips: draftClips,
+                source: "draft_resolved",
+                encryptedDraft: false,
+                missingPaths,
+                suggestedRootHint: inferCommonParentDirHint(missingPaths),
+                errorHint: ""
+              };
+            }
           }
         }
       }
     } catch (_e) {}
   }
 
-  return findWebEpisodeClips();
+  const webFallback = findWebEpisodeClips();
+  if (webFallback.length) {
+    return {
+      clips: webFallback,
+      source: "web_episode_fallback",
+      encryptedDraft,
+      missingPaths,
+      suggestedRootHint: "",
+      errorHint: ""
+    };
+  }
+
+  const suggestedRootHint = inferCommonParentDirHint(missingPaths);
+  let errorHint = "未找到本集可用本地视频文件（请先在网页打开该剧文件夹，或授权剪映草稿所引用的外部素材文件夹）";
+  if (encryptedDraft) {
+    errorHint = "该剪映草稿采用了新版加密格式，浏览器无法直接解码草稿轨道；请点击左上角「📂 打开文件夹」导入该剧视频文件夹后选择「⚡ 当前剧集」直接批量导出成片。";
+  } else if (missingPaths.length) {
+    const sample = missingPaths[0];
+    errorHint = suggestedRootHint
+      ? `草稿引用的视频位于外部文件夹（例如 ${sample}），浏览器需先授权读取素材目录（建议选：${suggestedRootHint}）`
+      : `草稿引用的视频不在草稿包内（${sample}），请先点「📂 选素材目录」授权外部素材文件夹，或在网页直接打开剧集文件夹。`;
+  }
+
+  return {
+    clips: [],
+    source: "none",
+    encryptedDraft,
+    missingPaths,
+    suggestedRootHint,
+    errorHint
+  };
+}
+
+export async function preflightLocalDraftTimelines({
+  rootDirHandle,
+  projectName,
+  timelines = [],
+  fallbackDataEpisodes = [],
+  getFilteredEpisodeClipsFn = null,
+  externalMediaDirHandle = null,
+  cachedExtIndex = null,
+  cachedProjectIndex = null
+} = {}) {
+  const sample = (timelines || []).slice(0, 3);
+  if (!sample.length) {
+    return { ready: true, needsMediaDirAuth: false, encryptedDraft: false, suggestedRootHint: "", missingSamplePaths: [] };
+  }
+
+  let projIndex = cachedProjectIndex;
+  if (!projIndex && rootDirHandle && projectName) {
+    try {
+      let projHandle = rootDirHandle.name === projectName ? rootDirHandle : null;
+      if (!projHandle) projHandle = await rootDirHandle.getDirectoryHandle(projectName, { create: false }).catch(() => null);
+      if (projHandle) projIndex = await indexDirectoryMediaFiles(projHandle, { maxDepth: 4, maxFiles: 3000 });
+    } catch (_e) {}
+  }
+
+  let extIndex = cachedExtIndex;
+  if (!extIndex && externalMediaDirHandle) {
+    extIndex = await indexDirectoryMediaFiles(externalMediaDirHandle, { maxDepth: 6, maxFiles: 8000 });
+  }
+
+  let anyReady = false;
+  let sawEncrypted = false;
+  const allMissing = [];
+
+  for (const tl of sample) {
+    const res = await extractLocalDraftEpisodeClips(
+      rootDirHandle,
+      projectName,
+      tl.id,
+      tl.name,
+      fallbackDataEpisodes,
+      getFilteredEpisodeClipsFn,
+      { externalMediaDirHandle, cachedExtIndex: extIndex, cachedProjectIndex: projIndex }
+    );
+    if (res.clips && res.clips.length) {
+      anyReady = true;
+    } else {
+      if (res.encryptedDraft) sawEncrypted = true;
+      if (Array.isArray(res.missingPaths)) allMissing.push(...res.missingPaths);
+    }
+  }
+
+  if (anyReady) {
+    return {
+      ready: true,
+      needsMediaDirAuth: false,
+      encryptedDraft: false,
+      suggestedRootHint: "",
+      missingSamplePaths: [],
+      projIndex,
+      extIndex
+    };
+  }
+
+  return {
+    ready: false,
+    needsMediaDirAuth: allMissing.length > 0,
+    encryptedDraft: sawEncrypted && allMissing.length === 0,
+    suggestedRootHint: inferCommonParentDirHint(allMissing),
+    missingSamplePaths: allMissing.slice(0, 3),
+    projIndex,
+    extIndex
+  };
 }

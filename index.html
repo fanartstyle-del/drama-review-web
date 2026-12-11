@@ -7,7 +7,7 @@
 <title>短剧实时听译审片台 · 纯浏览器网页版</title>
 <link rel="icon" type="image/svg+xml" href="./icon.svg">
 <link rel="manifest" href="./manifest.json">
-<link rel="stylesheet" href="./styles.css?v=7.8">
+<link rel="stylesheet" href="./styles.css?v=7.9">
 </head>
 <body>
 <div id="drama-review-app">
@@ -805,6 +805,14 @@
             </div>
           </label>
 
+          <label class="settings-slider" id="jy-render-media-dir-wrap" hidden>
+            <span>外部素材目录（草稿视频位于草稿外时需授权读取）</span>
+            <div style="display:flex;gap:6px;align-items:center">
+              <input type="text" id="jy-render-media-dir" class="settings-input" style="flex:1;min-width:0" readonly placeholder="未授权外部素材目录（若草稿引用硬盘视频点右侧选择）">
+              <button type="button" id="btn-jy-render-pick-media-dir" title="选择该短剧视频所在的硬盘文件夹，供浏览器合成导出读取">📂 选素材目录</button>
+            </div>
+          </label>
+
           <label class="settings-slider">
             <span>成片命名模板（支持 {name} / {index:02d} / {project}）</span>
             <input type="text" id="jy-render-naming" class="settings-input" value="{name}" placeholder="{name}">
@@ -1133,6 +1141,6 @@
   </div>
 </div>
 
-<script type="module" src="./js/app.js?v=7.8"></script>
+<script type="module" src="./js/app.js?v=7.9"></script>
 </body>
 </html>
