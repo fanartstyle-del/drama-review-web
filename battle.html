@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#090c15">
 <title>⚡ 战斗爽模式 · 跨网虚拟局域网与开源小游戏大厅</title>
 <link rel="icon" type="image/svg+xml" href="./icon.svg">
-<link rel="stylesheet" href="./battle.css?v=8.3">
+<link rel="stylesheet" href="./battle.css?v=8.4">
 </head>
 <body>
 <!-- 阶段一：统一入口口令门禁 -->
@@ -29,9 +29,10 @@
 <!-- 阶段二：会员账号登录 / 注册界面 -->
 <div id="battle-auth-screen" class="lock-screen" hidden>
   <div class="lock-card auth-card">
-    <div class="lock-badge">本站专属会员 · 虚拟局域网</div>
+    <div class="lock-badge">本站专属会员 · Cloudflare D1 云端永久同步</div>
     <h1>🪪 战斗爽会员中心</h1>
-    <p>注册成为本站专属会员，账号同步至本站数据，跨网自动组建临时局域网并可加好友开黑聊天</p>
+    <p>会员账号与好友数据永久加密存于云端，支持跨设备、跨浏览器、本地与线上无缝登录</p>
+    <div id="auth-cloud-status" class="auth-cloud-status">⏳ 正在检测云端会员库连接...</div>
 
     <div class="auth-tabs">
       <button type="button" id="auth-tab-login" class="cat-btn active">会员登录</button>
@@ -428,6 +429,6 @@
 <div id="dm-popup-stack" class="dm-popup-stack"></div>
 <div id="battle-toast" class="battle-toast" hidden></div>
 
-<script type="module" src="./js/battle-hub.js?v=8.3"></script></script>
+<script type="module" src="./js/battle-hub.js?v=8.4"></script>
 </body>
 </html>

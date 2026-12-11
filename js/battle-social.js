@@ -1,5 +1,11 @@
-import { hashBattlePass } from "./battle-auth.js?v=8.3";
-import { BATTLE_SITE_SIG, VLAN_ROOT } from "./battle-net.js?v=8.3";
+import { hashBattlePass } from "./battle-auth.js?v=8.4";
+import { BATTLE_SITE_SIG, VLAN_ROOT } from "./battle-net.js?v=8.4";
+
+const CLOUD_API_BASE = "https://drama-battle-cloud.guangzhizhitianguangzhi.workers.dev";
+const MEMBERS_KEY = "drama_battle_members_v5";
+const SESSION_USER_KEY = "drama_battle_member_session_v5";
+const SESSION_TOKEN_KEY = "drama_battle_cloud_token_v84";
+const SOCIAL_DATA_PREFIX = "drama_battle_social_v5_";
 
 function isStaticHostingOrigin() {
   try {
@@ -10,10 +16,6 @@ function isStaticHostingOrigin() {
     return false;
   }
 }
-
-const MEMBERS_KEY = "drama_battle_members_v5";
-const SESSION_USER_KEY = "drama_battle_member_session_v5";
-const SOCIAL_DATA_PREFIX = "drama_battle_social_v5_";
 
 function normUser(u) {
   return String(u || "").trim().toLowerCase();
@@ -38,12 +40,30 @@ function saveJson(key, val) {
   } catch (_e) {}
 }
 
+function loadSavedToken() {
+  try {
+    return localStorage.getItem(SESSION_TOKEN_KEY) || "";
+  } catch (_e) {
+    return "";
+  }
+}
+
+function saveToken(tok) {
+  try {
+    if (tok) localStorage.setItem(SESSION_TOKEN_KEY, tok);
+    else localStorage.removeItem(SESSION_TOKEN_KEY);
+  } catch (_e) {}
+}
+
 export function createBattleSocial(opts = {}) {
   let net = null;
   let unsubRaw = null;
   const membersMap = new Map();
   let currentMember = null;
+  let cloudToken = loadSavedToken();
   let subscribedUserSeg = "";
+  let pullInFlight = null;
+  let cloudPollTimer = null;
   let socialState = {
     friends: {},
     incomingReq: {},
@@ -57,6 +77,30 @@ export function createBattleSocial(opts = {}) {
   const emitFriendAccepted = (friend) => opts.onFriendAccepted?.(friend);
   const emitFriendRejected = (info) => opts.onFriendRejected?.(info);
   const emitIncomingDm = (peerLower, msg) => opts.onIncomingDm?.(peerLower, msg);
+
+  async function cloudFetch(path, { method = "GET", body = null, auth = false, timeoutMs = 8000 } = {}) {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+    try {
+      const headers = {};
+      if (body !== null) headers["Content-Type"] = "application/json";
+      if (auth && cloudToken) headers["Authorization"] = `Bearer ${cloudToken}`;
+      const res = await fetch(`${CLOUD_API_BASE}${path}`, {
+        method,
+        headers,
+        body: body !== null ? JSON.stringify(body) : undefined,
+        signal: ctrl.signal
+      });
+      const data = await res.json().catch(() => ({}));
+      return { ok: res.ok, status: res.status, data };
+    } catch (err) {
+      const wrapped = new Error(err?.message || "云端服务连接失败");
+      wrapped.isNetworkError = true;
+      throw wrapped;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
 
   function loadLocalMembers() {
     const obj = loadJson(MEMBERS_KEY, {});
@@ -121,6 +165,106 @@ export function createBattleSocial(opts = {}) {
     saveJson(socialStorageKey(normUser(currentMember.username)), socialState);
   }
 
+  function pushCloudSocial(extra = {}) {
+    if (!currentMember || !cloudToken) return Promise.resolve();
+    return cloudFetch("/api/social/push", {
+      method: "POST",
+      auth: true,
+      body: {
+        siteSig: BATTLE_SITE_SIG,
+        friends: socialState.friends,
+        sentReq: socialState.sentReq,
+        incomingReq: socialState.incomingReq,
+        dms: socialState.dms,
+        unreadByPeer: socialState.unreadByPeer,
+        ...extra
+      }
+    }).catch(() => null);
+  }
+
+  function postCloudEvent(targetUsername, kind, payload) {
+    if (!currentMember || !cloudToken || !targetUsername) return Promise.resolve();
+    return cloudFetch("/api/social/event", {
+      method: "POST",
+      auth: true,
+      body: {
+        siteSig: BATTLE_SITE_SIG,
+        targetUsername,
+        kind,
+        payload
+      }
+    }).catch(() => null);
+  }
+
+  function mergeSnapshotIntoLocal(snap) {
+    if (!snap || typeof snap !== "object") return;
+    if (snap.friends && typeof snap.friends === "object") {
+      socialState.friends = { ...snap.friends, ...socialState.friends };
+    }
+    if (snap.sentReq && typeof snap.sentReq === "object") {
+      socialState.sentReq = { ...snap.sentReq, ...socialState.sentReq };
+    }
+    if (snap.incomingReq && typeof snap.incomingReq === "object") {
+      socialState.incomingReq = { ...snap.incomingReq, ...socialState.incomingReq };
+    }
+    if (snap.dms && typeof snap.dms === "object") {
+      for (const [peer, list] of Object.entries(snap.dms)) {
+        if (!Array.isArray(list) || !list.length) continue;
+        const cur = socialState.dms[peer] || [];
+        const seen = new Set(cur.map((m) => m.id));
+        const merged = [...cur];
+        for (const m of list) {
+          if (!m || !m.id || seen.has(m.id)) continue;
+          seen.add(m.id);
+          merged.push(m);
+        }
+        merged.sort((a, b) => (a.ts || 0) - (b.ts || 0));
+        socialState.dms[peer] = merged.slice(-120);
+      }
+    }
+    if (snap.unreadByPeer && typeof snap.unreadByPeer === "object") {
+      for (const [peer, cnt] of Object.entries(snap.unreadByPeer)) {
+        const val = Math.max(Number(socialState.unreadByPeer[peer]) || 0, Number(cnt) || 0);
+        if (val > 0) socialState.unreadByPeer[peer] = val;
+      }
+    }
+    for (const fl of Object.keys(socialState.friends)) {
+      delete socialState.sentReq[fl];
+      delete socialState.incomingReq[fl];
+    }
+    saveSocialState();
+  }
+
+  function applyCloudEvents(events = []) {
+    if (!Array.isArray(events) || !events.length) return 0;
+    let maxId = 0;
+    for (const ev of events) {
+      if (!ev) continue;
+      if (ev.id && ev.id > maxId) maxId = ev.id;
+      const p = ev.payload || {};
+      const fromLower = normUser(ev.fromLower || p.fromUsername || p.username);
+      if (ev.kind === "friend_req" && p.fromUsername) {
+        recordIncomingRequest(fromLower, p);
+      } else if (ev.kind === "friend_acc" && p.username) {
+        acceptFriendPayload(p);
+      } else if (ev.kind === "friend_rej" && p.username) {
+        handleRejectPayload(p, "", true);
+      } else if (ev.kind === "friend_cancel" && fromLower) {
+        if (socialState.incomingReq[fromLower]) {
+          delete socialState.incomingReq[fromLower];
+          saveSocialState();
+          emitChange();
+        }
+      } else if (ev.kind === "dm" && p.msg) {
+        const peerLower = normUser(ev.fromLower || p.msg.from);
+        if (peerLower && peerLower !== normUser(currentMember?.username)) {
+          mergeDmMessages(peerLower, [p.msg]);
+        }
+      }
+    }
+    return maxId;
+  }
+
   function subscribeMemberChannels() {
     if (!net || !currentMember) return;
     const ulSeg = topicSeg(currentMember.username);
@@ -144,10 +288,13 @@ export function createBattleSocial(opts = {}) {
     ]);
     net.publishTopic(`${VLAN_ROOT}/members/${ulSeg}`, {
       sig: BATTLE_SITE_SIG,
-      ...currentMember
+      username: currentMember.username,
+      nick: currentMember.nick,
+      avatar: currentMember.avatar,
+      createdAt: currentMember.createdAt,
+      updatedAt: currentMember.updatedAt
     }, true);
 
-    // Ensure any locally recorded pending requests are pushed to VLAN retained mailbox
     const mySeg = topicSeg(currentMember.username);
     for (const [tLower, sr] of Object.entries(socialState.sentReq)) {
       if (socialState.friends[tLower]) {
@@ -201,7 +348,10 @@ export function createBattleSocial(opts = {}) {
     delete socialState.incomingReq[peerLower];
     saveSocialState();
     emitChange();
-    if (wasNew) emitFriendAccepted(socialState.friends[peerLower]);
+    if (wasNew) {
+      emitFriendAccepted(socialState.friends[peerLower]);
+      pushCloudSocial();
+    }
   }
 
   function recordIncomingRequest(fromLower, data) {
@@ -226,7 +376,7 @@ export function createBattleSocial(opts = {}) {
     if (isFresh) emitIncomingReq(socialState.incomingReq[fromLower]);
   }
 
-  function handleRejectPayload(data, topicToClear = "") {
+  function handleRejectPayload(data, topicToClear = "", skipPush = false) {
     const peerLower = normUser(data?.username || "");
     if (topicToClear) net?.publishTopic(topicToClear, "", true);
     if (!peerLower) return;
@@ -235,12 +385,13 @@ export function createBattleSocial(opts = {}) {
       saveSocialState();
       emitChange();
       emitFriendRejected({ username: data.username, nick: data.nick || data.username });
+      if (!skipPush) pushCloudSocial();
     }
   }
 
   function handleVlanTopic(topic, data) {
     if (topic.startsWith(`${VLAN_ROOT}/members/`)) {
-      if (!data || data.sig !== BATTLE_SITE_SIG || !data.username || !data.passHash) return;
+      if (!data || data.sig !== BATTLE_SITE_SIG || !data.username) return;
       const k = normUser(data.username);
       const prev = membersMap.get(k);
       if (!prev || (data.updatedAt || 0) >= (prev.updatedAt || 0)) {
@@ -248,8 +399,8 @@ export function createBattleSocial(opts = {}) {
           username: data.username,
           nick: data.nick || data.username,
           avatar: data.avatar || "⚡",
-          passHash: data.passHash,
-          createdAt: data.createdAt || Date.now(),
+          passHash: data.passHash || prev?.passHash || "",
+          createdAt: data.createdAt || prev?.createdAt || Date.now(),
           updatedAt: data.updatedAt || Date.now()
         });
         persistLocalMembers();
@@ -262,7 +413,6 @@ export function createBattleSocial(opts = {}) {
     const myLower = normUser(currentMember.username);
     const mySeg = topicSeg(myLower);
 
-    // Real-time instant push channel for friend requests, cancel, reject & acceptances
     if (topic === `${VLAN_ROOT}/friend_req_live/${mySeg}`) {
       if (!data || data.sig !== BATTLE_SITE_SIG) return;
       if (data.type === "friend_acc") {
@@ -283,7 +433,6 @@ export function createBattleSocial(opts = {}) {
       return;
     }
 
-    // Real-time instant push channel for 1v1 DMs
     if (topic === `${VLAN_ROOT}/dm_live/${mySeg}`) {
       if (!data || data.sig !== BATTLE_SITE_SIG || !data.msg) return;
       const peerLower = normUser(data.fromLower || data.msg.from);
@@ -291,7 +440,6 @@ export function createBattleSocial(opts = {}) {
       return;
     }
 
-    // Retained offline friend request
     if (topic.startsWith(`${VLAN_ROOT}/friend_req/${mySeg}/`)) {
       const fromLower = normUser(decodeURIComponent(topic.slice(`${VLAN_ROOT}/friend_req/${mySeg}/`.length)));
       if (!data) {
@@ -307,7 +455,6 @@ export function createBattleSocial(opts = {}) {
       return;
     }
 
-    // Retained offline friend accepted / rejected notification
     if (topic.startsWith(`${VLAN_ROOT}/friend_acc/${mySeg}/`)) {
       if (!data || data.sig !== BATTLE_SITE_SIG) return;
       if (data.type === "friend_rej") {
@@ -319,7 +466,6 @@ export function createBattleSocial(opts = {}) {
       return;
     }
 
-    // Retained offline DM inbox catch-up
     if (topic.startsWith(`${VLAN_ROOT}/dm_inbox/${mySeg}/`)) {
       if (!data || data.sig !== BATTLE_SITE_SIG) return;
       const peerLower = normUser(decodeURIComponent(topic.slice(`${VLAN_ROOT}/dm_inbox/${mySeg}/`.length)));
@@ -328,14 +474,91 @@ export function createBattleSocial(opts = {}) {
     }
   }
 
+  async function pullCloudSocial() {
+    if (!currentMember || !cloudToken) return;
+    if (pullInFlight) return pullInFlight;
+    pullInFlight = (async () => {
+      try {
+        const res = await cloudFetch("/api/social/pull", { auth: true });
+        if (res.status === 401) {
+          cloudToken = "";
+          saveToken("");
+          return;
+        }
+        if (!res.ok || !res.data?.ok) return;
+        mergeSnapshotIntoLocal(res.data.social);
+        const maxId = applyCloudEvents(res.data.events);
+        if (maxId > 0) {
+          await cloudFetch(`/api/social/pull?ackUpTo=${maxId}`, { auth: true }).catch(() => null);
+          await pushCloudSocial();
+        }
+        emitChange();
+      } catch (_e) {}
+    })().finally(() => {
+      pullInFlight = null;
+    });
+    return pullInFlight;
+  }
+
+  async function refreshCloudMembers(query = "") {
+    if (!currentMember || !cloudToken) return;
+    try {
+      const qEnc = encodeURIComponent(String(query || "").trim());
+      const res = await cloudFetch(`/api/members/search?q=${qEnc}`, { auth: true });
+      if (!res.ok || !Array.isArray(res.data?.members)) return;
+      let changed = false;
+      for (const m of res.data.members) {
+        if (!m || !m.username) continue;
+        const k = normUser(m.username);
+        const prev = membersMap.get(k);
+        if (
+          !prev ||
+          prev.nick !== m.nick ||
+          prev.avatar !== m.avatar ||
+          (m.updatedAt || 0) > (prev.updatedAt || 0)
+        ) {
+          membersMap.set(k, {
+            username: m.username,
+            nick: m.nick || m.username,
+            avatar: m.avatar || "⚡",
+            passHash: prev?.passHash || "",
+            createdAt: prev?.createdAt || m.updatedAt || Date.now(),
+            updatedAt: m.updatedAt || Date.now()
+          });
+          changed = true;
+        }
+      }
+      if (changed) {
+        persistLocalMembers();
+        emitChange();
+      }
+    } catch (_e) {}
+  }
+
+  function startCloudPoll() {
+    if (cloudPollTimer) clearInterval(cloudPollTimer);
+    cloudPollTimer = setInterval(() => {
+      if (currentMember && cloudToken && document.visibilityState === "visible") {
+        pullCloudSocial();
+      }
+    }, 20000);
+  }
+
   loadLocalMembers();
   syncServerMembers();
 
   const savedSess = loadJson(SESSION_USER_KEY, null);
-  if (savedSess && savedSess.username && savedSess.passHash) {
+  if (savedSess && savedSess.username) {
     currentMember = savedSess;
-    membersMap.set(normUser(savedSess.username), savedSess);
+    if (savedSess.passHash) membersMap.set(normUser(savedSess.username), savedSess);
     loadSocialState(normUser(savedSess.username));
+    startCloudPoll();
+  }
+
+  if (typeof window !== "undefined") {
+    window.addEventListener("focus", () => {
+      if (currentMember && cloudToken) pullCloudSocial();
+    });
   }
 
   return {
@@ -347,9 +570,22 @@ export function createBattleSocial(opts = {}) {
       if (currentMember) subscribeMemberChannels();
     },
 
+    async checkCloudHealth() {
+      const t0 = Date.now();
+      try {
+        const res = await cloudFetch("/health", { timeoutMs: 4500 });
+        return { ok: !!(res.ok && res.data?.ok), latencyMs: Date.now() - t0 };
+      } catch (_e) {
+        return { ok: false, latencyMs: null };
+      }
+    },
+
     getCurrentMember() {
       return currentMember ? { ...currentMember } : null;
     },
+
+    pullCloudSocial,
+    refreshCloudMembers,
 
     async register({ username, nick, password, avatar = "⚡" }) {
       const cleanUser = String(username || "").trim();
@@ -359,18 +595,48 @@ export function createBattleSocial(opts = {}) {
       const pass = String(password || "").trim();
       if (pass.length < 4) throw new Error("账号密码至少需要 4 位");
       const key = normUser(cleanUser);
-      await syncServerMembers();
-      if (membersMap.has(key)) {
-        throw new Error(`会员账号「${cleanUser}」已被注册，请直接登录或更换用户名`);
+      const cleanNick = String(nick || cleanUser).trim().slice(0, 16) || cleanUser;
+      const cleanAvatar = String(avatar || "⚡").slice(0, 6);
+      const passHash = hashBattlePass(`${key}::${pass}`);
+
+      let cloudMember = null;
+      let usedFallback = false;
+      try {
+        const res = await cloudFetch("/api/auth/register", {
+          method: "POST",
+          body: {
+            siteSig: BATTLE_SITE_SIG,
+            username: cleanUser,
+            nick: cleanNick,
+            avatar: cleanAvatar,
+            passHash
+          }
+        });
+        if (!res.ok) {
+          throw new Error(res.data?.error || "云端注册失败，请重试");
+        }
+        cloudMember = res.data.member;
+        cloudToken = res.data.token || "";
+        saveToken(cloudToken);
+      } catch (err) {
+        if (!err.isNetworkError) throw err;
+        usedFallback = true;
+      }
+
+      if (usedFallback) {
+        await syncServerMembers();
+        if (membersMap.has(key)) {
+          throw new Error(`会员账号「${cleanUser}」已被注册，请直接登录或更换用户名`);
+        }
       }
 
       const member = {
-        username: cleanUser,
-        nick: String(nick || cleanUser).trim().slice(0, 16) || cleanUser,
-        avatar: String(avatar || "⚡").slice(0, 6),
-        passHash: hashBattlePass(`${key}::${pass}`),
-        createdAt: Date.now(),
-        updatedAt: Date.now()
+        username: cloudMember?.username || cleanUser,
+        nick: cloudMember?.nick || cleanNick,
+        avatar: cloudMember?.avatar || cleanAvatar,
+        passHash,
+        createdAt: cloudMember?.createdAt || Date.now(),
+        updatedAt: cloudMember?.updatedAt || Date.now()
       };
       membersMap.set(key, member);
       persistLocalMembers();
@@ -380,6 +646,7 @@ export function createBattleSocial(opts = {}) {
       saveJson(SESSION_USER_KEY, member);
       loadSocialState(key);
       subscribeMemberChannels();
+      startCloudPoll();
       emitChange();
       return { ...member };
     },
@@ -389,38 +656,139 @@ export function createBattleSocial(opts = {}) {
       const pass = String(password || "").trim();
       if (!cleanUser || !pass) throw new Error("请输入账号与密码");
       const key = normUser(cleanUser);
-      await syncServerMembers();
-      const found = membersMap.get(key);
-      if (!found) throw new Error(`未找到会员账号「${cleanUser}」，请先注册`);
       const expected = hashBattlePass(`${key}::${pass}`);
-      if (found.passHash !== expected) throw new Error("账号密码不正确");
 
-      currentMember = found;
-      saveJson(SESSION_USER_KEY, found);
+      let member = null;
+      let loginResData = null;
+
+      try {
+        const res = await cloudFetch("/api/auth/login", {
+          method: "POST",
+          body: {
+            siteSig: BATTLE_SITE_SIG,
+            username: cleanUser,
+            passHash: expected
+          }
+        });
+        if (res.ok && res.data?.ok) {
+          loginResData = res.data;
+          cloudToken = res.data.token || "";
+          saveToken(cloudToken);
+          member = {
+            ...res.data.member,
+            passHash: expected
+          };
+        } else if (res.status === 401) {
+          throw new Error(res.data?.error || "账号密码不正确");
+        } else if (res.status === 404) {
+          await syncServerMembers();
+          const localFound = membersMap.get(key);
+          if (localFound && localFound.passHash === expected) {
+            // Auto-migrate legacy local account to Cloudflare D1 seamlessly
+            const migRes = await cloudFetch("/api/auth/register", {
+              method: "POST",
+              body: {
+                siteSig: BATTLE_SITE_SIG,
+                username: localFound.username || cleanUser,
+                nick: localFound.nick || cleanUser,
+                avatar: localFound.avatar || "⚡",
+                passHash: expected
+              }
+            });
+            if (migRes.ok && migRes.data?.ok) {
+              cloudToken = migRes.data.token || "";
+              saveToken(cloudToken);
+              member = { ...migRes.data.member, passHash: expected };
+            } else {
+              throw new Error(res.data?.error || `未找到会员账号「${cleanUser}」，请先注册`);
+            }
+          } else {
+            throw new Error(res.data?.error || `未找到会员账号「${cleanUser}」，请先注册`);
+          }
+        } else {
+          throw new Error(res.data?.error || "云端登录失败，请稍后重试");
+        }
+      } catch (err) {
+        if (!err.isNetworkError) throw err;
+        // Network unreachable fallback (offline solo / local LAN dev)
+        await syncServerMembers();
+        const found = membersMap.get(key);
+        if (!found) throw new Error(`未找到会员账号「${cleanUser}」，请先注册`);
+        if (found.passHash !== expected) throw new Error("账号密码不正确");
+        member = found;
+      }
+
+      membersMap.set(key, member);
+      persistLocalMembers();
+      currentMember = member;
+      saveJson(SESSION_USER_KEY, member);
       loadSocialState(key);
+
+      if (loginResData) {
+        mergeSnapshotIntoLocal(loginResData.social);
+        const maxId = applyCloudEvents(loginResData.events);
+        if (maxId > 0) {
+          cloudFetch(`/api/social/pull?ackUpTo=${maxId}`, { auth: true }).catch(() => null);
+          pushCloudSocial();
+        }
+      } else if (cloudToken) {
+        pushCloudSocial();
+      }
+
       subscribeMemberChannels();
+      startCloudPoll();
+      refreshCloudMembers("");
       emitChange();
-      return { ...found };
+      return { ...member };
     },
 
     async updateCurrentProfile({ nick, avatar }) {
       if (!currentMember) return null;
-      currentMember.nick = String(nick || currentMember.nick).trim().slice(0, 16) || currentMember.username;
-      currentMember.avatar = String(avatar || currentMember.avatar).slice(0, 6);
+      const nextNick = String(nick || currentMember.nick).trim().slice(0, 16) || currentMember.username;
+      const nextAvatar = String(avatar || currentMember.avatar).slice(0, 6);
+      currentMember.nick = nextNick;
+      currentMember.avatar = nextAvatar;
       currentMember.updatedAt = Date.now();
+
+      if (cloudToken) {
+        try {
+          const res = await cloudFetch("/api/auth/profile", {
+            method: "POST",
+            auth: true,
+            body: { siteSig: BATTLE_SITE_SIG, nick: nextNick, avatar: nextAvatar }
+          });
+          if (res.ok && res.data?.member) {
+            currentMember = { ...currentMember, ...res.data.member };
+          }
+        } catch (_e) {}
+      }
+
       const key = normUser(currentMember.username);
       membersMap.set(key, { ...currentMember });
       persistLocalMembers();
       saveJson(SESSION_USER_KEY, currentMember);
       await saveMemberToServer(currentMember, false);
-      net?.publishTopic(`${VLAN_ROOT}/members/${topicSeg(key)}`, { sig: BATTLE_SITE_SIG, ...currentMember }, true);
+      net?.publishTopic(`${VLAN_ROOT}/members/${topicSeg(key)}`, {
+        sig: BATTLE_SITE_SIG,
+        username: currentMember.username,
+        nick: currentMember.nick,
+        avatar: currentMember.avatar,
+        createdAt: currentMember.createdAt,
+        updatedAt: currentMember.updatedAt
+      }, true);
       emitChange();
       return { ...currentMember };
     },
 
     logout() {
       currentMember = null;
+      cloudToken = "";
+      saveToken("");
       saveJson(SESSION_USER_KEY, null);
+      if (cloudPollTimer) {
+        clearInterval(cloudPollTimer);
+        cloudPollTimer = null;
+      }
       if (net && subscribedUserSeg) {
         net.unsubscribeTopics([
           `${VLAN_ROOT}/friend_req/${subscribedUserSeg}/+`,
@@ -490,12 +858,13 @@ export function createBattleSocial(opts = {}) {
         note: String(note || "想加你为好友，一起联机开黑！").slice(0, 60),
         ts: Date.now()
       };
-      // Dual-track: retained offline queue + non-retained instant live push
       net?.publishTopic(`${VLAN_ROOT}/friend_req/${tSeg}/${mySeg}`, payload, true);
       net?.publishTopic(`${VLAN_ROOT}/friend_req_live/${tSeg}`, payload, false);
 
       socialState.sentReq[targetLower] = { targetUsername, note: payload.note, ts: payload.ts };
       saveSocialState();
+      postCloudEvent(targetUsername, "friend_req", payload);
+      pushCloudSocial();
       emitChange();
     },
 
@@ -528,6 +897,7 @@ export function createBattleSocial(opts = {}) {
         };
         net?.publishTopic(`${VLAN_ROOT}/friend_acc/${fSeg}/${mySeg}`, accPayload, true);
         net?.publishTopic(`${VLAN_ROOT}/friend_req_live/${fSeg}`, accPayload, false);
+        postCloudEvent(fromUsername, "friend_acc", accPayload);
       } else {
         const rejPayload = {
           sig: BATTLE_SITE_SIG,
@@ -538,8 +908,10 @@ export function createBattleSocial(opts = {}) {
         };
         net?.publishTopic(`${VLAN_ROOT}/friend_acc/${fSeg}/${mySeg}`, rejPayload, true);
         net?.publishTopic(`${VLAN_ROOT}/friend_req_live/${fSeg}`, rejPayload, false);
+        postCloudEvent(fromUsername, "friend_rej", rejPayload);
       }
       saveSocialState();
+      pushCloudSocial();
       emitChange();
     },
 
@@ -550,12 +922,15 @@ export function createBattleSocial(opts = {}) {
       const mySeg = topicSeg(currentMember.username);
       delete socialState.sentReq[targetLower];
       net?.publishTopic(`${VLAN_ROOT}/friend_req/${tSeg}/${mySeg}`, "", true);
-      net?.publishTopic(`${VLAN_ROOT}/friend_req_live/${tSeg}`, {
+      const cancelPayload = {
         sig: BATTLE_SITE_SIG,
         type: "friend_cancel",
         fromUsername: currentMember.username
-      }, false);
+      };
+      net?.publishTopic(`${VLAN_ROOT}/friend_req_live/${tSeg}`, cancelPayload, false);
       saveSocialState();
+      postCloudEvent(targetUsername, "friend_cancel", cancelPayload);
+      pushCloudSocial();
       emitChange();
     },
 
@@ -563,6 +938,7 @@ export function createBattleSocial(opts = {}) {
       socialState.dms = {};
       socialState.unreadByPeer = {};
       saveSocialState();
+      pushCloudSocial({ clearDms: true });
       emitChange();
     },
 
@@ -571,6 +947,7 @@ export function createBattleSocial(opts = {}) {
       delete socialState.friends[fl];
       delete socialState.unreadByPeer[fl];
       saveSocialState();
+      pushCloudSocial({ removedFriends: [fl] });
       emitChange();
     },
 
@@ -605,6 +982,7 @@ export function createBattleSocial(opts = {}) {
       if (socialState.unreadByPeer[pl]) {
         socialState.unreadByPeer[pl] = 0;
         saveSocialState();
+        pushCloudSocial();
         emitChange();
       }
     },
@@ -637,10 +1015,11 @@ export function createBattleSocial(opts = {}) {
       socialState.dms[pl] = list.slice(-120);
       saveSocialState();
 
-      // Instant single-packet live push + offline catch-up retained tail
       net?.publishTopic(`${VLAN_ROOT}/dm_live/${pSeg}`, { sig: BATTLE_SITE_SIG, fromLower: myLower, msg }, false);
       const outgoingTail = socialState.dms[pl].filter((m) => normUser(m.from) === myLower).slice(-15);
       net?.publishTopic(`${VLAN_ROOT}/dm_inbox/${pSeg}/${mySeg}`, { sig: BATTLE_SITE_SIG, messages: outgoingTail }, true);
+      postCloudEvent(peerUsername, "dm", { msg });
+      pushCloudSocial();
 
       emitChange();
       return msg;

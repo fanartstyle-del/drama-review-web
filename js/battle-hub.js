@@ -3,16 +3,16 @@ import {
   isBattleUnlocked,
   markBattleUnlocked,
   verifyBattlePass
-} from "./battle-auth.js?v=8.3";
-import { sfx } from "./battle-sfx.js?v=8.3";
-import { createBattleNet } from "./battle-net.js?v=8.3";
-import { createBattleSocial } from "./battle-social.js?v=8.3";
-import { SOLO_GAMES } from "./games-solo.js?v=8.3";
-import { MP_GAMES } from "./games-mp.js?v=8.3";
-import { GAMES_3D } from "./games-3d.js?v=8.3";
-import { GAMES_PIXEL } from "./games-pixel.js?v=8.3";
-import { GAMES_DOOM } from "./games-doom.js?v=8.3";
-import { VAMPIRE_GAMES } from "./games-vampire.js?v=8.3";
+} from "./battle-auth.js?v=8.4";
+import { sfx } from "./battle-sfx.js?v=8.4";
+import { createBattleNet } from "./battle-net.js?v=8.4";
+import { createBattleSocial } from "./battle-social.js?v=8.4";
+import { SOLO_GAMES } from "./games-solo.js?v=8.4";
+import { MP_GAMES } from "./games-mp.js?v=8.4";
+import { GAMES_3D } from "./games-3d.js?v=8.4";
+import { GAMES_PIXEL } from "./games-pixel.js?v=8.4";
+import { GAMES_DOOM } from "./games-doom.js?v=8.4";
+import { VAMPIRE_GAMES } from "./games-vampire.js?v=8.4";
 
 const BEST_KEY_PREFIX = "drama_battle_best_v1_";
 const CHAT_PREFS_KEY = "drama_battle_chat_prefs_v1";
@@ -136,6 +136,7 @@ const authTabRegEl = document.getElementById("auth-tab-register");
 const authLoginPaneEl = document.getElementById("auth-login-pane");
 const authRegPaneEl = document.getElementById("auth-register-pane");
 const authErrEl = document.getElementById("auth-error");
+const authCloudStatusEl = document.getElementById("auth-cloud-status");
 
 const battleAppEl = document.getElementById("battle-app");
 const memberPillEl = document.getElementById("battle-member-pill");
@@ -1242,6 +1243,25 @@ async function enterArcadeWorkspace() {
 
   social.bindNet(net);
   await net.connect();
+  social.pullCloudSocial();
+  social.refreshCloudMembers("");
+}
+
+let cloudHealthCheckSeq = 0;
+async function refreshAuthCloudStatus() {
+  if (!authCloudStatusEl || !social?.checkCloudHealth) return;
+  const seq = ++cloudHealthCheckSeq;
+  authCloudStatusEl.className = "auth-cloud-status";
+  authCloudStatusEl.textContent = "⏳ 正在检测云端会员库连接...";
+  const res = await social.checkCloudHealth();
+  if (seq !== cloudHealthCheckSeq) return;
+  if (res.ok) {
+    authCloudStatusEl.className = "auth-cloud-status ok";
+    authCloudStatusEl.textContent = `☁️ 云端会员库已连接（Cloudflare D1 · 跨设备永久保存${res.latencyMs != null ? ` · ${res.latencyMs}ms` : ""}）`;
+  } else {
+    authCloudStatusEl.className = "auth-cloud-status warn";
+    authCloudStatusEl.textContent = "⚠️ 暂无法连接云端会员库，当前将使用本机缓存降级登录";
+  }
 }
 
 function showAuthScreen() {
@@ -1249,6 +1269,7 @@ function showAuthScreen() {
   battleAppEl.hidden = true;
   authErrEl.hidden = true;
   authScreenEl.hidden = false;
+  refreshAuthCloudStatus();
   setTimeout(() => document.getElementById("login-username")?.focus(), 40);
 }
 
@@ -1319,6 +1340,10 @@ authTabRegEl.onclick = () => {
 };
 
 async function handleMemberLogin() {
+  const btn = document.getElementById("btn-member-login");
+  const origLabel = btn.textContent;
+  btn.disabled = true;
+  btn.textContent = "⏳ 正在验证云端账号...";
   try {
     authErrEl.hidden = true;
     await social.login({
@@ -1331,10 +1356,17 @@ async function handleMemberLogin() {
     authErrEl.textContent = err.message;
     authErrEl.hidden = false;
     sfx.play("alarm");
+  } finally {
+    btn.disabled = false;
+    btn.textContent = origLabel;
   }
 }
 
 async function handleMemberRegister() {
+  const btn = document.getElementById("btn-member-register");
+  const origLabel = btn.textContent;
+  btn.disabled = true;
+  btn.textContent = "⏳ 正在注册并写入云端...";
   try {
     authErrEl.hidden = true;
     const p1 = document.getElementById("reg-password").value;
@@ -1352,6 +1384,9 @@ async function handleMemberRegister() {
     authErrEl.textContent = err.message;
     authErrEl.hidden = false;
     sfx.play("alarm");
+  } finally {
+    btn.disabled = false;
+    btn.textContent = origLabel;
   }
 }
 
@@ -1421,11 +1456,15 @@ window.addEventListener("keydown", (e) => {
 }, true);
 
 btnOverlayStartEl && (btnOverlayStartEl.onclick = startOrRestartRoom);
-btnOverlayInviteEl && (btnOverlayInviteEl.onclick = () => {
-  activeSocialTab = "friends";
+function openSocialModal(tab) {
+  if (tab) activeSocialTab = tab;
   socialModalEl.hidden = false;
   renderSocialModal();
-});
+  social.pullCloudSocial();
+  social.refreshCloudMembers(friendSearchInputEl.value);
+}
+
+btnOverlayInviteEl && (btnOverlayInviteEl.onclick = () => openSocialModal("friends"));
 btnOverlayNudgeEl && (btnOverlayNudgeEl.onclick = () => {
   const me = net?.getMe();
   net?.sendAction({ type: "hub_nudge", avatar: me?.avatar || "⚡" }, { reliable: true });
@@ -1487,11 +1526,7 @@ document.getElementById("btn-mp-leave").onclick = async () => {
   await net.leaveRoom();
 };
 
-document.getElementById("btn-mp-invite-friend").onclick = () => {
-  activeSocialTab = "friends";
-  socialModalEl.hidden = false;
-  renderSocialModal();
-};
+document.getElementById("btn-mp-invite-friend").onclick = () => openSocialModal("friends");
 
 // P2P fallback
 const p2pTokenBoxEl = document.getElementById("p2p-token-box");
@@ -1534,10 +1569,7 @@ document.getElementById("btn-mp-chat-send").onclick = sendChatNow;
 document.getElementById("mp-chat-input").onkeydown = (e) => { if (e.key === "Enter") sendChatNow(); };
 
 // ===== Social Modal Events =====
-document.getElementById("btn-open-social").onclick = () => {
-  socialModalEl.hidden = false;
-  renderSocialModal();
-};
+document.getElementById("btn-open-social").onclick = () => openSocialModal();
 document.getElementById("btn-close-social").onclick = () => { socialModalEl.hidden = true; };
 socialModalEl.onclick = (e) => { if (e.target === socialModalEl) socialModalEl.hidden = true; };
 
@@ -1548,7 +1580,14 @@ document.querySelectorAll("#social-tabs .cat-btn").forEach((btn) => {
   };
 });
 
-friendSearchInputEl.oninput = () => renderSocialModal();
+let cloudSearchTimer = null;
+friendSearchInputEl.oninput = () => {
+  renderSocialModal();
+  clearTimeout(cloudSearchTimer);
+  cloudSearchTimer = setTimeout(() => {
+    social.refreshCloudMembers(friendSearchInputEl.value);
+  }, 220);
+};
 
 function sendCurrentDm() {
   const friends = social.getFriends();
