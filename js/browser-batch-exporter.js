@@ -250,6 +250,24 @@ function findCueAtTime(cues, tSec) {
   return null;
 }
 
+function waitVideoFrameReady(video, timeoutMs = 1500) {
+  if (!video || video.readyState >= 2) return Promise.resolve();
+  return new Promise((resolve) => {
+    let done = false;
+    const finish = () => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      video.removeEventListener("loadeddata", finish);
+      video.removeEventListener("canplay", finish);
+      resolve();
+    };
+    const timer = setTimeout(finish, timeoutMs);
+    video.addEventListener("loadeddata", finish);
+    video.addEventListener("canplay", finish);
+  });
+}
+
 export async function renderEpisodeToVideoBlob({
   clips = [],
   subtitleMode = "keep",
@@ -465,6 +483,8 @@ export async function renderEpisodeToVideoBlob({
       } else {
         try { video.currentTime = 0; } catch (_e) {}
       }
+
+      await waitVideoFrameReady(video, 1500);
 
       const drawCurrentFrame = () => {
         ctx.fillStyle = "#000000";

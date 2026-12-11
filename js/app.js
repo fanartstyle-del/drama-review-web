@@ -1,7 +1,7 @@
-import { extractMono16kAudio } from "./audio-extractor.js";
-import { isSuspiciousTranslation, translateOne, translateTexts } from "./translator.js";
-import { createUxStudio } from "./ux-studio.js";
-import { isBattleUnlocked, markBattleUnlocked, verifyBattlePass } from "./battle-auth.js";
+import { extractMono16kAudio } from "./audio-extractor.js?v=7.8";
+import { isSuspiciousTranslation, translateOne, translateTexts } from "./translator.js?v=7.8";
+import { createUxStudio } from "./ux-studio.js?v=7.8";
+import { isBattleUnlocked, markBattleUnlocked, verifyBattlePass } from "./battle-auth.js?v=7.8";
 import {
   JY_BRIDGE_START_CMD,
   buildOfflineBatchExportBundle,
@@ -48,7 +48,7 @@ import {
   transcribePcmViaLocalBridge,
   transcribeViaLocalBridge,
   wasBridgeSeenBefore
-} from "./jianying-bridge.js?v=7.7";
+} from "./jianying-bridge.js?v=7.8";
 import {
   checkFileExistsInDirHandle,
   extractLocalDraftEpisodeClips,
@@ -57,7 +57,7 @@ import {
   supportsBrowserDirExport,
   triggerBrowserBlobDownload,
   writeBlobToDirHandle
-} from "./browser-batch-exporter.js?v=7.7";
+} from "./browser-batch-exporter.js?v=7.8";
 import {
   parseFileEntries,
   readEntriesFromDataTransfer,
@@ -66,7 +66,7 @@ import {
   readHandlesFromDataTransfer,
   resolveDroppedDramas,
   snapshotDataTransfer
-} from "./folder-parser.js";
+} from "./folder-parser.js?v=7.8";
 import {
   checkDramaPermission,
   getActiveDramaId,
@@ -77,8 +77,8 @@ import {
   libTouchDrama,
   requestDramaEntries,
   setActiveDramaId
-} from "./library.js";
-import { createShortcutController, formatBinding } from "./shortcuts.js";
+} from "./library.js?v=7.8";
+import { createShortcutController, formatBinding } from "./shortcuts.js?v=7.8";
 import {
   DEFAULT_PREFS,
   buildCollabJson,
@@ -115,7 +115,7 @@ import {
   saveProjectReviews,
   saveProjectScriptEdits,
   saveProjectTrims
-} from "./storage.js";
+} from "./storage.js?v=7.8";
 
 const KEYS = {
   subSource: "drama_web_sub_source_v1",
@@ -255,7 +255,7 @@ let workerJobChain = Promise.resolve();
 
 function getWorker() {
   if (worker) return worker;
-  worker = new Worker(new URL("./whisper-worker.js", import.meta.url), { type: "module" });
+  worker = new Worker(new URL("./whisper-worker.js?v=7.8", import.meta.url), { type: "module" });
   worker.addEventListener("message", (event) => {
     const msg = event.data;
     if (!msg) return;
@@ -294,12 +294,15 @@ function getWorker() {
     }
   });
   worker.addEventListener("error", (err) => {
-    whisperStatusEl.textContent = "🔴 Whisper Worker 异常";
+    whisperStatusEl.textContent = "🔴 Whisper Worker 异常（下次重试将自动重建）";
     whisperStatusEl.className = "pill warn";
     for (const cb of workerPending.values()) {
       cb.reject(new Error(err.message || "Worker error"));
     }
     workerPending.clear();
+    try { worker.terminate(); } catch (_e) {}
+    worker = null;
+    workerReadyInfo = null;
   });
   return worker;
 }
@@ -1808,17 +1811,20 @@ function loadCurrent(keepVideo = false) {
 }
 
 function selectEpisode(epIdx, segIdx = 0) {
-  if (typeof cancelEpisodePretranslate === "function" && curEpIdx !== epIdx) cancelEpisodePretranslate();
   if (!DATA.length) {
     loadCurrent();
     return;
   }
   curEpIdx = Math.max(0, Math.min(DATA.length - 1, epIdx));
-  const len = DATA[curEpIdx].segments.length;
+  const segs = (DATA[curEpIdx] && Array.isArray(DATA[curEpIdx].segments)) ? DATA[curEpIdx].segments : [];
+  const len = segs.length;
   curSegIdx = len ? Math.max(0, Math.min(len - 1, segIdx)) : 0;
   saveProjectPosition(currentDramaName, curEpIdx, curSegIdx);
   loadCurrent();
-  const seg = DATA[curEpIdx].segments[curSegIdx];
+  if (fullDramaTransJob && fullDramaTransJob.running && typeof updateFullDramaTransUi === "function") {
+    updateFullDramaTransUi();
+  }
+  const seg = segs[curSegIdx];
   const needsLiveAsr = ["live", "compare", "ext_raw"].includes(subSourceSel.value) || !(seg && seg.dialogues && seg.dialogues.length);
   if (seg && seg.available && needsLiveAsr) {
     runLiveTranscribe(seg, { force: false, prefetch: false });
@@ -2050,6 +2056,34 @@ async function switchToDramaById(id, { userGesture = true } = {}) {
   return loaded;
 }
 
+function resetJianyingSessionStateForDramaChange(nextEpCount = 0) {
+  if (typeof browserRenderJob !== "undefined" && browserRenderJob) {
+    if (["running", "pausing", "paused"].includes(browserRenderJob.status)) {
+      browserRenderJob.cancelRequested = true;
+      browserRenderJob.status = "cancelled";
+    }
+    browserRenderJob = null;
+  }
+  if (typeof jyOrderedClips !== "undefined") jyOrderedClips = [];
+  if (typeof jyBatchEpisodes !== "undefined") jyBatchEpisodes = [];
+  if (typeof jyBatchTimelineDetailsKey !== "undefined") jyBatchTimelineDetailsKey = "";
+  if (typeof jyRenderActiveJob !== "undefined") jyRenderActiveJob = null;
+  if (typeof jyRenderTimelines !== "undefined") jyRenderTimelines = [];
+  if (typeof jyRenderSelectedIds !== "undefined") jyRenderSelectedIds = new Set();
+  if (typeof jyRenderSelectedProjectKey !== "undefined") jyRenderSelectedProjectKey = "";
+  if (typeof jyRenderSelectionTouched !== "undefined") jyRenderSelectionTouched = false;
+  if (typeof jyBatchEpCountEl !== "undefined" && jyBatchEpCountEl) {
+    jyBatchEpCountEl.textContent = String(nextEpCount || 0);
+  }
+  if (typeof jyResultBoxEl !== "undefined" && jyResultBoxEl) {
+    jyResultBoxEl.hidden = true;
+    jyResultBoxEl.innerHTML = "";
+  }
+  if (typeof btnJyRunExport !== "undefined" && btnJyRunExport) {
+    btnJyRunExport.disabled = false;
+  }
+}
+
 async function deleteDramasByIds(ids, { alsoClearNotes = false } = {}) {
   const idSet = new Set(ids || []);
   if (!idSet.size) return;
@@ -2077,6 +2111,12 @@ async function deleteDramasByIds(ids, { alsoClearNotes = false } = {}) {
     currentDramaName = "__default__";
     flags = {};
     approvals = [];
+    trims = {};
+    reviews = {};
+    scriptEdits = {};
+    glossaryEntries = [];
+    editingCueKey = null;
+    resetJianyingSessionStateForDramaChange(0);
     updateNoteCounts();
     document.getElementById("app-title").textContent = "短剧实时听译审片台";
     document.title = "短剧实时听译审片台";
@@ -2108,6 +2148,7 @@ async function loadEntries(entries, rootLabel = "", { persistSource = null, exis
   activeObjectUrls = parsed.objectUrls || [];
   liveCache = {};
   DATA = parsed.episodes || [];
+  resetJianyingSessionStateForDramaChange(DATA.length);
   currentDramaName = parsed.rootName || "本地短剧视频";
   flags = loadProjectFlags(currentDramaName);
   approvals = loadProjectApprovals(currentDramaName);

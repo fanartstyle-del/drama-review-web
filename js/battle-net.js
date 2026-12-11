@@ -1,4 +1,14 @@
-import { createMqttVlanClient } from "./battle-mqtt.js";
+import { createMqttVlanClient } from "./battle-mqtt.js?v=7.8";
+
+function isStaticHostingOrigin() {
+  try {
+    return typeof location !== "undefined" && (
+      location.protocol === "file:" || String(location.hostname || "").endsWith(".github.io")
+    );
+  } catch (_e) {
+    return false;
+  }
+}
 
 export const BATTLE_SITE_SIG = "drama-battle-v1";
 export const VLAN_ROOT = "drama_battle_vlan_v5/1eihtlr0mv7";
@@ -826,13 +836,15 @@ export function createBattleNet(opts = {}) {
       if (vlanOk) return "vlan";
 
       if (mqtt) { try { mqtt.disconnect(); } catch (_e) {} mqtt = null; }
-      try {
-        const health = await fetchJson("/api/health", {}, 1500);
-        if (health && health.battle_mp) {
-          await startSiteServerMode();
-          return mode;
-        }
-      } catch (_e) {}
+      if (!isStaticHostingOrigin()) {
+        try {
+          const health = await fetchJson("/api/health", {}, 1500);
+          if (health && health.battle_mp) {
+            await startSiteServerMode();
+            return mode;
+          }
+        } catch (_e) {}
+      }
       startBrowserLocalMode();
       return mode;
     },

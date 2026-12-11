@@ -1,5 +1,15 @@
-import { hashBattlePass } from "./battle-auth.js";
-import { BATTLE_SITE_SIG, VLAN_ROOT } from "./battle-net.js";
+import { hashBattlePass } from "./battle-auth.js?v=7.8";
+import { BATTLE_SITE_SIG, VLAN_ROOT } from "./battle-net.js?v=7.8";
+
+function isStaticHostingOrigin() {
+  try {
+    return typeof location !== "undefined" && (
+      location.protocol === "file:" || String(location.hostname || "").endsWith(".github.io")
+    );
+  } catch (_e) {
+    return false;
+  }
+}
 
 const MEMBERS_KEY = "drama_battle_members_v5";
 const SESSION_USER_KEY = "drama_battle_member_session_v5";
@@ -62,6 +72,7 @@ export function createBattleSocial(opts = {}) {
   }
 
   async function syncServerMembers() {
+    if (isStaticHostingOrigin()) return;
     try {
       const res = await fetch("/api/battle/members");
       if (!res.ok) return;
@@ -80,6 +91,7 @@ export function createBattleSocial(opts = {}) {
   }
 
   async function saveMemberToServer(member, isRegister) {
+    if (isStaticHostingOrigin()) return;
     try {
       await fetch("/api/battle/members", {
         method: "POST",
