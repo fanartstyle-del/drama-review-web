@@ -513,6 +513,9 @@ function mountPong(container, ctx) {
   let winner = "";
   let rafId = 0;
   let keys = { up: false, down: false };
+  let lastStateSentAt = 0;
+  let lastPaddleSentAt = 0;
+  let lastSentPaddleY = -999;
 
   function isHost() {
     return !ctx.isMultiplayer() || ctx.getMyIndex() === 0;
@@ -533,13 +536,17 @@ function mountPong(container, ctx) {
     s1 = 0;
     s2 = 0;
     winner = "";
+    lastStateSentAt = 0;
+    lastPaddleSentAt = 0;
+    lastSentPaddleY = -999;
     resetBall(Math.random() < 0.5 ? 1 : -1);
     diffSel.style.display = ctx.isMultiplayer() ? "none" : "";
-    ctx.setHint("移动鼠标 / ↑↓ / W S 操控光速球拍！7分制决胜");
+    ctx.setHint("移动鼠标 / ↑↓ / W S 操控光速球拍！7分制决胜（房间自动开启低延迟传输）");
     ctx.setStatus("0 : 0");
   }
 
   function step() {
+    const now = performance.now();
     const myIdx = ctx.isMultiplayer() ? ctx.getMyIndex() : 0;
     const spd = 6.5;
     if (keys.up) {
@@ -551,7 +558,20 @@ function mountPong(container, ctx) {
       else p2Y = Math.min(H - PH - 8, p2Y + spd);
     }
     if (ctx.isMultiplayer() && myIdx === 1) {
-      ctx.net.sendAction({ type: "pong_paddle", y: p2Y });
+      if (Math.abs(p2Y - lastSentPaddleY) >= 2 && now - lastPaddleSentAt >= 45) {
+        lastPaddleSentAt = now;
+        lastSentPaddleY = p2Y;
+        ctx.net.sendAction({ type: "pong_paddle", y: Math.round(p2Y) });
+      }
+    }
+
+    if (!isHost() && !winner) {
+      // Smooth local ball prediction between host snapshots
+      ball.x += ball.vx;
+      ball.y += ball.vy;
+      if (ball.y - 8 < 0) { ball.y = 8; ball.vy = Math.abs(ball.vy); }
+      if (ball.y + 8 > H) { ball.y = H - 8; ball.vy = -Math.abs(ball.vy); }
+      return;
     }
 
     if (isHost() && !winner) {
@@ -562,6 +582,7 @@ function mountPong(container, ctx) {
         p2Y = Math.max(8, Math.min(H - PH - 8, p2Y));
       }
 
+      let scoreChanged = false;
       ball.x += ball.vx;
       ball.y += ball.vy;
       if (ball.y - 8 < 0) { ball.y = 8; ball.vy = Math.abs(ball.vy); ctx.sfx.play("click"); }
@@ -572,21 +593,25 @@ function mountPong(container, ctx) {
         ball.vx = Math.min(11, Math.abs(ball.vx) * 1.07);
         ball.vy = hitPos * 6.5;
         ctx.sfx.play("hit");
+        scoreChanged = true;
       }
       if (ball.x + 8 > W - 28 && ball.y > p2Y && ball.y < p2Y + PH && ball.vx > 0) {
         const hitPos = (ball.y - (p2Y + PH / 2)) / (PH / 2);
         ball.vx = -Math.min(11, Math.abs(ball.vx) * 1.07);
         ball.vy = hitPos * 6.5;
         ctx.sfx.play("hit");
+        scoreChanged = true;
       }
 
       if (ball.x < 0) {
         s2++;
+        scoreChanged = true;
         ctx.sfx.play("score");
         if (s2 >= 7) { winner = ctx.isMultiplayer() ? "右侧玩家获胜！" : "AI 获胜，再战一局！"; }
         else resetBall(1);
       } else if (ball.x > W) {
         s1++;
+        scoreChanged = true;
         ctx.sfx.play("score");
         ctx.onScore(s1 * 100, "pong");
         if (s1 >= 7) { winner = ctx.isMultiplayer() ? "左侧玩家获胜！" : "🏆 你击败了 AI！"; ctx.sfx.play("win"); }
@@ -594,8 +619,16 @@ function mountPong(container, ctx) {
       }
 
       ctx.setStatus(winner || `左 ${s1} : ${s2} 右`);
-      if (ctx.isMultiplayer()) {
-        ctx.net.sendAction({ type: "pong_state", p1Y, ball, s1, s2, winner });
+      if (ctx.isMultiplayer() && (scoreChanged || now - lastStateSentAt >= 50)) {
+        lastStateSentAt = now;
+        ctx.net.sendAction({
+          type: "pong_state",
+          p1Y: Math.round(p1Y),
+          ball: { x: Math.round(ball.x * 10) / 10, y: Math.round(ball.y * 10) / 10, vx: Math.round(ball.vx * 100) / 100, vy: Math.round(ball.vy * 100) / 100 },
+          s1,
+          s2,
+          winner
+        });
       }
     }
   }

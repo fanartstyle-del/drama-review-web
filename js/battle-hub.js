@@ -641,9 +641,13 @@ async function enterArcadeWorkspace() {
     nick: mem.nick,
     avatar: mem.avatar,
     onStatus: (st) => {
-      netPillEl.textContent = st.connected ? `🟢 ${st.label}` : `🟡 ${st.label}`;
+      netPillEl.textContent = st.connected ? (st.p2pDirect ? `⚡ ${st.label}` : `🟢 ${st.label}`) : `🟡 ${st.label}`;
       netPillEl.classList.toggle("ok", !!st.connected);
-      mpModeTagEl.textContent = st.mode === "vlan" ? "虚拟局域网" : (st.mode === "site-server" ? "本机服务器" : "离线/P2P");
+      if (st.p2pDirect) {
+        mpModeTagEl.textContent = st.latencyMs !== null ? `⚡ P2P ${st.latencyMs}ms` : "⚡ P2P直连";
+      } else {
+        mpModeTagEl.textContent = st.mode === "vlan" ? "虚拟局域网" : (st.mode === "site-server" ? "本机服务器" : "离线/P2P");
+      }
     },
     onPresence: renderPresence,
     onRoom: renderRoomState,
@@ -681,6 +685,10 @@ function initSocialEngine() {
     onIncomingRequest: (req) => {
       sfx.play("score");
       showToast(`📩 收到 ${req.fromNick} (@${req.fromUsername}) 的好友申请，点击右上角「好友/聊天」审批！`);
+    },
+    onFriendAccepted: (fr) => {
+      sfx.play("win");
+      showToast(`🎉 ${fr.nick} (@${fr.username}) 同意了你的好友申请！`);
     },
     onIncomingDm: (peerLower, msg) => {
       sfx.play("click");

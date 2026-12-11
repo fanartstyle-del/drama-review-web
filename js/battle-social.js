@@ -9,6 +9,10 @@ function normUser(u) {
   return String(u || "").trim().toLowerCase();
 }
 
+function topicSeg(u) {
+  return encodeURIComponent(normUser(u));
+}
+
 function loadJson(key, fallback) {
   try {
     const raw = localStorage.getItem(key);
@@ -27,27 +31,26 @@ function saveJson(key, val) {
 export function createBattleSocial(opts = {}) {
   let net = null;
   let unsubRaw = null;
-  const membersMap = new Map(); // userLower -> { username, nick, avatar, passHash, createdAt, updatedAt }
+  const membersMap = new Map();
   let currentMember = null;
-  let subscribedUserLower = "";
+  let subscribedUserSeg = "";
   let socialState = {
-    friends: {}, // userLower -> { username, nick, avatar, addedAt }
-    incomingReq: {}, // fromLower -> { fromUsername, fromNick, fromAvatar, note, ts }
-    sentReq: {}, // targetLower -> { targetUsername, note, ts }
-    dms: {}, // peerLower -> [{ id, from, fromNick, text, inviteRoom, ts }]
-    unreadByPeer: {} // peerLower -> number
+    friends: {},
+    incomingReq: {},
+    sentReq: {},
+    dms: {},
+    unreadByPeer: {}
   };
 
   const emitChange = () => opts.onChange?.();
   const emitIncomingReq = (req) => opts.onIncomingRequest?.(req);
+  const emitFriendAccepted = (friend) => opts.onFriendAccepted?.(friend);
   const emitIncomingDm = (peerLower, msg) => opts.onIncomingDm?.(peerLower, msg);
 
   function loadLocalMembers() {
     const obj = loadJson(MEMBERS_KEY, {});
     for (const [k, v] of Object.entries(obj)) {
-      if (v && v.username && v.passHash) {
-        membersMap.set(normUser(k), v);
-      }
+      if (v && v.username && v.passHash) membersMap.set(normUser(k), v);
     }
   }
 
@@ -67,9 +70,7 @@ export function createBattleSocial(opts = {}) {
           if (v && v.username && v.passHash) {
             const lk = normUser(k);
             const prev = membersMap.get(lk);
-            if (!prev || (v.updatedAt || 0) >= (prev.updatedAt || 0)) {
-              membersMap.set(lk, v);
-            }
+            if (!prev || (v.updatedAt || 0) >= (prev.updatedAt || 0)) membersMap.set(lk, v);
           }
         }
         persistLocalMembers();
@@ -109,23 +110,26 @@ export function createBattleSocial(opts = {}) {
 
   function subscribeMemberChannels() {
     if (!net || !currentMember) return;
-    const ul = normUser(currentMember.username);
-    if (subscribedUserLower && subscribedUserLower !== ul) {
+    const ulSeg = topicSeg(currentMember.username);
+    if (subscribedUserSeg && subscribedUserSeg !== ulSeg) {
       net.unsubscribeTopics([
-        `${VLAN_ROOT}/friend_req/${subscribedUserLower}/+`,
-        `${VLAN_ROOT}/friend_acc/${subscribedUserLower}/+`,
-        `${VLAN_ROOT}/dm_inbox/${subscribedUserLower}/+`
+        `${VLAN_ROOT}/friend_req/${subscribedUserSeg}/+`,
+        `${VLAN_ROOT}/friend_req_live/${subscribedUserSeg}`,
+        `${VLAN_ROOT}/friend_acc/${subscribedUserSeg}/+`,
+        `${VLAN_ROOT}/dm_inbox/${subscribedUserSeg}/+`,
+        `${VLAN_ROOT}/dm_live/${subscribedUserSeg}`
       ]);
     }
-    subscribedUserLower = ul;
+    subscribedUserSeg = ulSeg;
     net.subscribeTopics([
       `${VLAN_ROOT}/members/+`,
-      `${VLAN_ROOT}/friend_req/${ul}/+`,
-      `${VLAN_ROOT}/friend_acc/${ul}/+`,
-      `${VLAN_ROOT}/dm_inbox/${ul}/+`
+      `${VLAN_ROOT}/friend_req/${ulSeg}/+`,
+      `${VLAN_ROOT}/friend_req_live/${ulSeg}`,
+      `${VLAN_ROOT}/friend_acc/${ulSeg}/+`,
+      `${VLAN_ROOT}/dm_inbox/${ulSeg}/+`,
+      `${VLAN_ROOT}/dm_live/${ulSeg}`
     ]);
-    // Ensure our member profile is always published & retained to VLAN
-    net.publishTopic(`${VLAN_ROOT}/members/${ul}`, {
+    net.publishTopic(`${VLAN_ROOT}/members/${ulSeg}`, {
       sig: BATTLE_SITE_SIG,
       ...currentMember
     }, true);
@@ -151,6 +155,44 @@ export function createBattleSocial(opts = {}) {
     }
   }
 
+  function acceptFriendPayload(data) {
+    const myLower = normUser(currentMember?.username);
+    const peerLower = normUser(data.username);
+    if (!peerLower || peerLower === myLower) return;
+    const wasNew = !socialState.friends[peerLower];
+    socialState.friends[peerLower] = {
+      username: data.username,
+      nick: data.nick || data.username,
+      avatar: data.avatar || "🎮",
+      addedAt: data.ts || Date.now()
+    };
+    delete socialState.sentReq[peerLower];
+    delete socialState.incomingReq[peerLower];
+    saveSocialState();
+    emitChange();
+    if (wasNew) emitFriendAccepted(socialState.friends[peerLower]);
+  }
+
+  function recordIncomingRequest(fromLower, data) {
+    const myLower = normUser(currentMember?.username);
+    if (!fromLower || fromLower === myLower) return;
+    if (socialState.friends[fromLower]) {
+      net?.publishTopic(`${VLAN_ROOT}/friend_req/${topicSeg(myLower)}/${topicSeg(fromLower)}`, "", true);
+      return;
+    }
+    const isNew = !socialState.incomingReq[fromLower];
+    socialState.incomingReq[fromLower] = {
+      fromUsername: data.fromUsername,
+      fromNick: data.fromNick || data.fromUsername,
+      fromAvatar: data.fromAvatar || "🎮",
+      note: data.note || "想加你为好友，一起联机开黑！",
+      ts: data.ts || Date.now()
+    };
+    saveSocialState();
+    emitChange();
+    if (isNew) emitIncomingReq(socialState.incomingReq[fromLower]);
+  }
+
   function handleVlanTopic(topic, data) {
     if (topic.startsWith(`${VLAN_ROOT}/members/`)) {
       if (!data || data.sig !== BATTLE_SITE_SIG || !data.username || !data.passHash) return;
@@ -173,10 +215,31 @@ export function createBattleSocial(opts = {}) {
 
     if (!currentMember) return;
     const myLower = normUser(currentMember.username);
+    const mySeg = topicSeg(myLower);
 
-    // Incoming friend request: .../friend_req/<myLower>/<fromLower>
-    if (topic.startsWith(`${VLAN_ROOT}/friend_req/${myLower}/`)) {
-      const fromLower = normUser(topic.slice(`${VLAN_ROOT}/friend_req/${myLower}/`.length));
+    // Real-time instant push channel for friend requests & acceptances
+    if (topic === `${VLAN_ROOT}/friend_req_live/${mySeg}`) {
+      if (!data || data.sig !== BATTLE_SITE_SIG) return;
+      if (data.type === "friend_acc") {
+        acceptFriendPayload(data);
+        net?.publishTopic(`${VLAN_ROOT}/friend_acc/${mySeg}/${topicSeg(data.username)}`, "", true);
+      } else if (data.fromUsername) {
+        recordIncomingRequest(normUser(data.fromUsername), data);
+      }
+      return;
+    }
+
+    // Real-time instant push channel for 1v1 DMs
+    if (topic === `${VLAN_ROOT}/dm_live/${mySeg}`) {
+      if (!data || data.sig !== BATTLE_SITE_SIG || !data.msg) return;
+      const peerLower = normUser(data.fromLower || data.msg.from);
+      if (peerLower && peerLower !== myLower) mergeDmMessages(peerLower, [data.msg]);
+      return;
+    }
+
+    // Retained offline friend request
+    if (topic.startsWith(`${VLAN_ROOT}/friend_req/${mySeg}/`)) {
+      const fromLower = normUser(decodeURIComponent(topic.slice(`${VLAN_ROOT}/friend_req/${mySeg}/`.length)));
       if (!data) {
         if (socialState.incomingReq[fromLower]) {
           delete socialState.incomingReq[fromLower];
@@ -185,62 +248,31 @@ export function createBattleSocial(opts = {}) {
         }
         return;
       }
-      if (data.sig !== BATTLE_SITE_SIG || fromLower === myLower) return;
-      if (socialState.friends[fromLower]) {
-        // Already friends -> clean retained request silently
-        net?.publishTopic(topic, "", true);
-        return;
-      }
-      const isNew = !socialState.incomingReq[fromLower];
-      socialState.incomingReq[fromLower] = {
-        fromUsername: data.fromUsername,
-        fromNick: data.fromNick || data.fromUsername,
-        fromAvatar: data.fromAvatar || "🎮",
-        note: data.note || "想加你为好友，一起联机开黑！",
-        ts: data.ts || Date.now()
-      };
-      saveSocialState();
-      emitChange();
-      if (isNew) emitIncomingReq(socialState.incomingReq[fromLower]);
+      if (data.sig !== BATTLE_SITE_SIG) return;
+      recordIncomingRequest(fromLower, data);
       return;
     }
 
-    // Friend accepted notification: .../friend_acc/<myLower>/<accepterLower>
-    if (topic.startsWith(`${VLAN_ROOT}/friend_acc/${myLower}/`)) {
+    // Retained offline friend accepted notification
+    if (topic.startsWith(`${VLAN_ROOT}/friend_acc/${mySeg}/`)) {
       if (!data || data.sig !== BATTLE_SITE_SIG) return;
-      const peerLower = normUser(data.username || topic.slice(`${VLAN_ROOT}/friend_acc/${myLower}/`.length));
-      if (peerLower && peerLower !== myLower) {
-        socialState.friends[peerLower] = {
-          username: data.username,
-          nick: data.nick || data.username,
-          avatar: data.avatar || "🎮",
-          addedAt: data.ts || Date.now()
-        };
-        delete socialState.sentReq[peerLower];
-        delete socialState.incomingReq[peerLower];
-        saveSocialState();
-        // Clear notification topic once consumed
-        net?.publishTopic(topic, "", true);
-        emitChange();
-      }
+      acceptFriendPayload(data);
+      net?.publishTopic(topic, "", true);
       return;
     }
 
-    // 1v1 Direct message inbox: .../dm_inbox/<myLower>/<fromLower>
-    if (topic.startsWith(`${VLAN_ROOT}/dm_inbox/${myLower}/`)) {
+    // Retained offline DM inbox catch-up
+    if (topic.startsWith(`${VLAN_ROOT}/dm_inbox/${mySeg}/`)) {
       if (!data || data.sig !== BATTLE_SITE_SIG) return;
-      const peerLower = normUser(topic.slice(`${VLAN_ROOT}/dm_inbox/${myLower}/`.length));
+      const peerLower = normUser(decodeURIComponent(topic.slice(`${VLAN_ROOT}/dm_inbox/${mySeg}/`.length)));
       const msgs = Array.isArray(data.messages) ? data.messages : (data.msg ? [data.msg] : []);
-      if (peerLower && msgs.length) {
-        mergeDmMessages(peerLower, msgs);
-      }
+      if (peerLower && msgs.length) mergeDmMessages(peerLower, msgs);
     }
   }
 
   loadLocalMembers();
   syncServerMembers();
 
-  // Restore member session if remembered
   const savedSess = loadJson(SESSION_USER_KEY, null);
   if (savedSess && savedSess.username && savedSess.passHash) {
     currentMember = savedSess;
@@ -323,7 +355,7 @@ export function createBattleSocial(opts = {}) {
       persistLocalMembers();
       saveJson(SESSION_USER_KEY, currentMember);
       await saveMemberToServer(currentMember, false);
-      net?.publishTopic(`${VLAN_ROOT}/members/${key}`, { sig: BATTLE_SITE_SIG, ...currentMember }, true);
+      net?.publishTopic(`${VLAN_ROOT}/members/${topicSeg(key)}`, { sig: BATTLE_SITE_SIG, ...currentMember }, true);
       emitChange();
       return { ...currentMember };
     },
@@ -331,14 +363,16 @@ export function createBattleSocial(opts = {}) {
     logout() {
       currentMember = null;
       saveJson(SESSION_USER_KEY, null);
-      if (net && subscribedUserLower) {
+      if (net && subscribedUserSeg) {
         net.unsubscribeTopics([
-          `${VLAN_ROOT}/friend_req/${subscribedUserLower}/+`,
-          `${VLAN_ROOT}/friend_acc/${subscribedUserLower}/+`,
-          `${VLAN_ROOT}/dm_inbox/${subscribedUserLower}/+`
+          `${VLAN_ROOT}/friend_req/${subscribedUserSeg}/+`,
+          `${VLAN_ROOT}/friend_req_live/${subscribedUserSeg}`,
+          `${VLAN_ROOT}/friend_acc/${subscribedUserSeg}/+`,
+          `${VLAN_ROOT}/dm_inbox/${subscribedUserSeg}/+`,
+          `${VLAN_ROOT}/dm_live/${subscribedUserSeg}`
         ]);
       }
-      subscribedUserLower = "";
+      subscribedUserSeg = "";
       emitChange();
     },
 
@@ -364,9 +398,7 @@ export function createBattleSocial(opts = {}) {
       for (const u of onlineList) {
         const uk = normUser(u.username);
         if (!uk || uk === myLower) continue;
-        if (!pool.has(uk)) {
-          pool.set(uk, { username: u.username, nick: u.nick, avatar: u.avatar || "🎮", online: u });
-        }
+        if (!pool.has(uk)) pool.set(uk, { username: u.username, nick: u.nick, avatar: u.avatar || "🎮", online: u });
       }
 
       const out = [];
@@ -390,6 +422,8 @@ export function createBattleSocial(opts = {}) {
       if (!targetLower || targetLower === myLower) throw new Error("无法添加自己为好友");
       if (socialState.friends[targetLower]) throw new Error("对方已经是你的好友");
 
+      const tSeg = topicSeg(targetLower);
+      const mySeg = topicSeg(myLower);
       const payload = {
         sig: BATTLE_SITE_SIG,
         fromUsername: currentMember.username,
@@ -398,12 +432,11 @@ export function createBattleSocial(opts = {}) {
         note: String(note || "想加你为好友，一起联机开黑！").slice(0, 60),
         ts: Date.now()
       };
-      net?.publishTopic(`${VLAN_ROOT}/friend_req/${targetLower}/${myLower}`, payload, true);
-      socialState.sentReq[targetLower] = {
-        targetUsername,
-        note: payload.note,
-        ts: payload.ts
-      };
+      // Dual-track: retained offline queue + non-retained instant live push
+      net?.publishTopic(`${VLAN_ROOT}/friend_req/${tSeg}/${mySeg}`, payload, true);
+      net?.publishTopic(`${VLAN_ROOT}/friend_req_live/${tSeg}`, payload, false);
+
+      socialState.sentReq[targetLower] = { targetUsername, note: payload.note, ts: payload.ts };
       saveSocialState();
       emitChange();
     },
@@ -412,10 +445,12 @@ export function createBattleSocial(opts = {}) {
       if (!currentMember) return;
       const fromLower = normUser(fromUsername);
       const myLower = normUser(currentMember.username);
+      const fSeg = topicSeg(fromLower);
+      const mySeg = topicSeg(myLower);
+
       const req = socialState.incomingReq[fromLower];
       delete socialState.incomingReq[fromLower];
-      // Clear retained friend request
-      net?.publishTopic(`${VLAN_ROOT}/friend_req/${myLower}/${fromLower}`, "", true);
+      net?.publishTopic(`${VLAN_ROOT}/friend_req/${mySeg}/${fSeg}`, "", true);
 
       if (accept) {
         const mem = membersMap.get(fromLower);
@@ -425,13 +460,16 @@ export function createBattleSocial(opts = {}) {
           avatar: req?.fromAvatar || mem?.avatar || "🎮",
           addedAt: Date.now()
         };
-        net?.publishTopic(`${VLAN_ROOT}/friend_acc/${fromLower}/${myLower}`, {
+        const accPayload = {
           sig: BATTLE_SITE_SIG,
+          type: "friend_acc",
           username: currentMember.username,
           nick: currentMember.nick,
           avatar: currentMember.avatar,
           ts: Date.now()
-        }, true);
+        };
+        net?.publishTopic(`${VLAN_ROOT}/friend_acc/${fSeg}/${mySeg}`, accPayload, true);
+        net?.publishTopic(`${VLAN_ROOT}/friend_req_live/${fSeg}`, accPayload, false);
       }
       saveSocialState();
       emitChange();
@@ -448,9 +486,7 @@ export function createBattleSocial(opts = {}) {
     getFriends() {
       const onlineList = net?.getPresence()?.users || [];
       const onlineMap = new Map();
-      for (const u of onlineList) {
-        if (u.username) onlineMap.set(normUser(u.username), u);
-      }
+      for (const u of onlineList) if (u.username) onlineMap.set(normUser(u.username), u);
       return Object.entries(socialState.friends)
         .map(([fl, f]) => ({
           ...f,
@@ -492,6 +528,8 @@ export function createBattleSocial(opts = {}) {
       if (!currentMember) throw new Error("请先登录会员");
       const pl = normUser(peerUsername);
       const myLower = normUser(currentMember.username);
+      const pSeg = topicSeg(pl);
+      const mySeg = topicSeg(myLower);
       const cleanText = String(text || "").trim().slice(0, 240);
       if (!cleanText && !inviteRoom) return null;
 
@@ -508,12 +546,10 @@ export function createBattleSocial(opts = {}) {
       socialState.dms[pl] = list.slice(-120);
       saveSocialState();
 
-      // Publish last 15 messages sent to this peer as retained inbox so offline friends catch up on login
+      // Instant single-packet live push + offline catch-up retained tail
+      net?.publishTopic(`${VLAN_ROOT}/dm_live/${pSeg}`, { sig: BATTLE_SITE_SIG, fromLower: myLower, msg }, false);
       const outgoingTail = socialState.dms[pl].filter((m) => normUser(m.from) === myLower).slice(-15);
-      net?.publishTopic(`${VLAN_ROOT}/dm_inbox/${pl}/${myLower}`, {
-        sig: BATTLE_SITE_SIG,
-        messages: outgoingTail
-      }, true);
+      net?.publishTopic(`${VLAN_ROOT}/dm_inbox/${pSeg}/${mySeg}`, { sig: BATTLE_SITE_SIG, messages: outgoingTail }, true);
 
       emitChange();
       return msg;
