@@ -1,0 +1,598 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>运输大亨豪华版 (OpenTTD) · 汉化高清版</title>
+<style>
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  html, body {
+    margin: 0;
+    padding: 0;
+    width: 100%;
+    height: 100%;
+    background: #060911;
+    color: #e2e8f0;
+    font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", "Segoe UI", sans-serif;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    user-select: none;
+  }
+  .runner-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 6px 10px;
+    background: #0f172a;
+    border-bottom: 1px solid rgba(148, 163, 184, 0.22);
+    flex-wrap: wrap;
+    font-size: 12px;
+    z-index: 4;
+  }
+  .bar-left, .bar-mid, .bar-right {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+  .status-pill {
+    padding: 3px 10px;
+    border-radius: 999px;
+    font-weight: 700;
+    background: rgba(56, 189, 248, 0.16);
+    color: #7dd3fc;
+    border: 1px solid rgba(56, 189, 248, 0.35);
+    white-space: nowrap;
+  }
+  .status-pill.ok {
+    background: rgba(34, 197, 94, 0.16);
+    color: #4ade80;
+    border-color: rgba(34, 197, 94, 0.4);
+  }
+  .status-pill.err {
+    background: rgba(239, 68, 68, 0.18);
+    color: #fca5a5;
+    border-color: rgba(239, 68, 68, 0.45);
+  }
+  .bar-lbl {
+    color: #94a3b8;
+    font-size: 11.5px;
+  }
+  .bar-select, .bar-btn {
+    background: #1e293b;
+    color: #e2e8f0;
+    border: 1px solid rgba(148, 163, 184, 0.32);
+    border-radius: 7px;
+    padding: 4px 8px;
+    font-size: 11.5px;
+    font-weight: 600;
+    cursor: pointer;
+    outline: none;
+  }
+  .bar-btn:hover, .bar-select:hover {
+    border-color: rgba(56, 189, 248, 0.65);
+    background: #273449;
+  }
+  .stage-wrap {
+    position: relative;
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: #04070d;
+  }
+  #canvas {
+    width: 100%;
+    height: 100%;
+    display: block;
+    outline: none;
+    touch-action: none;
+  }
+  .loading-overlay {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: rgba(6, 9, 17, 0.9);
+    backdrop-filter: blur(4px);
+    z-index: 5;
+  }
+  .loading-card {
+    width: min(440px, 90vw);
+    background: #0f172a;
+    border: 1px solid rgba(56, 189, 248, 0.35);
+    border-radius: 14px;
+    padding: 20px 22px;
+    text-align: center;
+    box-shadow: 0 18px 40px rgba(0, 0, 0, 0.55);
+  }
+  .loading-card h3 {
+    margin: 0 0 8px;
+    font-size: 17px;
+    color: #f8fafc;
+  }
+  .loading-sub {
+    font-size: 12.5px;
+    color: #94a3b8;
+    margin-bottom: 14px;
+    min-height: 18px;
+  }
+  .progress-track {
+    width: 100%;
+    height: 8px;
+    background: #1e293b;
+    border-radius: 999px;
+    overflow: hidden;
+  }
+  .progress-fill {
+    width: 12%;
+    height: 100%;
+    background: linear-gradient(90deg, #38bdf8, #4ade80);
+    transition: width 0.2s ease;
+  }
+  .runner-toast {
+    position: fixed;
+    bottom: 14px;
+    left: 50%;
+    transform: translateX(-50%);
+    background: rgba(15, 23, 42, 0.95);
+    border: 1px solid rgba(56, 189, 248, 0.45);
+    color: #e2e8f0;
+    padding: 7px 14px;
+    border-radius: 999px;
+    font-size: 12px;
+    z-index: 10;
+    box-shadow: 0 10px 25px rgba(0, 0, 0, 0.45);
+  }
+</style>
+</head>
+<body>
+<div class="runner-bar">
+  <div class="bar-left">
+    <span>🚂 <b>运输大亨豪华版</b></span>
+    <span id="ottd-status" class="status-pill">⏳ 正在加载高清引擎...</span>
+  </div>
+  <div class="bar-mid">
+    <label class="bar-lbl" for="sel-ui-scale">UI缩放</label>
+    <select id="sel-ui-scale" class="bar-select" title="高清界面缩放比例">
+      <option value="100">100%</option>
+      <option value="125">125%</option>
+      <option value="150" selected>150% 高清</option>
+      <option value="175">175%</option>
+      <option value="200">200% 超大</option>
+    </select>
+    <label class="bar-lbl" for="sel-gfx-set">画质模组</label>
+    <select id="sel-gfx-set" class="bar-select" title="切换基础图形模组">
+      <option value="OpenGFX2 Classic" selected>OpenGFX2 高清重制</option>
+      <option value="OpenGFX">经典 OpenGFX</option>
+    </select>
+    <label class="bar-lbl" for="sel-lang">语言</label>
+    <select id="sel-lang" class="bar-select" title="界面语言">
+      <option value="simplified_chinese.lng" selected>简体中文</option>
+      <option value="traditional_chinese.lng">繁體中文</option>
+      <option value="english.lng">English</option>
+    </select>
+  </div>
+  <div class="bar-right">
+    <button type="button" id="btn-save-export" class="bar-btn">💾 导出存档</button>
+    <button type="button" id="btn-save-import" class="bar-btn">📂 导入存档</button>
+    <input type="file" id="inp-save-file" accept=".sav,.scn" hidden>
+    <button type="button" id="btn-unlock-audio" class="bar-btn">🔊 解锁音效</button>
+    <button type="button" id="btn-fullscreen" class="bar-btn">⛶ 全屏</button>
+  </div>
+</div>
+
+<div class="stage-wrap" id="stage-wrap">
+  <canvas id="canvas" tabindex="0"></canvas>
+  <div id="loading-overlay" class="loading-overlay">
+    <div class="loading-card">
+      <h3>🚂 正在准备 运输大亨豪华版（高清中文版）</h3>
+      <div id="loading-text" class="loading-sub">正在初始化虚拟文件系统、文泉驿高清中文字体与 OpenGFX2 高清资源...</div>
+      <div class="progress-track"><div id="loading-bar" class="progress-fill"></div></div>
+    </div>
+  </div>
+</div>
+
+<div id="runner-toast" class="runner-toast" hidden></div>
+
+<script>
+(() => {
+  const ASSET_VER = "8.5";
+  const LIVE_ROOT = "/home/web_user/.openttd";
+  const CFG_PATH = `${LIVE_ROOT}/openttd.cfg`;
+  const FONT_PATH = `${LIVE_ROOT}/fonts/zh-font.ttf`;
+  const BASESET_OGFX2_PATH = `${LIVE_ROOT}/baseset/opengfx2_classic.tar`;
+  const NEWGRF_FILES = [
+    { src: `assets/openttd/newgrf/ogfx2_stations.grf.gz?v=${ASSET_VER}`, dst: `${LIVE_ROOT}/newgrf/ogfx2_stations.grf` },
+    { src: `assets/openttd/newgrf/ogfx2_trams.grf.gz?v=${ASSET_VER}`, dst: `${LIVE_ROOT}/newgrf/ogfx2_trams.grf` },
+    { src: `assets/openttd/newgrf/ogfx2_objects.grf.gz?v=${ASSET_VER}`, dst: `${LIVE_ROOT}/newgrf/ogfx2_objects.grf` },
+    { src: `assets/openttd/newgrf/ogfx2_trees.grf.gz?v=${ASSET_VER}`, dst: `${LIVE_ROOT}/newgrf/ogfx2_trees.grf` }
+  ];
+
+  const PREF_SCALE_KEY = "ottd_pref_scale_v85";
+  const PREF_GFX_KEY = "ottd_pref_gfx_v85";
+  const PREF_LANG_KEY = "ottd_pref_lang_v85";
+
+  const statusEl = document.getElementById("ottd-status");
+  const overlayEl = document.getElementById("loading-overlay");
+  const loadTextEl = document.getElementById("loading-text");
+  const loadBarEl = document.getElementById("loading-bar");
+  const toastEl = document.getElementById("runner-toast");
+  const selScaleEl = document.getElementById("sel-ui-scale");
+  const selGfxEl = document.getElementById("sel-gfx-set");
+  const selLangEl = document.getElementById("sel-lang");
+  const canvasEl = document.getElementById("canvas");
+
+  let toastTimer = null;
+  function showToast(msg) {
+    toastEl.textContent = msg;
+    toastEl.hidden = false;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => { toastEl.hidden = true; }, 3200);
+  }
+
+  function getPref(key, fallback) {
+    try { return localStorage.getItem(key) || fallback; } catch (_e) { return fallback; }
+  }
+  function setPref(key, val) {
+    try { localStorage.setItem(key, val); } catch (_e) {}
+  }
+
+  let curScale = getPref(PREF_SCALE_KEY, "150");
+  let curGfx = getPref(PREF_GFX_KEY, "OpenGFX2 Classic");
+  let curLang = getPref(PREF_LANG_KEY, "simplified_chinese.lng");
+  selScaleEl.value = curScale;
+  selGfxEl.value = curGfx;
+  selLangEl.value = curLang;
+
+  window.__ottdBootInfo = {
+    ready: false,
+    fontReady: false,
+    basesetReady: false,
+    newgrfCount: 0,
+    logs: [],
+    errors: []
+  };
+
+  function setProgress(pct, msg) {
+    loadBarEl.style.width = `${Math.max(5, Math.min(100, pct))}%`;
+    if (msg) loadTextEl.textContent = msg;
+  }
+
+  function upsertIniSetting(iniText, section, key, value) {
+    const lines = iniText ? iniText.replace(/\r\n/g, "\n").split("\n") : [];
+    const secHeader = `[${section}]`;
+    let secStart = -1;
+    let secEnd = lines.length;
+    for (let i = 0; i < lines.length; i++) {
+      const trimmed = lines[i].trim();
+      if (/^\[[^\]]+\]$/.test(trimmed)) {
+        if (trimmed === secHeader) {
+          secStart = i;
+        } else if (secStart !== -1) {
+          secEnd = i;
+          break;
+        }
+      }
+    }
+    const formatted = `${key} = ${value}`;
+    if (secStart === -1) {
+      if (lines.length && lines[lines.length - 1].trim() !== "") lines.push("");
+      lines.push(secHeader, formatted);
+      return lines.join("\n") + "\n";
+    }
+    const keyRe = new RegExp(`^\\s*${key.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*=`);
+    for (let i = secStart + 1; i < secEnd; i++) {
+      if (keyRe.test(lines[i])) {
+        lines[i] = formatted;
+        return lines.join("\n");
+      }
+    }
+    lines.splice(secStart + 1, 0, formatted);
+    return lines.join("\n");
+  }
+
+  function buildConfiguredIni(existingText) {
+    let cfg = existingText || "";
+    const miscUpdates = [
+      ["language", curLang],
+      ["graphicsset", `"${curGfx}"`],
+      ["blitter", "32bpp-anim"],
+      ["small_font", FONT_PATH],
+      ["medium_font", FONT_PATH],
+      ["large_font", FONT_PATH],
+      ["mono_font", FONT_PATH],
+      ["small_size", "13"],
+      ["medium_size", "15"],
+      ["large_size", "20"],
+      ["mono_size", "13"],
+      ["global_aa", "true"],
+      ["prefer_sprite_font", "false"],
+      ["gui_scale", String(curScale)]
+    ];
+    for (const [k, v] of miscUpdates) {
+      cfg = upsertIniSetting(cfg, "misc", k, v);
+    }
+    cfg = upsertIniSetting(cfg, "gui", "zoom_min", "0");
+    cfg = upsertIniSetting(cfg, "gui", "zoom_max", "5");
+    cfg = upsertIniSetting(cfg, "gui", "sprite_zoom_min", "0");
+    return cfg;
+  }
+
+  async function fetchGunzipBytes(url) {
+    const res = await fetch(url);
+    if (!res.ok) throw new Error(`HTTP ${res.status} loading ${url}`);
+    if (typeof DecompressionStream === "function" && res.body) {
+      const ds = new DecompressionStream("gzip");
+      const decompressedStream = res.body.pipeThrough(ds);
+      const buf = await new Response(decompressedStream).arrayBuffer();
+      return new Uint8Array(buf);
+    }
+    throw new Error("当前浏览器不支持 DecompressionStream(gzip)");
+  }
+
+  function fsExists(FS, path) {
+    try {
+      const st = FS.stat(path);
+      return !!(st && st.size > 0);
+    } catch (_e) {
+      return false;
+    }
+  }
+
+  let fsRef = null;
+  let idbSyncTail = Promise.resolve();
+  function persistIdbfs() {
+    if (!fsRef) return Promise.resolve();
+    idbSyncTail = idbSyncTail.then(
+      () => new Promise((resolve) => {
+        try {
+          fsRef.syncfs(false, () => resolve());
+        } catch (_e) {
+          resolve();
+        }
+      })
+    );
+    return idbSyncTail;
+  }
+  window.openttdPersist = persistIdbfs;
+
+  let storageInitPromise = null;
+  window.openttdInitStorage = function (FS, IDBFS) {
+    if (storageInitPromise) return storageInitPromise;
+    fsRef = FS;
+    storageInitPromise = (async () => {
+      setProgress(15, "正在挂载本地持久化存档空间 (IndexedDB)...");
+      FS.mkdirTree(LIVE_ROOT);
+      try {
+        FS.mount(IDBFS, {}, LIVE_ROOT);
+        await new Promise((resolve) => FS.syncfs(true, () => resolve()));
+      } catch (mountErr) {
+        console.warn("IDBFS mount fallback:", mountErr);
+      }
+
+      FS.mkdirTree(`${LIVE_ROOT}/baseset`);
+      FS.mkdirTree(`${LIVE_ROOT}/fonts`);
+      FS.mkdirTree(`${LIVE_ROOT}/newgrf`);
+      FS.mkdirTree(`${LIVE_ROOT}/save`);
+      FS.mkdirTree(`${LIVE_ROOT}/scenario`);
+      FS.mkdirTree(`${LIVE_ROOT}/heightmap`);
+
+      const downloads = [];
+      if (!fsExists(FS, FONT_PATH)) {
+        downloads.push(
+          fetchGunzipBytes(`assets/openttd/zh-font.ttf.gz?v=${ASSET_VER}`).then((bytes) => {
+            FS.writeFile(FONT_PATH, bytes);
+            window.__ottdBootInfo.fontReady = true;
+          })
+        );
+      } else {
+        window.__ottdBootInfo.fontReady = true;
+      }
+
+      if (!fsExists(FS, BASESET_OGFX2_PATH)) {
+        downloads.push(
+          fetchGunzipBytes(`assets/openttd/opengfx2_classic.tar.gz?v=${ASSET_VER}`).then((bytes) => {
+            FS.writeFile(BASESET_OGFX2_PATH, bytes);
+            window.__ottdBootInfo.basesetReady = true;
+          })
+        );
+      } else {
+        window.__ottdBootInfo.basesetReady = true;
+      }
+
+      for (const item of NEWGRF_FILES) {
+        if (!fsExists(FS, item.dst)) {
+          downloads.push(
+            fetchGunzipBytes(item.src).then((bytes) => {
+              FS.writeFile(item.dst, bytes);
+              window.__ottdBootInfo.newgrfCount++;
+            })
+          );
+        } else {
+          window.__ottdBootInfo.newgrfCount++;
+        }
+      }
+
+      if (downloads.length > 0) {
+        setProgress(42, `正在下载并解压高清图形包 OpenGFX2 与文泉驿高清中文字体 (${downloads.length} 项)...`);
+        await Promise.all(downloads);
+      }
+      setProgress(82, "正在写入中文语言、32bpp 渲染与 150% 高清 UI 配置...");
+
+      let existingCfg = "";
+      if (fsExists(FS, CFG_PATH)) {
+        try { existingCfg = FS.readFile(CFG_PATH, { encoding: "utf8" }); } catch (_e) {}
+      }
+      const nextCfg = buildConfiguredIni(existingCfg);
+      FS.writeFile(CFG_PATH, nextCfg);
+      await persistIdbfs();
+      setProgress(92, "资源已就绪，正在启动 OpenTTD 引擎...");
+    })();
+    return storageInitPromise;
+  };
+
+  function markReadyUI() {
+    if (window.__ottdBootInfo.ready) return;
+    window.__ottdBootInfo.ready = true;
+    overlayEl.hidden = true;
+    const gfxName = curGfx.includes("2") ? "OpenGFX2高清" : "OpenGFX";
+    const langName = curLang.startsWith("simplified") ? "简体中文" : (curLang.startsWith("traditional") ? "繁體中文" : "English");
+    statusEl.className = "status-pill ok";
+    statusEl.textContent = `🟢 已就绪 · ${langName} · ${gfxName} · ${curScale}%`;
+    try { canvasEl.focus(); } catch (_e) {}
+  }
+
+  window.Module = {
+    preRun: [],
+    postRun: [markReadyUI],
+    arguments: [],
+    canvas: canvasEl,
+    locateFile(path) {
+      if (/(^|\/)openttd\.(wasm|data)$/.test(path)) {
+        const clean = path.split("/").pop();
+        return `assets/openttd/${clean}?v=${ASSET_VER}`;
+      }
+      return path;
+    },
+    setStatus(text) {
+      if (!text) {
+        markReadyUI();
+        return;
+      }
+      loadTextEl.textContent = text;
+    },
+    onRuntimeInitialized() {
+      markReadyUI();
+    },
+    onAbort(what) {
+      const msg = String(what || "引擎运行异常");
+      window.__ottdBootInfo.errors.push(msg);
+      statusEl.className = "status-pill err";
+      statusEl.textContent = "🔴 引擎异常";
+      loadTextEl.textContent = `加载中断：${msg}`;
+      overlayEl.hidden = false;
+    },
+    print(...args) {
+      const line = args.join(" ");
+      window.__ottdBootInfo.logs.push(line);
+      if (window.__ottdBootInfo.logs.length > 80) window.__ottdBootInfo.logs.shift();
+    },
+    printErr(...args) {
+      const line = args.join(" ");
+      window.__ottdBootInfo.logs.push("[err] " + line);
+      if (window.__ottdBootInfo.logs.length > 80) window.__ottdBootInfo.logs.shift();
+    }
+  };
+
+  function updatePrefAndReload(key, val, cfgSection, cfgKey, cfgVal) {
+    setPref(key, val);
+    try {
+      if (fsRef && fsExists(fsRef, CFG_PATH)) {
+        const cur = fsRef.readFile(CFG_PATH, { encoding: "utf8" });
+        fsRef.writeFile(CFG_PATH, upsertIniSetting(cur, cfgSection, cfgKey, cfgVal));
+        persistIdbfs().finally(() => location.reload());
+        return;
+      }
+    } catch (_e) {}
+    location.reload();
+  }
+
+  selScaleEl.addEventListener("change", () => {
+    curScale = selScaleEl.value;
+    updatePrefAndReload(PREF_SCALE_KEY, curScale, "misc", "gui_scale", curScale);
+  });
+  selGfxEl.addEventListener("change", () => {
+    curGfx = selGfxEl.value;
+    updatePrefAndReload(PREF_GFX_KEY, curGfx, "misc", "graphicsset", `"${curGfx}"`);
+  });
+  selLangEl.addEventListener("change", () => {
+    curLang = selLangEl.value;
+    updatePrefAndReload(PREF_LANG_KEY, curLang, "misc", "language", curLang);
+  });
+
+  function collectSaves(dir) {
+    const found = [];
+    if (!fsRef) return found;
+    try {
+      for (const name of fsRef.readdir(dir)) {
+        if (name === "." || name === "..") continue;
+        const full = `${dir}/${name}`;
+        const st = fsRef.stat(full);
+        if (fsRef.isDir(st.mode)) {
+          found.push(...collectSaves(full));
+        } else if (/\.(sav|scn)$/i.test(name)) {
+          found.push({ name, full, mtime: Number(st.mtime || 0) });
+        }
+      }
+    } catch (_e) {}
+    return found;
+  }
+
+  document.getElementById("btn-save-export").addEventListener("click", async () => {
+    await persistIdbfs();
+    const saves = collectSaves(`${LIVE_ROOT}/save`).sort((a, b) => b.mtime - a.mtime);
+    if (!saves.length) {
+      showToast("ℹ️ 暂无存档文件，请先在游戏中点「保存游戏」");
+      return;
+    }
+    const latest = saves[0];
+    const data = fsRef.readFile(latest.full);
+    const blob = new Blob([data], { type: "application/octet-stream" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = latest.name;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+    showToast(`💾 已导出最新存档：${latest.name}`);
+  });
+
+  const fileInput = document.getElementById("inp-save-file");
+  document.getElementById("btn-save-import").addEventListener("click", () => fileInput.click());
+  fileInput.addEventListener("change", async () => {
+    const file = fileInput.files?.[0];
+    fileInput.value = "";
+    if (!file || !fsRef) return;
+    const buf = new Uint8Array(await file.arrayBuffer());
+    const targetDir = /\.scn$/i.test(file.name) ? `${LIVE_ROOT}/scenario` : `${LIVE_ROOT}/save`;
+    fsRef.mkdirTree(targetDir);
+    fsRef.writeFile(`${targetDir}/${file.name}`, buf);
+    await persistIdbfs();
+    showToast(`📂 已导入 ${file.name}，可在游戏「读取游戏」中打开`);
+  });
+
+  document.getElementById("btn-unlock-audio").addEventListener("click", async () => {
+    try {
+      const ctx = window.Module?.SDL2?.audioContext;
+      if (ctx && ctx.state !== "running") await ctx.resume();
+      showToast("🔊 已解锁游戏音效与爵士配乐");
+    } catch (_e) {
+      showToast("🔊 请先点击游戏画面任意位置以激活音频");
+    }
+  });
+
+  document.getElementById("btn-fullscreen").addEventListener("click", () => {
+    if (!document.fullscreenElement) {
+      document.documentElement.requestFullscreen?.().catch(() => {});
+    } else {
+      document.exitFullscreen?.().catch(() => {});
+    }
+  });
+
+  canvasEl.addEventListener("contextmenu", (e) => e.preventDefault());
+  document.addEventListener("contextmenu", (e) => e.preventDefault());
+  window.addEventListener("pagehide", () => { persistIdbfs(); });
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "hidden") persistIdbfs();
+  });
+  setInterval(() => { persistIdbfs(); }, 30000);
+})();
+</script>
+<script src="./assets/openttd/openttd.js?v=8.5"></script>
+</body>
+</html>

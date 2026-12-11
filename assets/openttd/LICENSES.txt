@@ -1,0 +1,24 @@
+OpenTTD Web Edition (Transport Tycoon Deluxe Open-Source Engine)
+==================================================================
+
+1. OpenTTD Core Engine (C++ / Emscripten WASM)
+   - Upstream: https://github.com/OpenTTD/OpenTTD
+   - Web Port: https://github.com/swords02/openttd-online
+   - License: GNU General Public License v2.0 (GPL-2.0)
+
+2. OpenGFX2 Classic Base Graphics & 32bpp 4x Extension NewGRFs
+   - Upstream: https://github.com/OpenTTD/OpenGFX2
+   - Assets: ogfx2_8.tar (OpenGFX2 Classic), ogfx2_stations.grf, ogfx2_trams.grf, ogfx2_objects.grf, ogfx2_trees.grf
+   - License: GNU General Public License v2.0 (GPL-2.0)
+
+3. OpenSFX Sound Set (v1.0.3) & OpenMSX Music Set (v0.4.2)
+   - Upstream: OpenTTD / OpenSFX / OpenMSX projects
+   - License: CC BY-SA 3.0 / Sampling Plus / GPL-2.0 (full texts inside archives)
+
+4. TinySoundFont & TimGM6mb.sf2 SoundFont
+   - TinySoundFont: MIT License (https://github.com/schellingb/TinySoundFont)
+   - TimGM6mb.sf2: GNU General Public License v2.0 (Tim Brechbill / David Bolton)
+
+5. WenQuanYi Micro Hei Font (zh-font.ttf)
+   - Upstream: https://github.com/anthonyfok/fonts-wqy-microhei / WenQuanYi Project
+   - License: GPL v3.0 with font exception / Apache License 2.0

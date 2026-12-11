@@ -3,16 +3,17 @@ import {
   isBattleUnlocked,
   markBattleUnlocked,
   verifyBattlePass
-} from "./battle-auth.js?v=8.4";
-import { sfx } from "./battle-sfx.js?v=8.4";
-import { createBattleNet } from "./battle-net.js?v=8.4";
-import { createBattleSocial } from "./battle-social.js?v=8.4";
-import { SOLO_GAMES } from "./games-solo.js?v=8.4";
-import { MP_GAMES } from "./games-mp.js?v=8.4";
-import { GAMES_3D } from "./games-3d.js?v=8.4";
-import { GAMES_PIXEL } from "./games-pixel.js?v=8.4";
-import { GAMES_DOOM } from "./games-doom.js?v=8.4";
-import { VAMPIRE_GAMES } from "./games-vampire.js?v=8.4";
+} from "./battle-auth.js?v=8.5";
+import { sfx } from "./battle-sfx.js?v=8.5";
+import { createBattleNet } from "./battle-net.js?v=8.5";
+import { createBattleSocial } from "./battle-social.js?v=8.5";
+import { SOLO_GAMES } from "./games-solo.js?v=8.5";
+import { MP_GAMES } from "./games-mp.js?v=8.5";
+import { GAMES_3D } from "./games-3d.js?v=8.5";
+import { GAMES_PIXEL } from "./games-pixel.js?v=8.5";
+import { GAMES_DOOM } from "./games-doom.js?v=8.5";
+import { VAMPIRE_GAMES } from "./games-vampire.js?v=8.5";
+import { OPENTTD_GAMES } from "./games-openttd.js?v=8.5";
 
 const BEST_KEY_PREFIX = "drama_battle_best_v1_";
 const CHAT_PREFS_KEY = "drama_battle_chat_prefs_v1";
@@ -44,6 +45,7 @@ const GAMES_CATALOG = [
   { id: "doom1_px", name: "毁灭战士 1 · 1993 中文版", icon: "🔫", engine: "pixel", cats: ["3d", "pixel", "solo", "mp"], mp: true, maxPlayers: 2, keywords: "doom crispy wad", desc: "经典 1993 怀旧射击全中文战备台 + 底部状态栏汉化！支持全视角、磁吸锁敌，以及 2 人真同图合作/死斗联机！" },
   { id: "doom2_px", name: "毁灭战士 2 · 32关中文版", icon: "🔥", engine: "pixel", cats: ["3d", "pixel", "solo", "mp"], mp: true, maxPlayers: 2, keywords: "doom2 freedoom wad", desc: "全 32 关中文选关直通 + 状态栏中文覆盖！支持 2 人同图合作 / 死斗联机、全方位自由视角与磁吸准星！" },
   { id: "vampire_vs", name: "吸血鬼幸存者", icon: "🦇", engine: "pixel", cats: ["pixel", "solo", "mp"], mp: true, maxPlayers: 2, keywords: "vampire survivors", desc: "三大经典地图 + 6 职业 + 10 武器 10 超武进化 + 五连光柱宝箱抽奖 + 哥特配乐 + 双人同图合作复活！" },
+  { id: "openttd_hd", name: "运输大亨豪华版 · 汉化高清版", icon: "🚂", engine: "pixel", cats: ["pixel", "solo", "puzzle"], mp: false, maxPlayers: 1, keywords: "openttd transport tycoon deluxe 运输大亨 模拟经营 铁路 高清 汉化", desc: "经典开源模拟经营神作 OpenTTD 网页原生版！内置官方简体中文 + 文泉驿高清矢量中文字体 + OpenGFX2 重制高清图形 + 150% HiDPI 高清界面缩放与原版爵士配乐，支持本地永久存档！" },
   // 5 真 3D 立体游戏
   { id: "doom3d", name: "3D 迷宫射击", icon: "🔫", engine: "3d", cats: ["3d", "solo", "mp"], mp: true, maxPlayers: 2, keywords: "fps wolf3d", desc: "真光线投射 3D 第一人称迷宫射击，立体怪潮 + 雷达小地图，支持联机击杀对决！" },
   { id: "tunnel3d", name: "3D 赛博极速隧道", icon: "🚀", engine: "3d", cats: ["3d", "solo", "mp"], mp: true, maxPlayers: 2, desc: "3D 透视旋转光环隧道极速穿行，收集蓝色晶体并刷新跨网极速记录！" },
@@ -807,7 +809,7 @@ async function openGame(gameId) {
 
   net?.updateProfile({ gameId });
 
-  const mountFn = VAMPIRE_GAMES[gameId] || GAMES_DOOM[gameId] || GAMES_3D[gameId] || GAMES_PIXEL[gameId] || MP_GAMES[gameId] || SOLO_GAMES[gameId];
+  const mountFn = OPENTTD_GAMES[gameId] || VAMPIRE_GAMES[gameId] || GAMES_DOOM[gameId] || GAMES_3D[gameId] || GAMES_PIXEL[gameId] || MP_GAMES[gameId] || SOLO_GAMES[gameId];
   const ctx = {
     sfx,
     net,
