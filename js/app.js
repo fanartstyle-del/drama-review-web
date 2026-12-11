@@ -7,6 +7,7 @@ import {
   buildOfflineBatchExportBundle,
   buildOfflineExportBundle,
   checkJianyingBridge,
+  clearLocalJianyingDraftDir,
   controlBatchExportJob,
   exportBatchViaJianyingBridge,
   exportViaJianyingBridge,
@@ -17,19 +18,26 @@ import {
   isWindowsClient,
   listJianyingBackups,
   loadBatchRenderSettings,
+  loadCustomBridgeUrl,
+  loadCustomDraftRoot,
   loadJianyingSettings,
   measureFileDurationSec,
+  pickLocalJianyingDraftDir,
   probeBatchExportUi,
   reopenJianyingViaBridge,
   requestBatchExportPermissions,
   restoreJianyingBackup,
+  restoreLocalJianyingDraftDir,
   saveBatchRenderSettings,
+  saveCustomBridgeUrl,
+  saveCustomDraftRoot,
   saveJianyingSettings,
   startBatchExportJob,
+  supportsLocalDirPicker,
   transcribePcmViaLocalBridge,
   transcribeViaLocalBridge,
   wasBridgeSeenBefore
-} from "./jianying-bridge.js";
+} from "./jianying-bridge.js?v=3.6";
 import {
   parseFileEntries,
   readEntriesFromDataTransfer,
@@ -123,6 +131,7 @@ let glossaryEntries = loadProjectGlossary(currentDramaName);
 let llmTranslateCfg = loadLlmTranslateConfig();
 let asrEngineCfg = loadAsrEngineConfig();
 let jyHealthData = null;
+let jyLocalDirData = null;
 let uxStudio = null;
 let pendingAnnotatedThumb = "";
 const undoStack = [];
@@ -4966,6 +4975,13 @@ const jyDotEl = document.getElementById("jy-dot");
 const jyConnBannerEl = document.getElementById("jy-conn-banner");
 const jyConnTextEl = document.getElementById("jy-conn-text");
 const jyConnSubEl = document.getElementById("jy-conn-sub");
+const btnJyPickLocalDir = document.getElementById("btn-jy-pick-local-dir");
+const jyDraftRootInputEl = document.getElementById("jy-draft-root-input");
+const btnJyApplyDraftRoot = document.getElementById("btn-jy-apply-draft-root");
+const btnJyResetDraftRoot = document.getElementById("btn-jy-reset-draft-root");
+const jyConnAdvEl = document.getElementById("jy-conn-adv");
+const jyBridgeUrlInputEl = document.getElementById("jy-bridge-url-input");
+const btnJyApplyBridgeUrl = document.getElementById("btn-jy-apply-bridge-url");
 const jyProjectSelectEl = document.getElementById("jy-project-select");
 const jyProjectNameWrapEl = document.getElementById("jy-project-name-wrap");
 const jyProjectNameEl = document.getElementById("jy-project-name");
@@ -5064,10 +5080,18 @@ function predictNextTimelineVersion(requestedName, existingNames) {
   return `${base}_v${ver}`;
 }
 
+function getAvailableJyProjects() {
+  if (jyHealthData && jyHealthData.online && Array.isArray(jyHealthData.existingProjects)) {
+    return jyHealthData.existingProjects;
+  }
+  if (jyLocalDirData && jyLocalDirData.ok && Array.isArray(jyLocalDirData.existingProjects)) {
+    return jyLocalDirData.existingProjects;
+  }
+  return [];
+}
+
 function getMatchedJyProject() {
-  const projects = (jyHealthData && jyHealthData.online && Array.isArray(jyHealthData.existingProjects))
-    ? jyHealthData.existingProjects
-    : [];
+  const projects = getAvailableJyProjects();
   if (!jyProjectSelectEl) {
     const name = (jyProjectNameEl.value || "").trim() || currentDramaName || "短剧工程";
     return projects.find((p) => p.name === name) || null;
@@ -5124,9 +5148,7 @@ function populateJyTimelineSelect(preserveValue = "") {
 
 function populateJyProjectSelect(preferredName = "") {
   if (!jyProjectSelectEl) return;
-  const projects = (jyHealthData && jyHealthData.online && Array.isArray(jyHealthData.existingProjects))
-    ? jyHealthData.existingProjects
-    : [];
+  const projects = getAvailableJyProjects();
   const desired = preferredName || (jyProjectSelectEl.value && jyProjectSelectEl.value !== "__new__"
     ? jyProjectSelectEl.value
     : jyProjectNameEl.value.trim());
@@ -5205,7 +5227,8 @@ function updateJyProjectAndDupHints() {
       jyDupHintEl.hidden = true;
     }
   } else {
-    jyProjectHintEl.textContent = jyHealthData && jyHealthData.online
+    const hasLocal = getAvailableJyProjects().length > 0;
+    jyProjectHintEl.textContent = (jyHealthData && jyHealthData.online) || hasLocal
       ? `✨ 剪映目录下尚无《${projName}》，将新建多时间线工程并创建首条时间线「${tlName}」。`
       : "首次导出将新建剪映草稿工程；同剧后续集自动追加时间线。";
     jyProjectHintEl.classList.remove("warn");
@@ -5213,20 +5236,41 @@ function updateJyProjectAndDupHints() {
   }
 }
 
-async function refreshJianyingHealth(preferredProj = "", { timeoutMs = 3500 } = {}) {
-  const res = await checkJianyingBridge({ timeoutMs });
+async function refreshJianyingHealth(preferredProj = "", { timeoutMs = 4500 } = {}) {
+  const customDraftRoot = loadCustomDraftRoot();
+  if (jyDraftRootInputEl && document.activeElement !== jyDraftRootInputEl) {
+    jyDraftRootInputEl.value = customDraftRoot;
+  }
+  if (jyBridgeUrlInputEl && document.activeElement !== jyBridgeUrlInputEl) {
+    jyBridgeUrlInputEl.value = loadCustomBridgeUrl();
+  }
+
+  const res = await checkJianyingBridge({ timeoutMs, draftRoot: customDraftRoot });
   jyHealthData = res;
   const online = Boolean(res && res.online);
-  jyDotEl.className = `jy-dot ${online ? "online" : "offline"}`;
-  jyConnBannerEl.className = `jy-banner ${online ? "online" : "offline"}`;
+  const localProjects = (jyLocalDirData && jyLocalDirData.ok && Array.isArray(jyLocalDirData.existingProjects))
+    ? jyLocalDirData.existingProjects
+    : [];
+  const localDirectReady = !online && localProjects.length > 0;
+
+  jyDotEl.className = `jy-dot ${online ? "online" : (localDirectReady ? "local" : "offline")}`;
+  jyConnBannerEl.className = `jy-banner ${online ? "online" : (localDirectReady ? "local-direct" : "offline")}`;
+
   if (online) {
     const autoOn = !jyAutoRefreshEl || jyAutoRefreshEl.checked;
     const jyState = res.jianying && res.jianying.running
       ? (autoOn ? "剪映运行中（托管模式将按需自动关闭并重开）" : "剪映运行中（写入后退回首页再进即可刷新）")
       : "剪映未运行（自动注册首页列表）";
     const ffpState = res.ffprobe ? "ffprobe 就绪" : "未检测到 ffprobe";
-    jyConnTextEl.textContent = `🟢 已连接本机剪映 12.0 引擎（127.0.0.1:18765）`;
-    jyConnSubEl.textContent = `${ffpState} · ${jyState} · 草稿目录：${res.defaultDraftRoot || ""}`;
+    const endpointLabel = res.viaProxy
+      ? "本机同源代理 /api/jy-bridge"
+      : String(res.bridgeBase || "http://127.0.0.1:18765").replace(/^https?:\/\//, "");
+    const projCnt = Array.isArray(res.existingProjects) ? res.existingProjects.length : 0;
+    jyConnTextEl.textContent = `🟢 已连接本机剪映 12.0 引擎（${endpointLabel} · 已识别 ${projCnt} 个草稿工程）`;
+    jyConnSubEl.textContent = `${ffpState} · ${jyState} · 草稿目录：${res.defaultDraftRoot || customDraftRoot || ""}`;
+    if (jyDraftRootInputEl && !customDraftRoot && res.defaultDraftRoot) {
+      jyDraftRootInputEl.placeholder = `自动检测：${res.defaultDraftRoot}`;
+    }
     if (jyAudioLibBadgeEl) {
       if (res.audioLibReady) {
         jyAudioLibBadgeEl.hidden = false;
@@ -5235,18 +5279,40 @@ async function refreshJianyingHealth(preferredProj = "", { timeoutMs = 3500 } = 
         jyAudioLibBadgeEl.hidden = true;
       }
     }
+  } else if (localDirectReady) {
+    jyConnTextEl.textContent = `🔵 已通过浏览器直读本地剪映目录「${jyLocalDirData.dirName || "草稿目录"}」（共 ${localProjects.length} 个工程）`;
+    jyConnSubEl.textContent = "免桥接识别已生效：可查看所有工程/时间线匹配与导出离线交接包；如需自动写入或批量导出成片，请启动本机桥接。";
+    if (jyAudioLibBadgeEl) jyAudioLibBadgeEl.hidden = true;
   } else {
-    jyConnTextEl.textContent = `⚪ 未检测到本机剪映桥接服务（127.0.0.1:18765）`;
-    jyConnSubEl.textContent = `可点击右侧复制终端启动命令，或直接使用左下角「导出离线交接包 (.zip)」。`;
+    jyConnTextEl.textContent = `⚪ 未检测到本机剪映桥接服务（${loadCustomBridgeUrl() || "127.0.0.1:18765"}）`;
+    if (jyLocalDirData && jyLocalDirData.needsPermission) {
+      jyConnSubEl.textContent = `已记住本地目录「${jyLocalDirData.dirName || "草稿目录"}」，点击右侧「📂 选本地草稿目录」一键恢复授权即可直读，或启动本机桥接。`;
+    } else {
+      jyConnSubEl.textContent = res && res.diagnosticHint
+        ? res.diagnosticHint
+        : "可点击右侧「📂 选本地草稿目录」免桥接直读，或「📋 复制启动命令」在终端启动本机桥接。";
+    }
+    if (jyConnAdvEl && res && (res.reasonCode === "pna_blocked" || res.reasonCode === "custom_url_unreachable")) {
+      jyConnAdvEl.open = true;
+    }
     if (jyAudioLibBadgeEl) jyAudioLibBadgeEl.hidden = true;
   }
+
   populateJyProjectSelect(preferredProj);
   updateJyProjectAndDupHints();
   if (typeof populateBatchRenderProjectSelect === "function") {
     populateBatchRenderProjectSelect(preferredProj);
   }
-  if (typeof refreshBatchRenderStatus === "function" && jyExportMode === "render") {
-    refreshBatchRenderStatus();
+  if (typeof renderBatchExportPermissions === "function" && !online) {
+    renderBatchExportPermissions(null);
+  }
+  if (jyExportMode === "render") {
+    if (typeof refreshBatchRenderStatus === "function") {
+      await refreshBatchRenderStatus();
+    }
+    if (typeof refreshBatchRenderTimelines === "function") {
+      await refreshBatchRenderTimelines(false);
+    }
   }
   if (typeof computeBatchTimelineAssignments === "function") {
     computeBatchTimelineAssignments();
@@ -5292,9 +5358,13 @@ function setJyExportMode(mode) {
     : (isBatch ? "🎬 一键批量写入剪映 12.0" : "🎬 一键写入剪映 12.0");
 
   if (isRender) {
-    if (typeof populateBatchRenderProjectSelect === "function") populateBatchRenderProjectSelect();
-    if (typeof refreshBatchRenderStatus === "function") refreshBatchRenderStatus();
-    if (typeof refreshBatchRenderTimelines === "function") refreshBatchRenderTimelines();
+    if (!(jyHealthData && jyHealthData.online)) {
+      refreshJianyingHealth(jyRenderProjectEl ? jyRenderProjectEl.value : "");
+    } else {
+      if (typeof populateBatchRenderProjectSelect === "function") populateBatchRenderProjectSelect();
+      if (typeof refreshBatchRenderStatus === "function") refreshBatchRenderStatus();
+      if (typeof refreshBatchRenderTimelines === "function") refreshBatchRenderTimelines(false);
+    }
   } else if (isBatch) {
     computeBatchTimelineAssignments();
     renderJyBatchEpList();
@@ -5714,12 +5784,26 @@ function renderBatchExportPermissions(statusData) {
     || (jyHealthData && jyHealthData.platform)
     || (isWindowsClient() ? "windows" : "macos");
   const isWin = plat === "windows";
+  const bridgeOnline = Boolean(statusData) || Boolean(jyHealthData && jyHealthData.online);
+  const btnPerm = document.getElementById("btn-jy-render-perm");
+  const btnSr = document.getElementById("btn-jy-render-open-sr");
+
+  if (!bridgeOnline || !statusData) {
+    if (jyPermHelperEl) {
+      jyPermHelperEl.className = "jy-perm-pill offline";
+      jyPermHelperEl.textContent = "⚪ 桥接未连接（仅支持免桥接查看草稿与离线包）";
+    }
+    if (jyPermAxEl) jyPermAxEl.hidden = true;
+    if (jyPermSrEl) jyPermSrEl.hidden = true;
+    if (btnPerm) btnPerm.hidden = true;
+    if (btnSr) btnSr.hidden = true;
+    return;
+  }
+
   const installed = Boolean(statusData && statusData.helperInstalled);
   const perms = (statusData && statusData.permissions) || {};
   const ax = Boolean(perms.accessibility);
   const sr = Boolean(perms.screenRecording);
-  const btnPerm = document.getElementById("btn-jy-render-perm");
-  const btnSr = document.getElementById("btn-jy-render-open-sr");
 
   if (isWin) {
     if (jyPermHelperEl) {
@@ -5764,16 +5848,14 @@ function defaultDesktopOutputDir(proj) {
 
 function populateBatchRenderProjectSelect(preferredProj = "") {
   if (!jyRenderProjectEl) return;
-  const projects = (jyHealthData && jyHealthData.online && Array.isArray(jyHealthData.existingProjects))
-    ? jyHealthData.existingProjects
-    : [];
+  const projects = getAvailableJyProjects();
   const prev = preferredProj || jyRenderProjectEl.value;
   if (!projects.length) {
     jyRenderProjectEl.innerHTML = `<option value="">（未检测到本地剪映草稿工程）</option>`;
     return;
   }
   jyRenderProjectEl.innerHTML = projects
-    .map((p) => `<option value="${escHtml(p.name)}">${escHtml(p.name)}（${(p.timelines || []).length} 条时间线）</option>`)
+    .map((p) => `<option value="${escHtml(p.name)}">${p.localDirect ? "🔵 " : ""}${escHtml(p.name)}（${(p.timelines || []).length} 条时间线）</option>`)
     .join("");
   if (prev && projects.some((p) => p.name === prev)) {
     jyRenderProjectEl.value = prev;
@@ -5919,9 +6001,43 @@ async function refreshBatchRenderTimelines(preserveSelection = false) {
   const proj = jyRenderProjectEl.value;
   if (!proj) {
     jyRenderTimelines = [];
-    renderBatchExportList();
+    if (jyRenderSummaryEl) {
+      jyRenderSummaryEl.textContent = (jyHealthData && jyHealthData.online)
+        ? "当前剪映草稿目录下暂未发现工程。"
+        : "未连接本机桥接服务：可点击上方「📂 选本地草稿目录」直接读取，或「🔄 刷新」重试检测。";
+    }
+    if (jyRenderListEl) jyRenderListEl.innerHTML = "";
     return;
   }
+
+  const online = Boolean(jyHealthData && jyHealthData.online);
+  if (!online) {
+    const localProj = getAvailableJyProjects().find((p) => p.name === proj);
+    if (localProj && Array.isArray(localProj.timelineDetails)) {
+      jyRenderTimelines = localProj.timelineDetails.map((d, i) => ({
+        id: d.id,
+        name: d.name,
+        index: i + 1,
+        isMain: Boolean(d.isMain),
+        draftInfoSize: d.sizeBytes || 0,
+        isEmpty: Boolean(d.likelyEmpty),
+        alreadyExported: false,
+        targetFilename: previewRenderFilename({ name: d.name, index: i + 1 }, proj)
+      }));
+      if (!preserveSelection) {
+        jyRenderSelectedIds = new Set(
+          jyRenderTimelines.filter((t) => !t.isEmpty).map((t) => t.id || t.name)
+        );
+      }
+      renderBatchExportList();
+      if (jyRenderSummaryEl) {
+        jyRenderSummaryEl.textContent =
+          `🔵 浏览器直读模式：共 ${jyRenderTimelines.length} 条时间线 · 已勾选 ${jyRenderSelectedIds.size} 条（启动本机桥接即可驱动剪映自动批量导出成片）`;
+      }
+      return;
+    }
+  }
+
   try {
     const res = await getBatchExportTimelines({
       projectName: proj,
@@ -5951,6 +6067,11 @@ function stopBatchRenderPolling() {
 }
 
 async function refreshBatchRenderStatus() {
+  if (!(jyHealthData && jyHealthData.online)) {
+    renderBatchExportPermissions(null);
+    syncBatchRenderControlsFromJob(null);
+    return null;
+  }
   try {
     const st = await getBatchExportStatus();
     renderBatchExportPermissions(st);
@@ -5970,6 +6091,7 @@ async function refreshBatchRenderStatus() {
     }
     return st;
   } catch (_e) {
+    renderBatchExportPermissions(null);
     return null;
   }
 }
@@ -6113,7 +6235,92 @@ if (jyRenderProjectEl) {
   };
 }
 const btnJyRenderReload = document.getElementById("btn-jy-render-reload");
-if (btnJyRenderReload) btnJyRenderReload.onclick = () => refreshBatchRenderTimelines(false);
+if (btnJyRenderReload) {
+  btnJyRenderReload.onclick = async () => {
+    btnJyRenderReload.disabled = true;
+    const orig = btnJyRenderReload.textContent;
+    btnJyRenderReload.textContent = "⏳ 检测中";
+    try {
+      const preferred = jyRenderProjectEl ? jyRenderProjectEl.value : "";
+      await refreshJianyingHealth(preferred);
+    } finally {
+      btnJyRenderReload.disabled = false;
+      btnJyRenderReload.textContent = orig;
+    }
+  };
+}
+
+if (btnJyPickLocalDir) {
+  if (!supportsLocalDirPicker()) {
+    btnJyPickLocalDir.title = "当前浏览器不支持 showDirectoryPicker，请使用最新版 Chrome / Edge";
+  }
+  btnJyPickLocalDir.onclick = async () => {
+    try {
+      const scan = await pickLocalJianyingDraftDir();
+      jyLocalDirData = scan;
+      const cnt = (scan && scan.existingProjects && scan.existingProjects.length) || 0;
+      if (!cnt) {
+        showOsd(`⚠️ 所选目录「${scan.dirName || ""}」内未发现剪映草稿工程（需含 Timelines/project.json 或 draft_info.json）`);
+      } else {
+        showOsd(`🔵 浏览器已直读本地剪映目录「${scan.dirName}」：识别到 ${cnt} 个工程`);
+      }
+      await refreshJianyingHealth(cnt ? scan.existingProjects[0].name : "");
+    } catch (err) {
+      if (err && err.name === "AbortError") return;
+      showOsd(`⚠️ 读取本地草稿目录失败：${err.message || err}`);
+    }
+  };
+}
+
+if (btnJyApplyDraftRoot && jyDraftRootInputEl) {
+  const applyDraftRootFn = async () => {
+    saveCustomDraftRoot(jyDraftRootInputEl.value.trim());
+    const res = await refreshJianyingHealth(jyRenderProjectEl ? jyRenderProjectEl.value : "");
+    const cnt = (res && res.existingProjects && res.existingProjects.length) || 0;
+    if (res && res.online) {
+      showOsd(`📁 已应用草稿目录：检测到 ${cnt} 个剪映工程`);
+    } else {
+      showOsd("⚠️ 已保存自定义草稿目录，但当前尚未连上本机桥接");
+    }
+  };
+  btnJyApplyDraftRoot.onclick = applyDraftRootFn;
+  jyDraftRootInputEl.onkeydown = (e) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      applyDraftRootFn();
+    }
+  };
+}
+
+if (btnJyResetDraftRoot && jyDraftRootInputEl) {
+  btnJyResetDraftRoot.onclick = async () => {
+    jyDraftRootInputEl.value = "";
+    saveCustomDraftRoot("");
+    jyLocalDirData = null;
+    await clearLocalJianyingDraftDir();
+    await refreshJianyingHealth("");
+    showOsd("🔄 已恢复自动识别系统默认剪映草稿目录");
+  };
+}
+
+if (btnJyApplyBridgeUrl && jyBridgeUrlInputEl) {
+  const applyBridgeUrlFn = async () => {
+    saveCustomBridgeUrl(jyBridgeUrlInputEl.value.trim());
+    const res = await refreshJianyingHealth(jyRenderProjectEl ? jyRenderProjectEl.value : "");
+    if (res && res.online) {
+      showOsd(`🟢 已连接桥接：${res.bridgeBase || "127.0.0.1:18765"}`);
+    } else {
+      showOsd(`⚠️ 未能连接：${(res && res.error) || "请确认桥接服务已启动"}`);
+    }
+  };
+  btnJyApplyBridgeUrl.onclick = applyBridgeUrlFn;
+  jyBridgeUrlInputEl.onkeydown = (e) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      applyBridgeUrlFn();
+    }
+  };
+}
 
 function previewRenderFilename(tl, projName) {
   const idx = Number(tl.index || 1);
@@ -6854,6 +7061,15 @@ btnJyOfflineZip.onclick = async () => {
     btnJyOfflineZip.disabled = false;
   }
 };
+
+restoreLocalJianyingDraftDir({ requestPermission: false }).then((localRes) => {
+  if (localRes) {
+    jyLocalDirData = localRes;
+    if (localRes.ok && !(jyHealthData && jyHealthData.online)) {
+      refreshJianyingHealth("");
+    }
+  }
+}).catch(() => {});
 
 startBridgeAutoMonitor();
 

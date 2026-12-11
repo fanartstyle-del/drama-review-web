@@ -1556,6 +1556,7 @@ kbd.sc-kbd {
   vertical-align: middle;
 }
 .jy-dot.online { background: var(--ok); box-shadow: 0 0 6px var(--ok); }
+.jy-dot.local { background: #38bdf8; box-shadow: 0 0 6px #38bdf8; }
 .jy-dot.offline { background: var(--muted); opacity: 0.7; }
 .jy-modal-card {
   width: min(880px, 95vw);
@@ -1583,10 +1584,52 @@ kbd.sc-kbd {
   flex-wrap: wrap;
 }
 .jy-banner.online { border-color: rgba(46, 204, 113, 0.55); background: rgba(46, 204, 113, 0.08); }
+.jy-banner.local-direct { border-color: rgba(56, 189, 248, 0.55); background: rgba(56, 189, 248, 0.08); }
 .jy-banner.offline { border-color: rgba(245, 158, 11, 0.45); background: rgba(245, 158, 11, 0.07); }
 .jy-banner-main { display: flex; flex-direction: column; gap: 2px; min-width: 200px; flex: 1; }
+.jy-banner-actions { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 #jy-conn-text { font-size: 12.5px; font-weight: 600; color: var(--text); }
-.jy-banner-sub { font-size: 11px; color: var(--muted); }
+.jy-banner-sub { font-size: 11px; color: var(--muted); line-height: 1.45; }
+.jy-local-path-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 7px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  margin-bottom: 10px;
+}
+.jy-local-path-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.jy-local-path-row .settings-input {
+  flex: 1;
+  min-width: 220px;
+  font-size: 11.5px;
+  padding: 4px 8px;
+}
+.jy-local-path-row button {
+  font-size: 11.5px;
+  padding: 4px 9px;
+}
+.jy-path-label {
+  font-size: 11.5px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.jy-conn-adv {
+  font-size: 11.5px;
+  color: var(--muted);
+}
+.jy-conn-adv summary {
+  cursor: pointer;
+  user-select: none;
+  color: var(--accent-text);
+}
 .jy-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -1913,6 +1956,11 @@ kbd.sc-kbd {
   color: var(--warn);
   border-color: var(--warn);
   background: rgba(210, 153, 34, 0.12);
+}
+.jy-perm-pill.offline {
+  color: var(--muted);
+  border-color: var(--border);
+  background: var(--panel-2);
 }
 .jy-perm-actions {
   display: inline-flex;

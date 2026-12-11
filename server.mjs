@@ -407,7 +407,54 @@ function saveServerMembers(map) {
 const server = http.createServer(async (req, res) => {
   const urlObj = new URL(req.url || "/", "http://127.0.0.1");
   if (req.method === "GET" && urlObj.pathname === "/api/health") {
-    sendJson(res, 200, { ok: true, service: "drama-review-web", translate_proxy: true, battle_mp: true });
+    sendJson(res, 200, { ok: true, service: "drama-review-web", translate_proxy: true, battle_mp: true, jy_bridge_proxy: true });
+    return;
+  }
+
+  if (urlObj.pathname.startsWith("/api/jy-bridge/")) {
+    const restPath = urlObj.pathname.slice("/api/jy-bridge".length) + (urlObj.search || "");
+    const targetUrl = `http://127.0.0.1:18765${restPath || "/health"}`;
+    const method = (req.method || "GET").toUpperCase();
+    if (method === "OPTIONS") {
+      res.writeHead(204, {
+        "Cache-Control": "no-store"
+      });
+      res.end();
+      return;
+    }
+    try {
+      const chunks = [];
+      if (method !== "GET" && method !== "HEAD") {
+        for await (const ch of req) chunks.push(ch);
+      }
+      const rawBody = chunks.length ? Buffer.concat(chunks) : undefined;
+      const fwdHeaders = {};
+      if (req.headers["content-type"]) fwdHeaders["Content-Type"] = req.headers["content-type"];
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 95000);
+      try {
+        const upstream = await fetch(targetUrl, {
+          method,
+          headers: fwdHeaders,
+          body: rawBody,
+          signal: ctrl.signal
+        });
+        const buf = Buffer.from(await upstream.arrayBuffer());
+        res.writeHead(upstream.status, {
+          "Content-Type": upstream.headers.get("content-type") || "application/json; charset=utf-8",
+          "Cache-Control": "no-store"
+        });
+        res.end(buf);
+      } finally {
+        clearTimeout(timer);
+      }
+    } catch (err) {
+      sendJson(res, 502, {
+        ok: false,
+        proxyError: true,
+        error: `本机剪映桥接服务未启动或无响应 (127.0.0.1:18765)：${err && err.message ? err.message : err}`
+      });
+    }
     return;
   }
 

@@ -7,7 +7,7 @@
 <title>短剧实时听译审片台 · 纯浏览器网页版</title>
 <link rel="icon" type="image/svg+xml" href="./icon.svg">
 <link rel="manifest" href="./manifest.json">
-<link rel="stylesheet" href="./styles.css">
+<link rel="stylesheet" href="./styles.css?v=3.6">
 </head>
 <body>
 <div id="drama-review-app">
@@ -599,9 +599,32 @@
     <div id="jy-conn-banner" class="jy-banner offline">
       <div class="jy-banner-main">
         <span id="jy-conn-text">⚪ 未检测到本机剪映桥接服务（127.0.0.1:18765）</span>
-        <span id="jy-conn-sub" class="jy-banner-sub">可在本地终端启动桥接一键写入剪映多时间线草稿，或直接点击下方导出离线 .zip 交接包。</span>
+        <span id="jy-conn-sub" class="jy-banner-sub">可在本地终端启动桥接一键写入剪映多时间线草稿，或直接点击右侧「选本地草稿目录」/ 导出离线包。</span>
       </div>
-      <button type="button" id="btn-jy-copy-cmd">📋 复制启动命令</button>
+      <div class="jy-banner-actions">
+        <button type="button" id="btn-jy-pick-local-dir" title="无需运行桥接，直接授权浏览器读取本机剪映草稿目录（com.lveditor.draft 或单个工程目录）">📂 选本地草稿目录</button>
+        <button type="button" id="btn-jy-copy-cmd">📋 复制启动命令</button>
+      </div>
+    </div>
+
+    <div class="jy-local-path-bar" id="jy-local-path-bar">
+      <div class="jy-local-path-row">
+        <span class="jy-path-label">📁 草稿根目录</span>
+        <input type="text" id="jy-draft-root-input" class="settings-input" placeholder="留空自动识别，或填如 D:\JianyingPro Drafts / ~/Movies/.../com.lveditor.draft">
+        <button type="button" id="btn-jy-apply-draft-root">应用路径</button>
+        <button type="button" id="btn-jy-reset-draft-root">恢复自动</button>
+      </div>
+      <details id="jy-conn-adv" class="jy-conn-adv">
+        <summary>⚙️ 高级连接 / 识别排查（HTTPS 本地权限与自定义端口）</summary>
+        <div class="jy-local-path-row" style="margin-top:6px">
+          <span class="jy-path-label">🔌 桥接地址</span>
+          <input type="text" id="jy-bridge-url-input" class="settings-input" placeholder="默认自动探测同源代理、127.0.0.1:18765 和 localhost:18765">
+          <button type="button" id="btn-jy-apply-bridge-url">保存并重试</button>
+        </div>
+        <div class="jy-banner-sub" style="margin-top:5px">
+          💡 若使用线上 HTTPS 网址且终端已运行 <code>uv run jyedit bridge</code> 仍未连上，请点击浏览器地址栏左侧 <b>🔒 网站设置 → 允许「访问本地网络 / 不安全内容」</b> 后点右上角「🔄 检测桥接」；也可直接用本机 <code>http://127.0.0.1:8788/</code> 打开或点击「📂 选本地草稿目录」。
+        </div>
+      </details>
     </div>
 
     <div class="jy-mode-bar">
@@ -1044,6 +1067,6 @@
   </div>
 </div>
 
-<script type="module" src="./js/app.js"></script>
+<script type="module" src="./js/app.js?v=3.6"></script>
 </body>
 </html>

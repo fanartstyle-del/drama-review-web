@@ -1,4 +1,5 @@
-// Client for local Jianying 12.0 bridge (http://127.0.0.1:18765) + pure-browser offline .zip fallback.
+// Client for local Jianying 12.0 bridge (same-origin proxy + 127.0.0.1/localhost:18765 auto-probe)
+// + browser direct draft-folder reader (File System Access API) + offline .zip fallback.
 
 export const JY_BRIDGE_URL = "http://127.0.0.1:18765";
 export const JY_BRIDGE_START_CMD =
@@ -23,6 +24,149 @@ export function getDefaultBridgeStartCmd(healthData = null) {
 const JY_SEEN_KEY = "drama_web_jy_bridge_seen";
 const JY_SETTINGS_PREFIX = "drama_web_jy_cfg_v1::";
 const JY_BATCH_RENDER_PREFIX = "drama_web_jy_batch_render_v1::";
+const JY_CUSTOM_BRIDGE_URL_KEY = "drama_web_jy_bridge_url_v1";
+const JY_CUSTOM_DRAFT_ROOT_KEY = "drama_web_jy_draft_root_v1";
+
+const JY_LOCAL_DIR_DB = "drama_review_jy_local_handle_v1";
+const JY_LOCAL_DIR_STORE = "handles";
+const JY_LOCAL_DIR_KEY = "draftRootDir";
+
+let activeBridgeBase = "";
+
+export function loadCustomBridgeUrl() {
+  try {
+    return String(localStorage.getItem(JY_CUSTOM_BRIDGE_URL_KEY) || "").trim().replace(/\/+$/, "");
+  } catch (_e) {
+    return "";
+  }
+}
+
+export function saveCustomBridgeUrl(url) {
+  try {
+    const clean = String(url || "").trim().replace(/\/+$/, "");
+    if (clean) localStorage.setItem(JY_CUSTOM_BRIDGE_URL_KEY, clean);
+    else localStorage.removeItem(JY_CUSTOM_BRIDGE_URL_KEY);
+    activeBridgeBase = "";
+  } catch (_e) {}
+}
+
+export function loadCustomDraftRoot() {
+  try {
+    return String(localStorage.getItem(JY_CUSTOM_DRAFT_ROOT_KEY) || "").trim();
+  } catch (_e) {
+    return "";
+  }
+}
+
+export function saveCustomDraftRoot(pathStr) {
+  try {
+    const clean = String(pathStr || "").trim();
+    if (clean) localStorage.setItem(JY_CUSTOM_DRAFT_ROOT_KEY, clean);
+    else localStorage.removeItem(JY_CUSTOM_DRAFT_ROOT_KEY);
+  } catch (_e) {}
+}
+
+export function getActiveBridgeBase() {
+  return activeBridgeBase || loadCustomBridgeUrl() || JY_BRIDGE_URL;
+}
+
+function isLocalHttpOrigin() {
+  try {
+    const proto = String(location && location.protocol || "");
+    const host = String(location && location.hostname || "").toLowerCase();
+    return proto === "http:" && (host === "127.0.0.1" || host === "localhost");
+  } catch (_e) {
+    return false;
+  }
+}
+
+function buildBridgeCandidates() {
+  const out = [];
+  const add = (val) => {
+    const clean = String(val || "").replace(/\/+$/, "");
+    if (val === "/api/jy-bridge") {
+      if (!out.includes("/api/jy-bridge")) out.push("/api/jy-bridge");
+      return;
+    }
+    if (clean && !out.includes(clean)) out.push(clean);
+  };
+  const custom = loadCustomBridgeUrl();
+  if (custom) add(custom);
+  if (isLocalHttpOrigin()) add("/api/jy-bridge");
+  if (activeBridgeBase) add(activeBridgeBase);
+  add("http://127.0.0.1:18765");
+  add("http://localhost:18765");
+  return out;
+}
+
+async function rawBridgeFetch(base, path, init = {}) {
+  const url = `${base}${path}`;
+  const isCrossOriginLocal = base.startsWith("http://127.0.0.1") || base.startsWith("http://localhost");
+  const isHttpsPage = typeof location !== "undefined" && location.protocol === "https:";
+  const baseInit = {
+    mode: base.startsWith("/") ? "same-origin" : "cors",
+    cache: "no-store",
+    ...init
+  };
+
+  if (isHttpsPage && isCrossOriginLocal) {
+    try {
+      return await fetch(url, { ...baseInit, targetAddressSpace: "local" });
+    } catch (err) {
+      if (err && err.name === "AbortError") throw err;
+      // Browser may not support targetAddressSpace yet, or failed to connect; fallback once to plain fetch.
+      try {
+        return await fetch(url, baseInit);
+      } catch (err2) {
+        throw err2 || err;
+      }
+    }
+  }
+  return await fetch(url, baseInit);
+}
+
+async function bridgeFetch(path, init = {}, { baseOverride = "" } = {}) {
+  const base = baseOverride || getActiveBridgeBase();
+  return await rawBridgeFetch(base, path, init);
+}
+
+async function diagnoseBridgeFailure(lastError = "") {
+  const isHttpsPage = typeof location !== "undefined" && location.protocol === "https:";
+  const customUrl = loadCustomBridgeUrl();
+  if (customUrl) {
+    return {
+      reasonCode: "custom_url_unreachable",
+      diagnosticHint: `自定义桥接地址（${customUrl}）无法连接：${lastError || "请确认端口正确且服务已启动，或清空恢复自动探测"}。`
+    };
+  }
+  if (isHttpsPage) {
+    let permState = "";
+    try {
+      if (navigator.permissions && typeof navigator.permissions.query === "function") {
+        const res = await navigator.permissions.query({ name: "local-network-access" });
+        permState = res && res.state ? String(res.state) : "";
+      }
+    } catch (_e) {}
+
+    if (permState === "denied") {
+      return {
+        reasonCode: "pna_blocked",
+        diagnosticHint:
+          "当前 HTTPS 网页被浏览器拦截了对本机（127.0.0.1）的访问权限：请点浏览器地址栏左侧「🔒 网站设置 → 允许访问本地网络」，或直接点击右侧「📂 选本地草稿目录」免桥接直读。"
+      };
+    }
+    return {
+      reasonCode: "https_blocked_or_offline",
+      diagnosticHint:
+        "未连上本机桥接服务：1) 请确认终端已运行桥接命令；2) 若已启动仍未识别，可能是 HTTPS 页面被浏览器「本地网络访问」拦截，请点地址栏左侧设置允许本机访问，或点右侧「📂 选本地草稿目录」免桥接读取。"
+    };
+  }
+  return {
+    reasonCode: "offline",
+    diagnosticHint:
+      "未检测到运行中的本机桥接（127.0.0.1:18765）：可点右侧「📂 选本地草稿目录」免桥接识别剪映工程，或点「📋 复制启动命令」在终端启动后再点检测。"
+  };
+}
 
 export function markBridgeSeen(seen) {
   try {
@@ -56,38 +200,70 @@ export function saveJianyingSettings(dramaName, cfg) {
 }
 
 export async function checkJianyingBridge({ timeoutMs = 4500, draftRoot = "" } = {}) {
-  const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
-  try {
-    const qs = draftRoot ? `?draftRoot=${encodeURIComponent(draftRoot)}` : "";
-    const resp = await fetch(`${JY_BRIDGE_URL}/health${qs}`, {
-      method: "GET",
-      mode: "cors",
-      cache: "no-store",
-      signal: ctrl.signal
-    });
-    const data = await resp.json().catch(() => null);
-    if (!resp.ok || !data || !data.ok) {
-      return { online: false, error: (data && data.error) || `HTTP ${resp.status}` };
+  const effDraftRoot = String(draftRoot || loadCustomDraftRoot() || "").trim();
+  const qs = effDraftRoot ? `?draftRoot=${encodeURIComponent(effDraftRoot)}` : "";
+  const candidates = buildBridgeCandidates();
+  let lastError = "";
+
+  // If user configured a custom URL, fail cleanly against only that URL so wrong URLs surface explicitly
+  const customUrl = loadCustomBridgeUrl();
+  const probeList = customUrl ? [customUrl] : candidates;
+
+  for (let i = 0; i < probeList.length; i++) {
+    const base = probeList[i];
+    const perTimeout = i === 0 ? Math.min(timeoutMs, 2500) : Math.min(timeoutMs, 1800);
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), perTimeout);
+    try {
+      const resp = await rawBridgeFetch(base, `/health${qs}`, {
+        method: "GET",
+        signal: ctrl.signal
+      });
+      const data = await resp.json().catch(() => null);
+      if (resp.ok && data && data.ok) {
+        activeBridgeBase = base;
+        markBridgeSeen(true);
+        return {
+          online: true,
+          bridgeBase: base,
+          viaProxy: base === "/api/jy-bridge",
+          ...data
+        };
+      }
+      lastError = (data && data.error) || `HTTP ${resp.status}`;
+    } catch (err) {
+      lastError = err && err.name === "AbortError"
+        ? "连接超时"
+        : String((err && err.message) || err || "未启动本地桥接服务");
+    } finally {
+      clearTimeout(timer);
     }
-    markBridgeSeen(true);
-    return { online: true, ...data };
-  } catch (err) {
-    return {
-      online: false,
-      error: err && err.name === "AbortError" ? "连接超时" : String((err && err.message) || err || "未启动本地桥接服务")
-    };
-  } finally {
-    clearTimeout(timer);
   }
+
+  activeBridgeBase = "";
+  const diag = await diagnoseBridgeFailure(lastError);
+  return {
+    online: false,
+    error: lastError || "未启动本地桥接服务",
+    reasonCode: diag.reasonCode,
+    diagnosticHint: diag.diagnosticHint
+  };
+}
+
+function attachDraftRootToPayload(payload) {
+  const out = { ...(payload || {}) };
+  if (!out.draftRoot) {
+    const customRoot = loadCustomDraftRoot();
+    if (customRoot) out.draftRoot = customRoot;
+  }
+  return out;
 }
 
 export async function exportViaJianyingBridge(payload) {
-  const resp = await fetch(`${JY_BRIDGE_URL}/api/export-to-jianying`, {
+  const resp = await bridgeFetch(`/api/export-to-jianying`, {
     method: "POST",
-    mode: "cors",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(payload)
+    body: JSON.stringify(attachDraftRootToPayload(payload))
   });
   const data = await resp.json().catch(() => null);
   if (!resp.ok || !data || !data.ok) {
@@ -98,11 +274,10 @@ export async function exportViaJianyingBridge(payload) {
 }
 
 export async function exportBatchViaJianyingBridge(payload) {
-  const resp = await fetch(`${JY_BRIDGE_URL}/api/export-batch-to-jianying`, {
+  const resp = await bridgeFetch(`/api/export-batch-to-jianying`, {
     method: "POST",
-    mode: "cors",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(payload)
+    body: JSON.stringify(attachDraftRootToPayload(payload))
   });
   const data = await resp.json().catch(() => null);
   if (!resp.ok || !data || !data.ok) {
@@ -113,9 +288,8 @@ export async function exportBatchViaJianyingBridge(payload) {
 }
 
 export async function reopenJianyingViaBridge({ restart = false, target = "jianying" } = {}) {
-  const resp = await fetch(`${JY_BRIDGE_URL}/api/jianying/reopen`, {
+  const resp = await bridgeFetch(`/api/jianying/reopen`, {
     method: "POST",
-    mode: "cors",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ restart: Boolean(restart), target })
   });
@@ -130,10 +304,8 @@ export async function reopenJianyingViaBridge({ restart = false, target = "jiany
 export async function getExportProgress(jobId) {
   if (!jobId) return null;
   try {
-    const resp = await fetch(`${JY_BRIDGE_URL}/api/export-progress?jobId=${encodeURIComponent(jobId)}`, {
-      method: "GET",
-      mode: "cors",
-      cache: "no-store"
+    const resp = await bridgeFetch(`/api/export-progress?jobId=${encodeURIComponent(jobId)}`, {
+      method: "GET"
     });
     if (!resp.ok) return null;
     return await resp.json().catch(() => null);
@@ -143,12 +315,11 @@ export async function getExportProgress(jobId) {
 }
 
 export async function listJianyingBackups(projectName, draftRoot = "") {
+  const effRoot = String(draftRoot || loadCustomDraftRoot() || "").trim();
   const qs = new URLSearchParams({ projectName: String(projectName || "") });
-  if (draftRoot) qs.set("draftRoot", draftRoot);
-  const resp = await fetch(`${JY_BRIDGE_URL}/api/backups?${qs.toString()}`, {
-    method: "GET",
-    mode: "cors",
-    cache: "no-store"
+  if (effRoot) qs.set("draftRoot", effRoot);
+  const resp = await bridgeFetch(`/api/backups?${qs.toString()}`, {
+    method: "GET"
   });
   const data = await resp.json().catch(() => null);
   if (!resp.ok || !data || !data.ok) {
@@ -158,11 +329,10 @@ export async function listJianyingBackups(projectName, draftRoot = "") {
 }
 
 export async function restoreJianyingBackup(payload) {
-  const resp = await fetch(`${JY_BRIDGE_URL}/api/restore-backup`, {
+  const resp = await bridgeFetch(`/api/restore-backup`, {
     method: "POST",
-    mode: "cors",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(payload)
+    body: JSON.stringify(attachDraftRootToPayload(payload))
   });
   const data = await resp.json().catch(() => null);
   if (!resp.ok || !data || !data.ok) {
@@ -176,9 +346,8 @@ export async function transcribeViaLocalBridge(payload) {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), 90000);
   try {
-    const resp = await fetch(`${JY_BRIDGE_URL}/api/transcribe`, {
+    const resp = await bridgeFetch(`/api/transcribe`, {
       method: "POST",
-      mode: "cors",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload || {}),
       signal: ctrl.signal
@@ -210,9 +379,8 @@ export async function transcribePcmViaLocalBridge(
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), 90000);
   try {
-    const resp = await fetch(`${JY_BRIDGE_URL}/api/transcribe-pcm?${qs.toString()}`, {
+    const resp = await bridgeFetch(`/api/transcribe-pcm?${qs.toString()}`, {
       method: "POST",
-      mode: "cors",
       headers: { "Content-Type": "application/octet-stream" },
       body: new Uint8Array(float32Audio.buffer, float32Audio.byteOffset, float32Audio.byteLength),
       signal: ctrl.signal
@@ -245,10 +413,8 @@ export function saveBatchRenderSettings(projectName, cfg) {
 }
 
 export async function getBatchExportStatus() {
-  const resp = await fetch(`${JY_BRIDGE_URL}/api/batch-export/status`, {
-    method: "GET",
-    mode: "cors",
-    cache: "no-store"
+  const resp = await bridgeFetch(`/api/batch-export/status`, {
+    method: "GET"
   });
   const data = await resp.json().catch(() => null);
   if (!resp.ok || !data || !data.ok) {
@@ -260,13 +426,12 @@ export async function getBatchExportStatus() {
 
 export async function getBatchExportTimelines(params = {}) {
   const qs = new URLSearchParams();
-  Object.entries(params).forEach(([k, v]) => {
+  const merged = attachDraftRootToPayload(params);
+  Object.entries(merged).forEach(([k, v]) => {
     if (v !== undefined && v !== null && String(v) !== "") qs.set(k, String(v));
   });
-  const resp = await fetch(`${JY_BRIDGE_URL}/api/batch-export/timelines?${qs.toString()}`, {
-    method: "GET",
-    mode: "cors",
-    cache: "no-store"
+  const resp = await bridgeFetch(`/api/batch-export/timelines?${qs.toString()}`, {
+    method: "GET"
   });
   const data = await resp.json().catch(() => null);
   if (!resp.ok || !data || !data.ok) {
@@ -276,9 +441,8 @@ export async function getBatchExportTimelines(params = {}) {
 }
 
 export async function requestBatchExportPermissions(action = "check") {
-  const resp = await fetch(`${JY_BRIDGE_URL}/api/batch-export/permissions`, {
+  const resp = await bridgeFetch(`/api/batch-export/permissions`, {
     method: "POST",
-    mode: "cors",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ action })
   });
@@ -290,9 +454,8 @@ export async function requestBatchExportPermissions(action = "check") {
 }
 
 export async function probeBatchExportUi() {
-  const resp = await fetch(`${JY_BRIDGE_URL}/api/batch-export/probe`, {
+  const resp = await bridgeFetch(`/api/batch-export/probe`, {
     method: "POST",
-    mode: "cors",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({})
   });
@@ -304,11 +467,10 @@ export async function probeBatchExportUi() {
 }
 
 export async function startBatchExportJob(payload) {
-  const resp = await fetch(`${JY_BRIDGE_URL}/api/batch-export/start`, {
+  const resp = await bridgeFetch(`/api/batch-export/start`, {
     method: "POST",
-    mode: "cors",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(payload)
+    body: JSON.stringify(attachDraftRootToPayload(payload))
   });
   const data = await resp.json().catch(() => null);
   if (!resp.ok || !data || !data.ok) {
@@ -318,9 +480,8 @@ export async function startBatchExportJob(payload) {
 }
 
 export async function controlBatchExportJob(action) {
-  const resp = await fetch(`${JY_BRIDGE_URL}/api/batch-export/control`, {
+  const resp = await bridgeFetch(`/api/batch-export/control`, {
     method: "POST",
-    mode: "cors",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ action })
   });
@@ -329,6 +490,207 @@ export async function controlBatchExportJob(action) {
     throw new Error((data && data.error) || `控制批量导出失败 HTTP ${resp.status}`);
   }
   return data;
+}
+
+// ===== Pure-browser Local Draft Directory Reader (No Python bridge needed for detection) =====
+
+export function supportsLocalDirPicker() {
+  return typeof window !== "undefined" && typeof window.showDirectoryPicker === "function";
+}
+
+function openLocalHandleDb() {
+  return new Promise((resolve, reject) => {
+    const req = indexedDB.open(JY_LOCAL_DIR_DB, 1);
+    req.onupgradeneeded = () => {
+      const db = req.result;
+      if (!db.objectStoreNames.contains(JY_LOCAL_DIR_STORE)) {
+        db.createObjectStore(JY_LOCAL_DIR_STORE);
+      }
+    };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+}
+
+async function saveLocalDirHandle(handle) {
+  try {
+    const db = await openLocalHandleDb();
+    await new Promise((resolve, reject) => {
+      const tx = db.transaction(JY_LOCAL_DIR_STORE, "readwrite");
+      tx.objectStore(JY_LOCAL_DIR_STORE).put(handle, JY_LOCAL_DIR_KEY);
+      tx.oncomplete = resolve;
+      tx.onerror = () => reject(tx.error);
+    });
+  } catch (_e) {}
+}
+
+async function loadLocalDirHandle() {
+  try {
+    const db = await openLocalHandleDb();
+    return await new Promise((resolve) => {
+      const tx = db.transaction(JY_LOCAL_DIR_STORE, "readonly");
+      const req = tx.objectStore(JY_LOCAL_DIR_STORE).get(JY_LOCAL_DIR_KEY);
+      req.onsuccess = () => resolve(req.result || null);
+      req.onerror = () => resolve(null);
+    });
+  } catch (_e) {
+    return null;
+  }
+}
+
+export async function clearLocalJianyingDraftDir() {
+  try {
+    const db = await openLocalHandleDb();
+    await new Promise((resolve) => {
+      const tx = db.transaction(JY_LOCAL_DIR_STORE, "readwrite");
+      tx.objectStore(JY_LOCAL_DIR_STORE).delete(JY_LOCAL_DIR_KEY);
+      tx.oncomplete = resolve;
+      tx.onerror = resolve;
+    });
+  } catch (_e) {}
+}
+
+async function readOptionalFileHandle(dirHandle, name) {
+  try {
+    return await dirHandle.getFileHandle(name);
+  } catch (_e) {
+    return null;
+  }
+}
+
+async function readOptionalDirHandle(dirHandle, name) {
+  try {
+    return await dirHandle.getDirectoryHandle(name);
+  } catch (_e) {
+    return null;
+  }
+}
+
+async function parseSingleLocalProjectDir(projectHandle) {
+  const lockedHandle = await readOptionalFileHandle(projectHandle, ".locked");
+  const timelinesDir = await readOptionalDirHandle(projectHandle, "Timelines");
+  let timelineDetails = [];
+
+  if (timelinesDir) {
+    const projJsonHandle = await readOptionalFileHandle(timelinesDir, "project.json");
+    if (projJsonHandle) {
+      try {
+        const text = await (await projJsonHandle.getFile()).text();
+        const data = JSON.parse(text);
+        const mainId = String(data.main_timeline_id || "");
+        const list = Array.isArray(data.timelines) ? data.timelines : [];
+        for (const t of list) {
+          if (t && t.is_marked_delete) continue;
+          const tid = String((t && t.id) || "");
+          const tname = String((t && t.name) || "").trim();
+          if (!tid || !tname) continue;
+          let sizeBytes = 0;
+          const tlSub = await readOptionalDirHandle(timelinesDir, tid);
+          if (tlSub) {
+            const tlDraft = await readOptionalFileHandle(tlSub, "draft_info.json");
+            if (tlDraft) {
+              try {
+                sizeBytes = (await tlDraft.getFile()).size || 0;
+              } catch (_e) {}
+            }
+          }
+          timelineDetails.push({
+            id: tid,
+            name: tname,
+            sizeBytes,
+            likelyEmpty: sizeBytes <= 8192,
+            isMain: tid === mainId
+          });
+        }
+      } catch (_e) {}
+    }
+  }
+
+  if (!timelineDetails.length) {
+    const rootDraft = await readOptionalFileHandle(projectHandle, "draft_info.json");
+    if (!rootDraft) return null;
+    let sizeBytes = 0;
+    let tid = "root";
+    let name = "时间线01";
+    try {
+      const f = await rootDraft.getFile();
+      sizeBytes = f.size || 0;
+      if (sizeBytes > 0 && sizeBytes < 8 * 1024 * 1024) {
+        const head = await f.slice(0, 4096).text();
+        if (head.trimStart().startsWith("{")) {
+          const parsed = JSON.parse(await f.text());
+          tid = String(parsed.id || "root");
+          name = String(parsed.name || "").trim() || "时间线01";
+        }
+      }
+    } catch (_e) {}
+    timelineDetails = [{
+      id: tid,
+      name,
+      sizeBytes,
+      likelyEmpty: sizeBytes <= 8192,
+      isMain: true
+    }];
+  }
+
+  return {
+    name: projectHandle.name,
+    path: projectHandle.name,
+    localDirect: true,
+    locked: Boolean(lockedHandle),
+    timelines: timelineDetails.map((d) => d.name),
+    timelineDetails
+  };
+}
+
+export async function scanLocalJianyingDraftDir(dirHandle) {
+  if (!dirHandle) return { ok: false, existingProjects: [] };
+  const projects = [];
+  const asSingle = await parseSingleLocalProjectDir(dirHandle);
+  if (asSingle) {
+    projects.push(asSingle);
+  } else {
+    for await (const [name, entry] of dirHandle.entries()) {
+      if (!entry || entry.kind !== "directory" || name.startsWith(".")) continue;
+      const proj = await parseSingleLocalProjectDir(entry);
+      if (proj) projects.push(proj);
+    }
+    projects.sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" }));
+  }
+  return {
+    ok: true,
+    localDirect: true,
+    dirName: dirHandle.name,
+    existingProjects: projects
+  };
+}
+
+export async function pickLocalJianyingDraftDir() {
+  if (!supportsLocalDirPicker()) {
+    throw new Error("当前浏览器不支持直接读取本地目录（请使用最新版 Chrome / Edge）");
+  }
+  const handle = await window.showDirectoryPicker({ id: "jy-draft-root", mode: "read" });
+  await saveLocalDirHandle(handle);
+  return await scanLocalJianyingDraftDir(handle);
+}
+
+export async function restoreLocalJianyingDraftDir({ requestPermission = false } = {}) {
+  const handle = await loadLocalDirHandle();
+  if (!handle) return null;
+  try {
+    let state = typeof handle.queryPermission === "function"
+      ? await handle.queryPermission({ mode: "read" })
+      : "granted";
+    if (state !== "granted" && requestPermission && typeof handle.requestPermission === "function") {
+      state = await handle.requestPermission({ mode: "read" });
+    }
+    if (state !== "granted") {
+      return { ok: false, needsPermission: true, dirName: handle.name, existingProjects: [] };
+    }
+    return await scanLocalJianyingDraftDir(handle);
+  } catch (_e) {
+    return null;
+  }
 }
 
 export async function measureFileDurationSec(file, fallbackSec = 0) {
