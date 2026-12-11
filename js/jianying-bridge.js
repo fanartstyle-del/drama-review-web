@@ -1105,4 +1105,4 @@ export {
   exportEpisodeLocalDirect,
   listLocalJianyingBackups,
   restoreLocalJianyingBackup
-} from "./jianying-local-writer.js?v=8.1";
+} from "./jianying-local-writer.js?v=8.2";

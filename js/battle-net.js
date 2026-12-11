@@ -1,4 +1,4 @@
-import { createMqttVlanClient } from "./battle-mqtt.js?v=8.1";
+import { createMqttVlanClient } from "./battle-mqtt.js?v=8.2";
 
 function isStaticHostingOrigin() {
   try {

@@ -73,15 +73,22 @@ export function pickPreferredVideoMime(requestedFmt = "mp4") {
   };
 }
 
-export function resolveTargetCanvasSize(srcW, srcH, resPreset = "keep") {
-  let w = Number(srcW) || 0;
-  let h = Number(srcH) || 0;
+export function resolveTargetCanvasSize(srcW, srcH, resPreset = "keep", draftMeta = null) {
+  let w = 0;
+  let h = 0;
+  const preset = String(resPreset || "keep").toLowerCase();
+  if (preset === "keep" && draftMeta && Number(draftMeta.canvasWidth) > 0 && Number(draftMeta.canvasHeight) > 0) {
+    w = Number(draftMeta.canvasWidth);
+    h = Number(draftMeta.canvasHeight);
+  } else {
+    w = Number(srcW) || Number((draftMeta && draftMeta.canvasWidth) || 0);
+    h = Number(srcH) || Number((draftMeta && draftMeta.canvasHeight) || 0);
+  }
   if (w <= 0 || h <= 0) {
     w = 1080;
     h = 1920;
   }
   const portrait = h >= w;
-  const preset = String(resPreset || "keep").toLowerCase();
   const shortSideMap = {
     "720p": 720,
     "1080p": 1080,
@@ -101,27 +108,33 @@ export function resolveTargetCanvasSize(srcW, srcH, resPreset = "keep") {
       outW = Math.round(targetShort * ratio);
     }
   }
-  // Cap canvas dimensions slightly so browser Memory / Encoder stay smooth on all devices
-  const maxLong = 2560;
-  if (Math.max(outW, outH) > maxLong) {
-    const scale = maxLong / Math.max(outW, outH);
-    outW = Math.round(outW * scale);
-    outH = Math.round(outH * scale);
-  }
-  outW = Math.max(2, outW - (outW % 2));
-  outH = Math.max(2, outH - (outH % 2));
+  outW = Math.max(2, Math.round(outW) - (Math.round(outW) % 2));
+  outH = Math.max(2, Math.round(outH) - (Math.round(outH) % 2));
   return { width: outW, height: outH };
 }
 
-export function resolveTargetBitrate(bitratePreset = "keep", width = 1080, height = 1920) {
+export function resolveTargetFps(fpsPreset = "keep", draftMeta = null) {
+  if (/^\d+$/.test(String(fpsPreset || ""))) {
+    return Math.max(15, Math.min(60, parseInt(String(fpsPreset), 10)));
+  }
+  if (draftMeta && Number(draftMeta.fps) >= 15 && Number(draftMeta.fps) <= 60) {
+    return Math.round(Number(draftMeta.fps));
+  }
+  return 30;
+}
+
+export function resolveTargetBitrate(bitratePreset = "keep", width = 1080, height = 1920, sourceBitrateBps = 0) {
+  const preset = String(bitratePreset || "keep").toLowerCase();
+  if (preset === "keep" && Number(sourceBitrateBps) > 0) {
+    return Math.round(Math.max(4_000_000, Math.min(35_000_000, Number(sourceBitrateBps) * 1.15)));
+  }
   const pixels = Math.max(1, Number(width) * Number(height));
   const base1080 = 1080 * 1920;
-  const scale = Math.max(0.45, Math.min(2.2, pixels / base1080));
-  const preset = String(bitratePreset || "keep").toLowerCase();
-  let mbps = 5.0;
+  const scale = Math.max(0.45, Math.min(2.5, pixels / base1080));
+  let mbps = 6.0;
   if (preset === "lower") mbps = 2.6;
-  else if (preset === "recommended") mbps = 5.0;
-  else if (preset === "higher") mbps = 9.0;
+  else if (preset === "recommended") mbps = 5.5;
+  else if (preset === "higher") mbps = 10.0;
   return Math.round(mbps * scale * 1_000_000);
 }
 
@@ -270,6 +283,8 @@ function waitVideoFrameReady(video, timeoutMs = 1500) {
 
 export async function renderEpisodeToVideoBlob({
   clips = [],
+  audioCues = [],
+  draftMeta = null,
   subtitleMode = "keep",
   subtitleStyle = "bilingual",
   resolution = "keep",
@@ -286,7 +301,7 @@ export async function renderEpisodeToVideoBlob({
     throw new Error("当前浏览器不支持 MediaRecorder 本地视频合成，请升级浏览器或使用 Chrome / Edge。");
   }
 
-  const targetFps = /^\d+$/.test(String(fps)) ? Math.max(15, Math.min(60, parseInt(fps, 10))) : 30;
+  const targetFps = resolveTargetFps(fps, draftMeta);
   const mimeInfo = pickPreferredVideoMime(format);
 
   const canvas = document.createElement("canvas");
@@ -305,12 +320,25 @@ export async function renderEpisodeToVideoBlob({
 
   let audioCtx = null;
   let audioDest = null;
+  let videoGainNode = null;
   let stream = null;
   let recorder = null;
   let activeUrl = "";
   let rafId = 0;
+  let activeCueNodes = [];
+  let audioTracksMixed = 0;
+
+  const cleanupActiveCues = () => {
+    for (const item of activeCueNodes) {
+      try { item.src.stop(); } catch (_e) {}
+      try { item.src.disconnect(); } catch (_e) {}
+      try { item.gain.disconnect(); } catch (_e) {}
+    }
+    activeCueNodes = [];
+  };
 
   const cleanup = () => {
+    cleanupActiveCues();
     if (rafId) {
       cancelAnimationFrame(rafId);
       rafId = 0;
@@ -363,28 +391,48 @@ export async function renderEpisodeToVideoBlob({
       video.src = activeUrl;
     });
 
-    const targetSize = resolveTargetCanvasSize(video.videoWidth, video.videoHeight, resolution);
+    const targetSize = resolveTargetCanvasSize(video.videoWidth, video.videoHeight, resolution, draftMeta);
     canvas.width = targetSize.width;
     canvas.height = targetSize.height;
     ctx.fillStyle = "#000000";
     ctx.fillRect(0, 0, canvas.width, canvas.height);
 
-    // Connect audio element silently to MediaStreamAudioDestinationNode
+    // Connect audio element & extra BGM/SFX tracks silently to MediaStreamAudioDestinationNode
     const videoStream = canvas.captureStream(targetFps);
     const tracks = [...videoStream.getVideoTracks()];
+    const decodedAudioMap = new Map();
     try {
       const AudioCtx = window.AudioContext || window.webkitAudioContext;
       if (AudioCtx) {
         audioCtx = new AudioCtx();
         if (audioCtx.state === "suspended") {
-          await audioCtx.resume().catch(() => {});
+          await Promise.race([
+            audioCtx.resume().catch(() => {}),
+            new Promise((r) => setTimeout(r, 1200))
+          ]);
         }
         const sourceNode = audioCtx.createMediaElementSource(video);
+        videoGainNode = audioCtx.createGain();
         audioDest = audioCtx.createMediaStreamDestination();
-        sourceNode.connect(audioDest);
-        // Intentionally do not connect to audioCtx.destination so batch rendering runs quietly
+        sourceNode.connect(videoGainNode);
+        videoGainNode.connect(audioDest);
         for (const atr of audioDest.stream.getAudioTracks()) {
           tracks.push(atr);
+        }
+        if (Array.isArray(audioCues) && audioCues.length) {
+          for (const cue of audioCues) {
+            if (!cue || !cue.file || decodedAudioMap.has(cue.file)) continue;
+            try {
+              const ab = await cue.file.arrayBuffer();
+              const decoded = await Promise.race([
+                audioCtx.decodeAudioData(ab),
+                new Promise((_, rej) => setTimeout(() => rej(new Error("audio decode timeout")), 10000))
+              ]);
+              decodedAudioMap.set(cue.file, decoded);
+            } catch (_decErr) {
+              decodedAudioMap.set(cue.file, null);
+            }
+          }
         }
       }
     } catch (_audioErr) {
@@ -392,10 +440,18 @@ export async function renderEpisodeToVideoBlob({
       video.muted = true;
     }
 
+    const totalBytes = clips.reduce((acc, c) => acc + Number((c && c.file && c.file.size) || 0), 0);
+    const rawEstDur = clips.reduce((acc, c) => {
+      const inS = Number((c && c.inSec) || 0);
+      const outS = (c && c.outSec != null) ? Number(c.outSec) : Number((c && c.durationSec) || 5);
+      return acc + Math.max(0.5, outS - inS);
+    }, 0) || 1;
+    const sourceBitrateBps = totalBytes > 0 && rawEstDur > 0 ? Math.round((totalBytes * 8) / rawEstDur) : 0;
+
     stream = new MediaStream(tracks);
     const recorderOpts = {
-      videoBitsPerSecond: resolveTargetBitrate(bitrate, canvas.width, canvas.height),
-      audioBitsPerSecond: 128000
+      videoBitsPerSecond: resolveTargetBitrate(bitrate, canvas.width, canvas.height, sourceBitrateBps),
+      audioBitsPerSecond: 192000
     };
     if (mimeInfo.mimeType) recorderOpts.mimeType = mimeInfo.mimeType;
 
@@ -421,9 +477,10 @@ export async function renderEpisodeToVideoBlob({
     recorder.start(250);
 
     const estTotalSec = clips.reduce((acc, c) => {
+      const spd = (c.speed && c.speed >= 0.25 && c.speed <= 4.0) ? Number(c.speed) : 1.0;
       const inS = Number(c.inSec || 0);
       const outS = c.outSec != null ? Number(c.outSec) : Number(c.durationSec || 5);
-      return acc + Math.max(0.3, outS - inS);
+      return acc + Math.max(0.3, (outS - inS) / spd);
     }, 0) || 1;
     let accumulatedSec = 0;
 
@@ -466,6 +523,16 @@ export async function renderEpisodeToVideoBlob({
         ? Math.min(rawDur, Number(clip.outSec))
         : rawDur;
       const clipSpan = Math.max(0.15, outSec - inSec);
+      const clipSpeed = (clip.speed && clip.speed >= 0.25 && clip.speed <= 4.0) ? Number(clip.speed) : 1.0;
+      const tlSpan = (clip.tlDurSec && Number(clip.tlDurSec) > 0) ? Number(clip.tlDurSec) : (clipSpan / clipSpeed);
+      const clipTlStart = (clip.tlStartSec != null && Number.isFinite(clip.tlStartSec)) ? Number(clip.tlStartSec) : accumulatedSec;
+      const clipTlEnd = clipTlStart + tlSpan;
+
+      try { video.playbackRate = clipSpeed; } catch (_e) {}
+      if (videoGainNode && audioCtx) {
+        const clipVol = clip.volume != null ? Math.max(0, Math.min(2, Number(clip.volume))) : 1.0;
+        videoGainNode.gain.setValueAtTime(clipVol, audioCtx.currentTime);
+      }
 
       if (inSec > 0.02) {
         await new Promise((resolve) => {
@@ -485,6 +552,63 @@ export async function renderEpisodeToVideoBlob({
       }
 
       await waitVideoFrameReady(video, 1500);
+
+      // Schedule BGM & SFX cues overlapping this clip's timeline range
+      cleanupActiveCues();
+      if (audioCtx && audioDest && Array.isArray(audioCues) && audioCues.length) {
+        const baseCtxTime = audioCtx.currentTime + 0.01;
+        for (const cue of audioCues) {
+          const abuf = cue && cue.file ? decodedAudioMap.get(cue.file) : null;
+          if (!abuf) continue;
+          const cueStart = Number(cue.tlStartSec || 0);
+          const cueDur = Math.max(0.05, Number(cue.tlDurSec || 0));
+          const cueEnd = cueStart + cueDur;
+          const ovStart = Math.max(cueStart, clipTlStart);
+          const ovEnd = Math.min(cueEnd, clipTlEnd);
+          if (ovEnd <= ovStart + 0.02) continue;
+
+          const cueSpeed = (cue.speed && cue.speed >= 0.25 && cue.speed <= 4.0) ? Number(cue.speed) : 1.0;
+          const delaySec = Math.max(0, ovStart - clipTlStart);
+          const srcOffset = Math.max(0, Number(cue.srcStartSec || 0) + (ovStart - cueStart) * cueSpeed);
+          if (srcOffset >= abuf.duration - 0.02) continue;
+          const maxAvailTlDur = Math.max(0.02, (abuf.duration - srcOffset) / cueSpeed);
+          const playTlDur = Math.min(ovEnd - ovStart, maxAvailTlDur);
+          if (playTlDur <= 0.02) continue;
+
+          try {
+            const src = audioCtx.createBufferSource();
+            src.buffer = abuf;
+            src.playbackRate.value = cueSpeed;
+            const gain = audioCtx.createGain();
+            const vol = Math.max(0, Math.min(2, Number(cue.volume != null ? cue.volume : 1.0)));
+            const t0 = baseCtxTime + delaySec;
+            const tEnd = t0 + playTlDur;
+            const fadeIn = Number(cue.fadeInSec || 0);
+            const fadeOut = Number(cue.fadeOutSec || 0);
+
+            if (fadeIn > 0.02 && (ovStart - cueStart) < fadeIn) {
+              const startGain = vol * Math.max(0, (ovStart - cueStart) / fadeIn);
+              gain.gain.setValueAtTime(startGain, t0);
+              const fiEnd = Math.min(tEnd, t0 + (fadeIn - (ovStart - cueStart)));
+              gain.gain.linearRampToValueAtTime(vol, fiEnd);
+            } else {
+              gain.gain.setValueAtTime(vol, t0);
+            }
+
+            if (fadeOut > 0.02 && (cueEnd - ovEnd) < fadeOut) {
+              const foStart = Math.max(t0, tEnd - Math.max(0.02, fadeOut - Math.max(0, cueEnd - ovEnd)));
+              gain.gain.setValueAtTime(vol, foStart);
+              gain.gain.linearRampToValueAtTime(0.0001, tEnd);
+            }
+
+            src.connect(gain);
+            gain.connect(audioDest);
+            src.start(t0, srcOffset, playTlDur * cueSpeed + 0.02);
+            activeCueNodes.push({ src, gain });
+            audioTracksMixed += 1;
+          } catch (_cueErr) {}
+        }
+      }
 
       const drawCurrentFrame = () => {
         ctx.fillStyle = "#000000";
@@ -511,13 +635,14 @@ export async function renderEpisodeToVideoBlob({
 
       await new Promise((resolve, reject) => {
         let finished = false;
-        const hardTimeoutMs = Math.max(12000, Math.round(clipSpan * 2500) + 8000);
+        const hardTimeoutMs = Math.max(12000, Math.round(tlSpan * 2500) + 8000);
         const timeoutTimer = setTimeout(() => finishClip(null), hardTimeoutMs);
 
         const finishClip = (err) => {
           if (finished) return;
           finished = true;
           clearTimeout(timeoutTimer);
+          cleanupActiveCues();
           if (rafId) {
             cancelAnimationFrame(rafId);
             rafId = 0;
@@ -543,7 +668,7 @@ export async function renderEpisodeToVideoBlob({
           const curT = Number(video.currentTime || 0);
           drawCurrentFrame();
           if (typeof onProgress === "function") {
-            const elapsedInClip = Math.max(0, Math.min(clipSpan, curT - inSec));
+            const elapsedInClip = Math.max(0, Math.min(tlSpan, (curT - inSec) / clipSpeed));
             const pct = Math.min(99, Math.max(1, Math.round(((accumulatedSec + elapsedInClip) / estTotalSec) * 100)));
             onProgress({ percent: pct, currentClip: i + 1, totalClips: clips.length });
           }
@@ -570,7 +695,7 @@ export async function renderEpisodeToVideoBlob({
         }
       });
 
-      accumulatedSec += clipSpan;
+      accumulatedSec += tlSpan;
     }
 
     if (recorder && recorder.state !== "inactive") {
@@ -598,6 +723,9 @@ export async function renderEpisodeToVideoBlob({
       durationSec: Number(accumulatedSec.toFixed(2)),
       width: canvas.width,
       height: canvas.height,
+      fps: targetFps,
+      audioTracksMixed,
+      usedDraftCanvas: Boolean(draftMeta && Number(draftMeta.canvasWidth) > 0),
       sizeBytes: blob.size
     };
   } finally {
@@ -714,12 +842,15 @@ export async function clearExternalMediaDirHandle() {
 
 const SKIP_INDEX_DIRS = new Set([".git", "node_modules", "backups", "jyedit_meta", "__pycache__", ".trash"]);
 const VIDEO_EXT_RE = /\.(mp4|mov|mkv|webm|m4v|avi|ts|mpg|mpeg|flv)$/i;
+const AUDIO_EXT_RE = /\.(mp3|wav|m4a|aac|ogg|flac|wma|opus|aiff)$/i;
 
 export async function indexDirectoryMediaFiles(dirHandle, { maxDepth = 5, maxFiles = 6000, rootRel = "" } = {}) {
   const byRelPath = new Map();
   const byName = new Map();
   let fileCount = 0;
-  if (!dirHandle) return { byRelPath, byName, fileCount };
+  let videoCount = 0;
+  let audioCount = 0;
+  if (!dirHandle) return { byRelPath, byName, fileCount, videoCount, audioCount };
 
   async function walk(handle, relPrefix, depth) {
     if (depth > maxDepth || fileCount >= maxFiles) return;
@@ -733,19 +864,23 @@ export async function indexDirectoryMediaFiles(dirHandle, { maxDepth = 5, maxFil
           const nextPrefix = relPrefix ? `${relPrefix}/${lowName}` : lowName;
           await walk(entry, nextPrefix, depth + 1);
         } else if (entry.kind === "file") {
-          if (!VIDEO_EXT_RE.test(lowName)) continue;
+          const isVideo = VIDEO_EXT_RE.test(lowName);
+          const isAudio = !isVideo && AUDIO_EXT_RE.test(lowName);
+          if (!isVideo && !isAudio) continue;
           fileCount++;
+          if (isVideo) videoCount++;
+          else audioCount++;
           const relPath = relPrefix ? `${relPrefix}/${lowName}` : lowName;
           byRelPath.set(relPath, entry);
           if (!byName.has(lowName)) byName.set(lowName, []);
-          byName.get(lowName).push({ relPath, handle: entry });
+          byName.get(lowName).push({ relPath, handle: entry, isAudio });
         }
       }
     } catch (_e) {}
   }
 
   await walk(dirHandle, String(rootRel || "").toLowerCase(), 0);
-  return { byRelPath, byName, fileCount };
+  return { byRelPath, byName, fileCount, videoCount, audioCount };
 }
 
 function normalizeMediaPathString(rawPath) {
@@ -878,6 +1013,7 @@ async function findExternalMediaClipsByEpisodeNumber(extIndex, timelineName) {
   for (const [relPath, fh] of extIndex.byRelPath.entries()) {
     const segs = relPath.split("/").filter(Boolean);
     const fname = segs.pop() || "";
+    if (!VIDEO_EXT_RE.test(fname)) continue;
     const parentHit = segs.some((seg) => dirRe.test(seg));
     const fileHit = fileRe.test(fname);
     if (parentHit || fileHit) {
@@ -895,6 +1031,32 @@ async function findExternalMediaClipsByEpisodeNumber(extIndex, timelineName) {
   return clips;
 }
 
+function resolveSegSpeed(seg, speedById) {
+  const refs = Array.isArray(seg && seg.extra_material_refs) ? seg.extra_material_refs : [];
+  for (const rid of refs) {
+    const spObj = speedById && speedById.get(rid);
+    if (spObj && Number(spObj.speed) > 0) {
+      return Math.max(0.25, Math.min(4.0, Number(spObj.speed)));
+    }
+  }
+  const direct = Number((seg && seg.speed) || 1.0);
+  return (direct > 0 && Number.isFinite(direct)) ? Math.max(0.25, Math.min(4.0, direct)) : 1.0;
+}
+
+function resolveSegFades(seg, fadeById) {
+  const refs = Array.isArray(seg && seg.extra_material_refs) ? seg.extra_material_refs : [];
+  for (const rid of refs) {
+    const fd = fadeById && fadeById.get(rid);
+    if (fd) {
+      return {
+        fadeInSec: Math.max(0, Number(fd.fade_in_duration || 0) / 1e6),
+        fadeOutSec: Math.max(0, Number(fd.fade_out_duration || 0) / 1e6)
+      };
+    }
+  }
+  return { fadeInSec: 0, fadeOutSec: 0 };
+}
+
 export async function extractLocalDraftEpisodeClips(
   rootDirHandle,
   projectName,
@@ -902,7 +1064,7 @@ export async function extractLocalDraftEpisodeClips(
   timelineName,
   fallbackDataEpisodes = [],
   getFilteredEpisodeClipsFn = null,
-  { externalMediaDirHandle = null, cachedExtIndex = null, cachedProjectIndex = null } = {}
+  { externalMediaDirHandle = null, cachedExtIndex = null, cachedProjectIndex = null, allowRawFallback = false } = {}
 ) {
   const tlLow = String(timelineName || "").trim().toLowerCase();
   const tlNum = normalizeEpisodeNum(timelineName);
@@ -927,7 +1089,7 @@ export async function extractLocalDraftEpisodeClips(
     })).filter((c) => c.file);
   };
 
-  // Build flat web file name map so even if timeline doesn't match EP code, individual video filenames match
+  // Build flat web file name map so even if timeline doesn't match EP code, individual filenames match
   const webFilesByName = new Map();
   if (Array.isArray(fallbackDataEpisodes)) {
     for (const ep of fallbackDataEpisodes) {
@@ -943,6 +1105,7 @@ export async function extractLocalDraftEpisodeClips(
 
   let encryptedDraft = false;
   const missingPaths = [];
+  const missingAudioPaths = [];
   let resolvedExtIndex = cachedExtIndex || null;
   if (!resolvedExtIndex && externalMediaDirHandle) {
     resolvedExtIndex = await indexDirectoryMediaFiles(externalMediaDirHandle, { maxDepth: 6, maxFiles: 8000 });
@@ -958,21 +1121,65 @@ export async function extractLocalDraftEpisodeClips(
         const { parsed, encrypted } = await readDraftJsonCandidate(projHandle, timelineId);
         encryptedDraft = encrypted;
         if (parsed) {
-          const videos = (parsed.materials && Array.isArray(parsed.materials.videos)) ? parsed.materials.videos : [];
-          const texts = (parsed.materials && Array.isArray(parsed.materials.texts)) ? parsed.materials.texts : [];
+          const mats = parsed.materials || {};
+          const videos = Array.isArray(mats.videos) ? mats.videos : [];
+          const audios = Array.isArray(mats.audios) ? mats.audios : [];
+          const speeds = Array.isArray(mats.speeds) ? mats.speeds : [];
+          const audioFades = Array.isArray(mats.audio_fades) ? mats.audio_fades : [];
+          const texts = Array.isArray(mats.texts) ? mats.texts : [];
           const tracks = Array.isArray(parsed.tracks) ? parsed.tracks : [];
-          const videoTracks = tracks.filter((t) => t && t.type === "video" && Array.isArray(t.segments) && t.segments.length);
-          const textTracks = tracks.filter((t) => t && t.type === "text" && Array.isArray(t.segments));
+
+          const canvasCfg = parsed.canvas_config || {};
+          const rawFps = Number(parsed.fps || 0);
+          const hasEffectsOrTransitions = Boolean(
+            (Array.isArray(mats.video_effects) && mats.video_effects.length) ||
+            (Array.isArray(mats.transitions) && mats.transitions.length) ||
+            (Array.isArray(mats.filters) && mats.filters.length) ||
+            tracks.some((t) => t && (t.type === "effect" || t.type === "filter") && Array.isArray(t.segments) && t.segments.length)
+          );
+          const draftMeta = {
+            canvasWidth: Number(canvasCfg.width || 0),
+            canvasHeight: Number(canvasCfg.height || 0),
+            fps: (rawFps >= 15 && rawFps <= 120) ? rawFps : 0,
+            hasEffectsOrTransitions,
+            audioCueCount: 0
+          };
 
           const vidById = new Map(videos.map((v) => [v.id, v]));
-          // Merge segments across video tracks that reference valid video materials, sorted by timeline position
+          const audioById = new Map(audios.map((a) => [a.id, a]));
+          const speedById = new Map(speeds.map((s) => [s.id, s]));
+          const fadeById = new Map(audioFades.map((f) => [f.id, f]));
+
+          const videoTracks = tracks.filter(
+            (t) => t && t.type === "video" && (Number(t.attribute || 0) & 1) === 0 && Array.isArray(t.segments) && t.segments.length
+          );
+          const audioTracks = tracks.filter(
+            (t) => t && t.type === "audio" && (Number(t.attribute || 0) & 1) === 0 && Array.isArray(t.segments) && t.segments.length
+          );
+          const textTracks = tracks.filter((t) => t && t.type === "text" && Array.isArray(t.segments));
+
           const orderedVidSegs = videoTracks
-            .flatMap((tr) => tr.segments.filter((s) => vidById.has(s.material_id)))
+            .flatMap((tr) => tr.segments.filter((s) => s && s.visible !== false && vidById.has(s.material_id)))
             .sort((a, b) => Number((a.target_timerange && a.target_timerange.start) || 0) - Number((b.target_timerange && b.target_timerange.start) || 0));
 
           if (orderedVidSegs.length) {
             const projIndex = cachedProjectIndex || await indexDirectoryMediaFiles(projHandle, { maxDepth: 4, maxFiles: 3000 });
             const extIndex = resolvedExtIndex;
+
+            const resolveHandleFile = async (rawPath, rawName) => {
+              const normPath = normalizeMediaPathString(rawPath);
+              const leafLower = (normPath.split("/").pop() || rawName).toLowerCase();
+              const projHit = lookupFileInMediaIndex(projIndex, normPath, rawName);
+              if (projHit) return await projHit.getFile();
+              if (extIndex) {
+                const extHit = lookupFileInMediaIndex(extIndex, normPath, rawName);
+                if (extHit) return await extHit.getFile();
+              }
+              if (leafLower && webFilesByName.has(leafLower)) {
+                return webFilesByName.get(leafLower);
+              }
+              return null;
+            };
 
             const textById = new Map(texts.map((t) => [t.id, t]));
             const allCues = [];
@@ -994,20 +1201,7 @@ export async function extractLocalDraftEpisodeClips(
               if (!mat) continue;
               const rawPath = String(mat.path || mat.local_material_id || "").trim();
               const rawName = String(mat.material_name || "").trim() || rawPath.split(/[\\/]/).pop() || "";
-              const normPath = normalizeMediaPathString(rawPath);
-              const leafLower = (normPath.split("/").pop() || rawName).toLowerCase();
-
-              let fileObj = null;
-              const projHit = lookupFileInMediaIndex(projIndex, normPath, rawName);
-              if (projHit) {
-                fileObj = await projHit.getFile();
-              } else if (extIndex) {
-                const extHit = lookupFileInMediaIndex(extIndex, normPath, rawName);
-                if (extHit) fileObj = await extHit.getFile();
-              } else if (leafLower && webFilesByName.has(leafLower)) {
-                fileObj = webFilesByName.get(leafLower);
-              }
-
+              const fileObj = await resolveHandleFile(rawPath, rawName);
               if (!fileObj) {
                 if (rawPath || rawName) missingPaths.push(rawPath || rawName);
                 continue;
@@ -1016,9 +1210,13 @@ export async function extractLocalDraftEpisodeClips(
               const trRange = seg.target_timerange || {};
               const srRange = seg.source_timerange || {};
               const tlStart = Number(trRange.start || 0) / 1e6;
-              const tlEnd = tlStart + Number(trRange.duration || 0) / 1e6;
+              const tlDur = Number(trRange.duration || 0) / 1e6;
+              const tlEnd = tlStart + tlDur;
               const srcIn = Number(srRange.start || 0) / 1e6;
               const srcOut = srRange.duration ? (srcIn + Number(srRange.duration) / 1e6) : 0;
+              const speed = resolveSegSpeed(seg, speedById);
+              const volume = seg.volume != null ? Math.max(0, Math.min(2, Number(seg.volume))) : 1.0;
+
               const clipCues = allCues
                 .filter((c) => c.endSec > tlStart && c.startSec < tlEnd)
                 .map((c) => ({
@@ -1031,14 +1229,61 @@ export async function extractLocalDraftEpisodeClips(
                 file: fileObj,
                 inSec: srcIn,
                 outSec: srcOut > srcIn + 0.05 ? srcOut : undefined,
-                durationSec: Math.max(0.5, (srcOut > srcIn ? (srcOut - srcIn) : (tlEnd - tlStart)) || 5),
+                durationSec: Math.max(0.5, (srcOut > srcIn ? (srcOut - srcIn) : tlDur) || 5),
+                tlStartSec: tlStart,
+                tlDurSec: tlDur > 0 ? tlDur : undefined,
+                volume,
+                speed,
                 cues: clipCues
               });
             }
 
+            // Parse BGM & SFX audio tracks referenced by this timeline
+            const audioCues = [];
+            for (const atr of audioTracks) {
+              for (const seg of atr.segments) {
+                if (!seg || seg.visible === false) continue;
+                const vol = seg.volume != null ? Math.max(0, Math.min(2, Number(seg.volume))) : 1.0;
+                if (vol <= 0.0001) continue;
+                const amat = audioById.get(seg.material_id);
+                if (!amat) continue;
+                const aPath = String(amat.path || amat.local_material_id || "").trim();
+                const aName = String(amat.name || amat.material_name || "").trim() || aPath.split(/[\\/]/).pop() || "";
+                const aFile = await resolveHandleFile(aPath, aName);
+                if (!aFile) {
+                  if (aPath || aName) missingAudioPaths.push(aPath || aName);
+                  continue;
+                }
+                const trRange = seg.target_timerange || {};
+                const srRange = seg.source_timerange || {};
+                const tlStartSec = Number(trRange.start || 0) / 1e6;
+                const tlDurSec = Number(trRange.duration || 0) / 1e6;
+                if (tlDurSec <= 0.02) continue;
+                const srcStartSec = Number(srRange.start || 0) / 1e6;
+                const srcDurSec = Number(srRange.duration || 0) / 1e6;
+                const { fadeInSec, fadeOutSec } = resolveSegFades(seg, fadeById);
+                audioCues.push({
+                  file: aFile,
+                  name: aName || aFile.name,
+                  tlStartSec,
+                  tlDurSec,
+                  srcStartSec,
+                  srcDurSec,
+                  volume: vol,
+                  fadeInSec,
+                  fadeOutSec,
+                  speed: resolveSegSpeed(seg, speedById)
+                });
+              }
+            }
+            draftMeta.audioCueCount = audioCues.length;
+
             if (draftClips.length) {
               return {
                 clips: draftClips,
+                audioCues,
+                missingAudioPaths,
+                draftMeta,
                 source: "draft_resolved",
                 encryptedDraft: false,
                 missingPaths,
@@ -1052,10 +1297,28 @@ export async function extractLocalDraftEpisodeClips(
     } catch (_e) {}
   }
 
+  // Strictly block silent fallback to raw unedited source clips on encrypted drafts unless user explicitly opts in
+  if (encryptedDraft && !allowRawFallback) {
+    return {
+      clips: [],
+      audioCues: [],
+      missingAudioPaths: [],
+      draftMeta: null,
+      source: "encrypted_blocked",
+      encryptedDraft: true,
+      missingPaths,
+      suggestedRootHint: "",
+      errorHint: "该剪映草稿已加密，纯网页无法读取剪映里的 BGM、音效、特效和原始导出参数。请下载并启动本机剪映导出助手（完整保留音效与特效）；或明确选择仅合并原视频。"
+    };
+  }
+
   const webFallback = findWebEpisodeClips();
   if (webFallback.length) {
     return {
       clips: webFallback,
+      audioCues: [],
+      missingAudioPaths: [],
+      draftMeta: null,
       source: "web_episode_fallback",
       encryptedDraft,
       missingPaths,
@@ -1069,6 +1332,9 @@ export async function extractLocalDraftEpisodeClips(
     if (extEpClips.length) {
       return {
         clips: extEpClips,
+        audioCues: [],
+        missingAudioPaths: [],
+        draftMeta: null,
         source: "external_episode_number_match",
         encryptedDraft,
         missingPaths,
@@ -1081,7 +1347,7 @@ export async function extractLocalDraftEpisodeClips(
   const suggestedRootHint = inferCommonParentDirHint(missingPaths);
   let errorHint = "未找到本集可用本地视频文件（请先在网页打开该剧文件夹，或授权剪映草稿所引用的外部素材文件夹）";
   if (encryptedDraft) {
-    errorHint = "该剪映草稿采用了新版加密格式，浏览器无法直接解码草稿轨道；请点击左上角「📂 打开文件夹」导入该剧视频文件夹后选择「⚡ 当前剧集」直接批量导出成片。";
+    errorHint = "该剪映草稿采用了新版加密格式，纯网页无法解开草稿轨道与 BGM/音效/特效；请使用本机剪映导出助手驱动剪映导出，或确认在授权目录中包含同集号视频。";
   } else if (missingPaths.length) {
     const sample = missingPaths[0];
     errorHint = suggestedRootHint
@@ -1091,6 +1357,9 @@ export async function extractLocalDraftEpisodeClips(
 
   return {
     clips: [],
+    audioCues: [],
+    missingAudioPaths,
+    draftMeta: null,
     source: "none",
     encryptedDraft,
     missingPaths,
@@ -1107,11 +1376,22 @@ export async function preflightLocalDraftTimelines({
   getFilteredEpisodeClipsFn = null,
   externalMediaDirHandle = null,
   cachedExtIndex = null,
-  cachedProjectIndex = null
+  cachedProjectIndex = null,
+  allowRawFallback = false
 } = {}) {
   const sample = (timelines || []).slice(0, 3);
   if (!sample.length) {
-    return { ready: true, needsMediaDirAuth: false, encryptedDraft: false, suggestedRootHint: "", missingSamplePaths: [] };
+    return {
+      ready: true,
+      needsMediaDirAuth: false,
+      encryptedDraft: false,
+      suggestedRootHint: "",
+      missingSamplePaths: [],
+      missingAudioPaths: [],
+      hasEffectsOrTransitions: false,
+      audioCueCount: 0,
+      draftMeta: null
+    };
   }
 
   let projIndex = cachedProjectIndex;
@@ -1131,6 +1411,10 @@ export async function preflightLocalDraftTimelines({
   let anyReady = false;
   let sawEncrypted = false;
   const allMissing = [];
+  const allMissingAudio = [];
+  let hasEffectsOrTransitions = false;
+  let totalAudioCues = 0;
+  let firstDraftMeta = null;
 
   for (const tl of sample) {
     const res = await extractLocalDraftEpisodeClips(
@@ -1140,15 +1424,21 @@ export async function preflightLocalDraftTimelines({
       tl.name,
       fallbackDataEpisodes,
       getFilteredEpisodeClipsFn,
-      { externalMediaDirHandle, cachedExtIndex: extIndex, cachedProjectIndex: projIndex }
+      { externalMediaDirHandle, cachedExtIndex: extIndex, cachedProjectIndex: projIndex, allowRawFallback }
     );
     if (res.clips && res.clips.length) {
       anyReady = true;
+      if (!firstDraftMeta && res.draftMeta) firstDraftMeta = res.draftMeta;
+      if (res.draftMeta && res.draftMeta.hasEffectsOrTransitions) hasEffectsOrTransitions = true;
+      if (Array.isArray(res.audioCues)) totalAudioCues += res.audioCues.length;
+      if (Array.isArray(res.missingAudioPaths)) allMissingAudio.push(...res.missingAudioPaths);
     } else {
       if (res.encryptedDraft) sawEncrypted = true;
       if (Array.isArray(res.missingPaths)) allMissing.push(...res.missingPaths);
     }
   }
+
+  const dedupMissingAudio = Array.from(new Set(allMissingAudio)).slice(0, 5);
 
   if (anyReady) {
     return {
@@ -1157,6 +1447,11 @@ export async function preflightLocalDraftTimelines({
       encryptedDraft: false,
       suggestedRootHint: "",
       missingSamplePaths: [],
+      missingAudioPaths: dedupMissingAudio,
+      suggestedAudioRootHint: inferCommonParentDirHint(dedupMissingAudio),
+      hasEffectsOrTransitions,
+      audioCueCount: totalAudioCues,
+      draftMeta: firstDraftMeta,
       projIndex,
       extIndex
     };
@@ -1168,6 +1463,11 @@ export async function preflightLocalDraftTimelines({
     encryptedDraft: sawEncrypted && allMissing.length === 0,
     suggestedRootHint: inferCommonParentDirHint(allMissing),
     missingSamplePaths: allMissing.slice(0, 3),
+    missingAudioPaths: dedupMissingAudio,
+    suggestedAudioRootHint: "",
+    hasEffectsOrTransitions: false,
+    audioCueCount: 0,
+    draftMeta: null,
     projIndex,
     extIndex
   };
