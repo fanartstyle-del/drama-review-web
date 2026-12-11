@@ -1,7 +1,7 @@
-import { extractMono16kAudio } from "./audio-extractor.js?v=7.9";
-import { isSuspiciousTranslation, translateOne, translateTexts } from "./translator.js?v=7.9";
-import { createUxStudio } from "./ux-studio.js?v=7.9";
-import { isBattleUnlocked, markBattleUnlocked, verifyBattlePass } from "./battle-auth.js?v=7.9";
+import { extractMono16kAudio } from "./audio-extractor.js?v=8.0";
+import { isSuspiciousTranslation, translateOne, translateTexts } from "./translator.js?v=8.0";
+import { createUxStudio } from "./ux-studio.js?v=8.0";
+import { isBattleUnlocked, markBattleUnlocked, verifyBattlePass } from "./battle-auth.js?v=8.0";
 import {
   JY_BRIDGE_START_CMD,
   buildOfflineBatchExportBundle,
@@ -48,7 +48,7 @@ import {
   transcribePcmViaLocalBridge,
   transcribeViaLocalBridge,
   wasBridgeSeenBefore
-} from "./jianying-bridge.js?v=7.9";
+} from "./jianying-bridge.js?v=8.0";
 import {
   checkFileExistsInDirHandle,
   extractLocalDraftEpisodeClips,
@@ -61,7 +61,7 @@ import {
   supportsBrowserDirExport,
   triggerBrowserBlobDownload,
   writeBlobToDirHandle
-} from "./browser-batch-exporter.js?v=7.9";
+} from "./browser-batch-exporter.js?v=8.0";
 import {
   parseFileEntries,
   readEntriesFromDataTransfer,
@@ -70,7 +70,7 @@ import {
   readHandlesFromDataTransfer,
   resolveDroppedDramas,
   snapshotDataTransfer
-} from "./folder-parser.js?v=7.9";
+} from "./folder-parser.js?v=8.0";
 import {
   checkDramaPermission,
   getActiveDramaId,
@@ -81,8 +81,8 @@ import {
   libTouchDrama,
   requestDramaEntries,
   setActiveDramaId
-} from "./library.js?v=7.9";
-import { createShortcutController, formatBinding } from "./shortcuts.js?v=7.9";
+} from "./library.js?v=8.0";
+import { createShortcutController, formatBinding } from "./shortcuts.js?v=8.0";
 import {
   DEFAULT_PREFS,
   buildCollabJson,
@@ -119,7 +119,7 @@ import {
   saveProjectReviews,
   saveProjectScriptEdits,
   saveProjectTrims
-} from "./storage.js?v=7.9";
+} from "./storage.js?v=8.0";
 
 const KEYS = {
   subSource: "drama_web_sub_source_v1",
@@ -259,7 +259,7 @@ let workerJobChain = Promise.resolve();
 
 function getWorker() {
   if (worker) return worker;
-  worker = new Worker(new URL("./whisper-worker.js?v=7.9", import.meta.url), { type: "module" });
+  worker = new Worker(new URL("./whisper-worker.js?v=8.0", import.meta.url), { type: "module" });
   worker.addEventListener("message", (event) => {
     const msg = event.data;
     if (!msg) return;
@@ -7574,6 +7574,14 @@ document.getElementById("btn-jy-refresh").onclick = () => refreshJianyingHealth(
   jyRenderProjectEl && jyExportMode === "render" ? jyRenderProjectEl.value : "",
   { preserveSelection: true, skipProbe: false }
 );
+const btnJyDownloadHelper = document.getElementById("btn-jy-download-helper");
+if (btnJyDownloadHelper) {
+  btnJyDownloadHelper.onclick = () => {
+    showOsd(isWindowsClient()
+      ? "⬇️ 已开始下载剪映导出助手：解压后双击「Windows一键安装并启动.bat」，启动后点「🔄 检测桥接」"
+      : "⬇️ 已开始下载剪映导出助手：解压后双击「macOS一键安装并启动.command」，启动后点「🔄 检测桥接」");
+  };
+}
 document.getElementById("btn-jy-copy-cmd").onclick = async () => {
   const cmd = getDefaultBridgeStartCmd(jyHealthData);
   try {
@@ -8821,132 +8829,277 @@ btnJyRunExport.onclick = async () => {
       const dryRun = Boolean(jyRenderDryRunEl && jyRenderDryRunEl.checked);
       let preflight = null;
 
-      const launchRenderWithOutputPicker = async (extIdx = null, projIdx = null) => {
-        let pickedDirHandle = browserRenderOutputDirHandle || null;
-        if (!dryRun && supportsBrowserDirExport()) {
-          try {
-            pickedDirHandle = await window.showDirectoryPicker({ mode: "readwrite" });
-            if (pickedDirHandle) {
-              browserRenderOutputDirHandle = pickedDirHandle;
-              if (jyRenderOutputDirEl) {
-                jyRenderOutputDirEl.value = `📁 已选文件夹：${pickedDirHandle.name}`;
-                persistBatchRenderSettings();
-              }
-            }
-          } catch (pickErr) {
-            if (pickErr && pickErr.name === "AbortError") {
-              return;
-            }
-            pickedDirHandle = null;
-          }
+      const hasGrantedOutputDirHandle = async () => {
+        if (!browserRenderOutputDirHandle) return false;
+        try {
+          if (typeof browserRenderOutputDirHandle.queryPermission !== "function") return true;
+          return (await browserRenderOutputDirHandle.queryPermission({ mode: "readwrite" })) === "granted";
+        } catch (_e) {
+          return false;
         }
-        await startBrowserBatchRenderJob({
-          dirHandle: pickedDirHandle,
-          chosenTls,
-          projName,
-          cachedExtIndex: extIdx,
-          cachedProjectIndex: projIdx
-        });
       };
 
-      if (projName !== "__browser_drama__") {
-        const rootHandle = jyLocalDirData && jyLocalDirData.dirHandle ? jyLocalDirData.dirHandle : null;
-        const readyExtHandle = await ensureSavedExternalMediaDirReady({ requestPermission: false });
-        if (jyResultBoxEl) {
-          jyResultBoxEl.hidden = false;
-          jyResultBoxEl.className = "jy-result-box";
-          jyResultBoxEl.textContent = "⏳ 正在检查草稿视频素材路径...";
-        }
-        preflight = await preflightLocalDraftTimelines({
-          rootDirHandle: rootHandle,
-          projectName: projName,
-          timelines: chosenTls,
-          fallbackDataEpisodes: DATA,
-          getFilteredEpisodeClipsFn: getFilteredEpisodeClips,
-          externalMediaDirHandle: readyExtHandle,
-          cachedExtIndex: browserRenderMediaIndex
-        });
-
-        if (!preflight.ready) {
-          if (preflight.needsMediaDirAuth) {
-            const sampleList = (preflight.missingSamplePaths || [])
-              .map((p) => `<li><code>${escHtml(p)}</code></li>`)
-              .join("");
-            const hintDir = preflight.suggestedRootHint
-              ? `<div>• 建议优先授权此素材目录：<code>${escHtml(preflight.suggestedRootHint)}</code></div>`
-              : "";
-            if (jyResultBoxEl) {
-              jyResultBoxEl.hidden = false;
-              jyResultBoxEl.className = "jy-result-box err";
-              jyResultBoxEl.innerHTML =
-                `<div>📂 <b>草稿引用的视频文件在草稿目录之外，需授权浏览器读取素材文件夹</b></div>` +
-                hintDir +
-                (sampleList ? `<div style="margin-top:4px;color:var(--muted)">草稿引用的路径示例：</div><ul style="margin:3px 0 6px 18px;padding:0;font-size:11.5px">${sampleList}</ul>` : "") +
-                `<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">` +
-                (supportsBrowserDirExport()
-                  ? `<button type="button" id="btn-jy-auth-ext-media-now" class="primary">📂 授权该素材文件夹并立即导出</button>`
-                  : "") +
-                `<button type="button" id="btn-jy-open-drama-fallback">📁 直接打开短剧视频文件夹导出</button>` +
-                `</div>`;
-              revealJyResultBox();
-              const btnAuthNow = document.getElementById("btn-jy-auth-ext-media-now");
-              if (btnAuthNow) {
-                btnAuthNow.onclick = async () => {
-                  try {
-                    const mediaHandle = await window.showDirectoryPicker({ mode: "read" });
-                    if (!mediaHandle) return;
-                    browserRenderMediaDirHandle = mediaHandle;
-                    await saveExternalMediaDirHandle(mediaHandle);
-                    jyResultBoxEl.className = "jy-result-box";
-                    jyResultBoxEl.textContent = `⏳ 正在索引「${mediaHandle.name}」内的视频素材...`;
-                    browserRenderMediaIndex = await indexDirectoryMediaFiles(mediaHandle, { maxDepth: 6, maxFiles: 8000 });
-                    syncRenderMediaDirRowVisibility();
-                    showOsd(`📁 已索引「${mediaHandle.name}」共 ${browserRenderMediaIndex.fileCount} 个视频，请确认输出目录后开始导出`);
-                    await launchRenderWithOutputPicker(browserRenderMediaIndex, preflight.projIndex);
-                  } catch (e) {
-                    if (e && e.name === "AbortError") return;
-                    showOsd(`⚠️ ${(e && e.message) || e}`);
-                  }
-                };
-              }
-              const btnOpenFallback = document.getElementById("btn-jy-open-drama-fallback");
-              if (btnOpenFallback) {
-                btnOpenFallback.onclick = () => {
-                  closeJianyingModal();
-                  openFolderDialog();
-                };
+      const showPickOutputAndExportCard = (extIdx = null, projIdx = null, readySummaryText = "视频素材已就绪") => {
+        if (!jyResultBoxEl) return;
+        jyResultBoxEl.hidden = false;
+        jyResultBoxEl.className = "jy-result-box ok";
+        jyResultBoxEl.innerHTML =
+          `<div>✅ <b>${escHtml(readySummaryText)}</b> · 下一步请选择成片保存文件夹后立即开始导出</div>` +
+          `<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">` +
+          `<button type="button" id="btn-jy-pick-out-and-go" class="primary">📁 选择保存文件夹并立即开始导出</button>` +
+          `</div>`;
+        revealJyResultBox();
+        const goBtn = document.getElementById("btn-jy-pick-out-and-go");
+        if (goBtn) {
+          goBtn.onclick = async () => {
+            let dirH = null;
+            if (!dryRun && supportsBrowserDirExport()) {
+              try {
+                dirH = await window.showDirectoryPicker({ mode: "readwrite" });
+                if (!dirH) return;
+                browserRenderOutputDirHandle = dirH;
+                if (jyRenderOutputDirEl) {
+                  jyRenderOutputDirEl.value = `📁 已选文件夹：${dirH.name}`;
+                  persistBatchRenderSettings();
+                }
+              } catch (pickErr) {
+                if (pickErr && pickErr.name === "AbortError") return;
+                dirH = null;
               }
             }
-            return;
-          }
-
-          if (preflight.encryptedDraft) {
-            if (jyResultBoxEl) {
-              jyResultBoxEl.hidden = false;
-              jyResultBoxEl.className = "jy-result-box err";
-              jyResultBoxEl.innerHTML =
-                `<div>🔒 <b>该剪映草稿的时间线采用了新版剪映加密格式，浏览器无法直接解码其内部轨道</b></div>` +
-                `<div style="margin-top:4px;color:var(--muted)">请先在左上角「📂 打开文件夹」选入该剧的原视频文件夹，再选择「⚡ 当前剧集直接导出成片」即可 100% 免桥接导出；若使用本机电脑也可运行 <code>uv run jyedit bridge</code> 驱动剪映自动导出。</div>` +
-                `<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">` +
-                `<button type="button" id="btn-jy-open-drama-enc" class="primary">📂 立即打开短剧视频文件夹直出</button>` +
-                `</div>`;
-              revealJyResultBox();
-              const btnEnc = document.getElementById("btn-jy-open-drama-enc");
-              if (btnEnc) {
-                btnEnc.onclick = () => {
-                  closeJianyingModal();
-                  openFolderDialog();
-                };
-              }
-            }
-            return;
-          }
-        } else if (jyResultBoxEl) {
-          jyResultBoxEl.hidden = true;
+            await startBrowserBatchRenderJob({
+              dirHandle: dirH,
+              chosenTls,
+              projName,
+              cachedExtIndex: extIdx,
+              cachedProjectIndex: projIdx
+            });
+          };
         }
+      };
+
+      const launchRenderWithOutputPicker = async (extIdx = null, projIdx = null, { allowReuse = true, fromSingleClick = true, readyLabel = "" } = {}) => {
+        if (dryRun || !supportsBrowserDirExport()) {
+          await startBrowserBatchRenderJob({
+            dirHandle: null,
+            chosenTls,
+            projName,
+            cachedExtIndex: extIdx,
+            cachedProjectIndex: projIdx
+          });
+          return;
+        }
+        if (allowReuse && await hasGrantedOutputDirHandle()) {
+          await startBrowserBatchRenderJob({
+            dirHandle: browserRenderOutputDirHandle,
+            chosenTls,
+            projName,
+            cachedExtIndex: extIdx,
+            cachedProjectIndex: projIdx
+          });
+          return;
+        }
+        if (!fromSingleClick) {
+          showPickOutputAndExportCard(extIdx, projIdx, readyLabel || "视频素材已就绪");
+          return;
+        }
+        try {
+          const pickedDirHandle = await window.showDirectoryPicker({ mode: "readwrite" });
+          if (!pickedDirHandle) return;
+          browserRenderOutputDirHandle = pickedDirHandle;
+          if (jyRenderOutputDirEl) {
+            jyRenderOutputDirEl.value = `📁 已选文件夹：${pickedDirHandle.name}`;
+            persistBatchRenderSettings();
+          }
+          await startBrowserBatchRenderJob({
+            dirHandle: pickedDirHandle,
+            chosenTls,
+            projName,
+            cachedExtIndex: extIdx,
+            cachedProjectIndex: projIdx
+          });
+        } catch (pickErr) {
+          if (pickErr && pickErr.name === "AbortError") return;
+          if (pickErr && pickErr.name === "SecurityError") {
+            showPickOutputAndExportCard(extIdx, projIdx, readyLabel || "草稿素材检查通过");
+            return;
+          }
+          await startBrowserBatchRenderJob({
+            dirHandle: null,
+            chosenTls,
+            projName,
+            cachedExtIndex: extIdx,
+            cachedProjectIndex: projIdx
+          });
+        }
+      };
+
+      if (projName === "__browser_drama__") {
+        // Trigger directory picker synchronously at the very start of click before any long awaits
+        await launchRenderWithOutputPicker(null, null, { allowReuse: true, fromSingleClick: true });
+        return;
       }
 
-      await launchRenderWithOutputPicker(preflight && preflight.extIndex, preflight && preflight.projIndex);
+      const rootHandle = jyLocalDirData && jyLocalDirData.dirHandle ? jyLocalDirData.dirHandle : null;
+      const readyExtHandle = await ensureSavedExternalMediaDirReady({ requestPermission: false });
+      if (jyResultBoxEl) {
+        jyResultBoxEl.hidden = false;
+        jyResultBoxEl.className = "jy-result-box";
+        jyResultBoxEl.textContent = "⏳ 正在检查草稿视频素材路径...";
+      }
+      preflight = await preflightLocalDraftTimelines({
+        rootDirHandle: rootHandle,
+        projectName: projName,
+        timelines: chosenTls,
+        fallbackDataEpisodes: DATA,
+        getFilteredEpisodeClipsFn: getFilteredEpisodeClips,
+        externalMediaDirHandle: readyExtHandle,
+        cachedExtIndex: browserRenderMediaIndex
+      });
+
+      if (!preflight.ready) {
+        if (preflight.needsMediaDirAuth) {
+          const sampleList = (preflight.missingSamplePaths || [])
+            .map((p) => `<li><code>${escHtml(p)}</code></li>`)
+            .join("");
+          const hintDir = preflight.suggestedRootHint
+            ? `<div>• 建议优先授权此素材目录：<code>${escHtml(preflight.suggestedRootHint)}</code></div>`
+            : "";
+          if (jyResultBoxEl) {
+            jyResultBoxEl.hidden = false;
+            jyResultBoxEl.className = "jy-result-box err";
+            jyResultBoxEl.innerHTML =
+              `<div>📂 <b>草稿引用的视频文件在草稿目录之外，需授权浏览器读取素材文件夹</b></div>` +
+              hintDir +
+              (sampleList ? `<div style="margin-top:4px;color:var(--muted)">草稿引用的路径示例：</div><ul style="margin:3px 0 6px 18px;padding:0;font-size:11.5px">${sampleList}</ul>` : "") +
+              `<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">` +
+              (supportsBrowserDirExport()
+                ? `<button type="button" id="btn-jy-auth-ext-media-now" class="primary">📂 授权该素材文件夹并立即导出</button>`
+                : "") +
+              `<button type="button" id="btn-jy-open-drama-fallback">📁 直接打开短剧视频文件夹导出</button>` +
+              `</div>`;
+            revealJyResultBox();
+            const btnAuthNow = document.getElementById("btn-jy-auth-ext-media-now");
+            if (btnAuthNow) {
+              btnAuthNow.onclick = async () => {
+                try {
+                  const mediaHandle = await window.showDirectoryPicker({ mode: "read" });
+                  if (!mediaHandle) return;
+                  browserRenderMediaDirHandle = mediaHandle;
+                  await saveExternalMediaDirHandle(mediaHandle);
+                  jyResultBoxEl.className = "jy-result-box";
+                  jyResultBoxEl.textContent = `⏳ 正在索引「${mediaHandle.name}」内的视频素材...`;
+                  browserRenderMediaIndex = await indexDirectoryMediaFiles(mediaHandle, { maxDepth: 6, maxFiles: 8000 });
+                  syncRenderMediaDirRowVisibility();
+                  const label = `已索引「${mediaHandle.name}」共 ${browserRenderMediaIndex.fileCount} 个视频`;
+                  showOsd(`📁 ${label}`);
+                  await launchRenderWithOutputPicker(browserRenderMediaIndex, preflight.projIndex, {
+                    allowReuse: true,
+                    fromSingleClick: false,
+                    readyLabel: label
+                  });
+                } catch (e) {
+                  if (e && e.name === "AbortError") return;
+                  showOsd(`⚠️ ${(e && e.message) || e}`);
+                }
+              };
+            }
+            const btnOpenFallback = document.getElementById("btn-jy-open-drama-fallback");
+            if (btnOpenFallback) {
+              btnOpenFallback.onclick = () => {
+                closeJianyingModal();
+                openFolderDialog();
+              };
+            }
+          }
+          return;
+        }
+
+        if (preflight.encryptedDraft) {
+          const isWin = isWindowsClient();
+          const helperStepTip = isWin
+            ? "Windows 解压后双击 <code>Windows一键安装并启动.bat</code>，启动后点右上角「🔄 检测桥接」即可批量驱动剪映导出全部加密草稿（含特效/花字/配乐）"
+            : "macOS 解压后双击 <code>macOS一键安装并启动.command</code>，启动后点右上角「🔄 检测桥接」即可批量驱动剪映导出全部加密草稿";
+          if (jyResultBoxEl) {
+            jyResultBoxEl.hidden = false;
+            jyResultBoxEl.className = "jy-result-box err";
+            jyResultBoxEl.innerHTML =
+              `<div>🔒 <b>剪映 12.0 草稿文件已加密，纯网页无法直接解开剪映私有轨道</b></div>` +
+              `<div style="margin-top:4px;color:var(--muted)">• <b>推荐（完整导出剪映成片）</b>：下载跨平台剪映导出助手 → ${helperStepTip}。</div>` +
+              `<div style="margin-top:2px;color:var(--muted)">• <b>免安装备选</b>：若只需按集号批量合并导出原视频，可直接授权该剧视频素材目录。</div>` +
+              `<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">` +
+              `<a id="btn-jy-enc-dl-helper" class="jy-helper-dl-btn primary" href="./downloads/jyedit-bridge-helper.zip" download="jyedit-bridge-helper.zip">⬇️ 下载剪映导出助手（驱动剪映直出）</a>` +
+              (supportsBrowserDirExport()
+                ? `<button type="button" id="btn-jy-enc-auth-ext">📂 或授权原视频目录按集号直出（免安装）</button>`
+                : `<button type="button" id="btn-jy-open-drama-enc">📂 打开短剧视频文件夹直出</button>`) +
+              `</div>`;
+            revealJyResultBox();
+            const dlEnc = document.getElementById("btn-jy-enc-dl-helper");
+            if (dlEnc) {
+              dlEnc.onclick = () => {
+                showOsd(isWin
+                  ? "⬇️ 已开始下载助手包：解压后双击「Windows一键安装并启动.bat」，再点「🔄 检测桥接」"
+                  : "⬇️ 已开始下载助手包：解压后双击「macOS一键安装并启动.command」，再点「🔄 检测桥接」");
+              };
+            }
+            const btnEncAuthExt = document.getElementById("btn-jy-enc-auth-ext");
+            if (btnEncAuthExt) {
+              btnEncAuthExt.onclick = async () => {
+                try {
+                  const mediaHandle = await window.showDirectoryPicker({ mode: "read" });
+                  if (!mediaHandle) return;
+                  browserRenderMediaDirHandle = mediaHandle;
+                  await saveExternalMediaDirHandle(mediaHandle);
+                  jyResultBoxEl.className = "jy-result-box";
+                  jyResultBoxEl.textContent = `⏳ 正在索引「${mediaHandle.name}」内的视频素材...`;
+                  browserRenderMediaIndex = await indexDirectoryMediaFiles(mediaHandle, { maxDepth: 6, maxFiles: 8000 });
+                  syncRenderMediaDirRowVisibility();
+                  const recheck = await preflightLocalDraftTimelines({
+                    rootDirHandle: rootHandle,
+                    projectName: projName,
+                    timelines: chosenTls,
+                    fallbackDataEpisodes: DATA,
+                    getFilteredEpisodeClipsFn: getFilteredEpisodeClips,
+                    externalMediaDirHandle: mediaHandle,
+                    cachedExtIndex: browserRenderMediaIndex
+                  });
+                  if (!recheck.ready) {
+                    jyResultBoxEl.className = "jy-result-box err";
+                    jyResultBoxEl.textContent = `⚠️ 在「${mediaHandle.name}」中未匹配到与所选时间线同集号（如 EP35/第35集）的视频，请确认选中的是该剧原视频目录，或下载剪映导出助手驱动本机剪映导出。`;
+                    return;
+                  }
+                  const label = `已按集号匹配「${mediaHandle.name}」（共 ${browserRenderMediaIndex.fileCount} 个视频）`;
+                  showOsd(`✅ ${label}`);
+                  await launchRenderWithOutputPicker(browserRenderMediaIndex, recheck.projIndex, {
+                    allowReuse: true,
+                    fromSingleClick: false,
+                    readyLabel: label
+                  });
+                } catch (e) {
+                  if (e && e.name === "AbortError") return;
+                  showOsd(`⚠️ ${(e && e.message) || e}`);
+                }
+              };
+            }
+            const btnEnc = document.getElementById("btn-jy-open-drama-enc");
+            if (btnEnc) {
+              btnEnc.onclick = () => {
+                closeJianyingModal();
+                openFolderDialog();
+              };
+            }
+          }
+          return;
+        }
+      } else if (jyResultBoxEl) {
+        jyResultBoxEl.hidden = true;
+      }
+
+      await launchRenderWithOutputPicker(preflight && preflight.extIndex, preflight && preflight.projIndex, {
+        allowReuse: true,
+        fromSingleClick: true,
+        readyLabel: "草稿素材检查通过"
+      });
       return;
     }
 

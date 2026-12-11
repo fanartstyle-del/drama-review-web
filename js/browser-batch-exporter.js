@@ -868,6 +868,33 @@ async function readDraftJsonCandidate(projHandle, timelineId) {
   return { parsed: null, encrypted: sawEncrypted };
 }
 
+async function findExternalMediaClipsByEpisodeNumber(extIndex, timelineName) {
+  if (!extIndex || !extIndex.byRelPath || !extIndex.byRelPath.size) return [];
+  const epNum = normalizeEpisodeNum(timelineName);
+  if (!epNum) return [];
+  const dirRe = new RegExp(`^(?:ep|e|episode|第)?0*${epNum}(?:集)?$`, "i");
+  const fileRe = new RegExp(`(?:^|[^0-9])(?:ep|e|第)0*${epNum}(?:集|[^0-9]|$)`, "i");
+  const matched = [];
+  for (const [relPath, fh] of extIndex.byRelPath.entries()) {
+    const segs = relPath.split("/").filter(Boolean);
+    const fname = segs.pop() || "";
+    const parentHit = segs.some((seg) => dirRe.test(seg));
+    const fileHit = fileRe.test(fname);
+    if (parentHit || fileHit) {
+      matched.push({ relPath, fh });
+    }
+  }
+  matched.sort((a, b) => a.relPath.localeCompare(b.relPath, undefined, { numeric: true }));
+  const clips = [];
+  for (const m of matched) {
+    try {
+      const f = await m.fh.getFile();
+      if (f) clips.push({ file: f, inSec: 0, outSec: undefined, durationSec: 5, cues: [] });
+    } catch (_e) {}
+  }
+  return clips;
+}
+
 export async function extractLocalDraftEpisodeClips(
   rootDirHandle,
   projectName,
@@ -916,6 +943,10 @@ export async function extractLocalDraftEpisodeClips(
 
   let encryptedDraft = false;
   const missingPaths = [];
+  let resolvedExtIndex = cachedExtIndex || null;
+  if (!resolvedExtIndex && externalMediaDirHandle) {
+    resolvedExtIndex = await indexDirectoryMediaFiles(externalMediaDirHandle, { maxDepth: 6, maxFiles: 8000 });
+  }
 
   if (rootDirHandle && projectName) {
     try {
@@ -941,10 +972,7 @@ export async function extractLocalDraftEpisodeClips(
 
           if (orderedVidSegs.length) {
             const projIndex = cachedProjectIndex || await indexDirectoryMediaFiles(projHandle, { maxDepth: 4, maxFiles: 3000 });
-            let extIndex = cachedExtIndex;
-            if (!extIndex && externalMediaDirHandle) {
-              extIndex = await indexDirectoryMediaFiles(externalMediaDirHandle, { maxDepth: 6, maxFiles: 8000 });
-            }
+            const extIndex = resolvedExtIndex;
 
             const textById = new Map(texts.map((t) => [t.id, t]));
             const allCues = [];
@@ -1034,6 +1062,20 @@ export async function extractLocalDraftEpisodeClips(
       suggestedRootHint: "",
       errorHint: ""
     };
+  }
+
+  if (resolvedExtIndex) {
+    const extEpClips = await findExternalMediaClipsByEpisodeNumber(resolvedExtIndex, timelineName);
+    if (extEpClips.length) {
+      return {
+        clips: extEpClips,
+        source: "external_episode_number_match",
+        encryptedDraft,
+        missingPaths,
+        suggestedRootHint: "",
+        errorHint: ""
+      };
+    }
   }
 
   const suggestedRootHint = inferCommonParentDirHint(missingPaths);

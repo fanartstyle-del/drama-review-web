@@ -2700,9 +2700,29 @@ mark.search-mark {
 #btn-jy-render-pick-media-dir,
 #btn-jy-apply-draft-root,
 #btn-jy-reset-draft-root,
-#btn-jy-apply-bridge-url {
+#btn-jy-apply-bridge-url,
+.jy-helper-dl-btn {
   white-space: nowrap;
   flex-shrink: 0;
+}
+.jy-helper-dl-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 10px;
+  border-radius: 7px;
+  border: 1px solid rgba(56, 189, 248, 0.55);
+  background: rgba(14, 165, 233, 0.16);
+  color: #7dd3fc;
+  font-size: 12px;
+  font-weight: 600;
+  text-decoration: none;
+  cursor: pointer;
+}
+.jy-helper-dl-btn:hover {
+  background: rgba(14, 165, 233, 0.28);
+  border-color: #38bdf8;
+  color: #e0f2fe;
 }
 #jy-render-project,
 #jy-project-select {

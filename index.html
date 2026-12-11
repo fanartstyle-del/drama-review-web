@@ -7,7 +7,7 @@
 <title>短剧实时听译审片台 · 纯浏览器网页版</title>
 <link rel="icon" type="image/svg+xml" href="./icon.svg">
 <link rel="manifest" href="./manifest.json">
-<link rel="stylesheet" href="./styles.css?v=7.9">
+<link rel="stylesheet" href="./styles.css?v=8.0">
 </head>
 <body>
 <div id="drama-review-app">
@@ -606,6 +606,7 @@
         <span id="jy-conn-sub" class="jy-banner-sub">所有用户均可直接在「批量导出成片」合成落盘，或点右侧「📂 选本地草稿目录」直连剪映工程 / 导出离线交接包。</span>
       </div>
       <div class="jy-banner-actions">
+        <a id="btn-jy-download-helper" class="jy-helper-dl-btn" href="./downloads/jyedit-bridge-helper.zip" download="jyedit-bridge-helper.zip" title="下载剪映 12.0 本地导出助手（支持 Windows / macOS 一键驱动剪映批量导出加密草稿）">⬇️ 下载剪映导出助手</a>
         <button type="button" id="btn-jy-pick-local-dir" title="授权浏览器连接本机剪映草稿目录（Windows 常为 JianyingPro Drafts，Mac 为 com.lveditor.draft）">📂 选本地草稿目录</button>
         <button type="button" id="btn-jy-copy-cmd">📋 复制启动命令</button>
       </div>
@@ -1141,6 +1142,6 @@
   </div>
 </div>
 
-<script type="module" src="./js/app.js?v=7.9"></script>
+<script type="module" src="./js/app.js?v=8.0"></script>
 </body>
 </html>
