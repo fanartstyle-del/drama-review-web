@@ -6,42 +6,24 @@ import {
 } from "./battle-auth.js";
 import { sfx } from "./battle-sfx.js";
 import { createBattleNet } from "./battle-net.js";
+import { createBattleSocial } from "./battle-social.js";
 import { SOLO_GAMES } from "./games-solo.js";
 import { MP_GAMES } from "./games-mp.js";
 
-const PROFILE_KEY = "drama_battle_profile_v1";
 const BEST_KEY_PREFIX = "drama_battle_best_v1_";
 
 const GAMES_CATALOG = [
   { id: "suika", name: "合成大西瓜", icon: "🍉", cats: ["solo"], mp: false, maxPlayers: 1, desc: "物理碰撞圆滚滚水果合成终极大西瓜，极度解压上头！" },
   { id: "g2048", name: "2048 经典滑动", icon: "🔢", cats: ["solo", "puzzle"], mp: false, maxPlayers: 1, desc: "滑动方块加倍合成 2048，支持手势触屏与单步撤销。" },
   { id: "minesweeper", name: "经典扫雷 Pro", icon: "💣", cats: ["solo", "puzzle"], mp: false, maxPlayers: 1, desc: "初/中/高级棋盘切换，首击安全区+插旗模式+快捷扫周围。" },
-  { id: "flappy", name: "像素飞鸟冲刺", icon: "🐦", cats: ["solo", "mp"], mp: true, maxPlayers: 2, desc: "极简霓虹飞鸟穿管挑战，支持本站玩家同场计分 PK！" },
+  { id: "flappy", name: "像素飞鸟冲刺", icon: "🐦", cats: ["solo", "mp"], mp: true, maxPlayers: 2, desc: "极简霓虹飞鸟穿管挑战，支持虚拟局域网玩家同场计分 PK！" },
   { id: "tetris", name: "俄罗斯方块对战", icon: "🧱", cats: ["solo", "mp", "puzzle"], mp: true, maxPlayers: 2, desc: "7-Bag + 暂存(Hold) + 阴影落点，联机消2行以上给对手送垃圾行！" },
   { id: "snake", name: "贪吃蛇大作战", icon: "🐍", cats: ["mp"], mp: true, maxPlayers: 2, desc: "吃黄金果加速冲刺，可离线对抗 AI 蛇，或联机双蛇抢食对决！" },
-  { id: "gomoku", name: "五子棋对决", icon: "⚫", cats: ["mp", "puzzle"], mp: true, maxPlayers: 2, desc: "15×15 经典木纹棋盘，内置攻防评分 AI，也可本站 1v1 联机对弈。" },
-  { id: "pong", name: "霓虹光速弹球", icon: "🏓", cats: ["mp"], mp: true, maxPlayers: 2, desc: "三档 AI 守门 + 本站玩家实时双拍光速对轰，7 分定胜负！" },
+  { id: "gomoku", name: "五子棋对决", icon: "⚫", cats: ["mp", "puzzle"], mp: true, maxPlayers: 2, desc: "15×15 经典木纹棋盘，内置攻防评分 AI，也可跨网 1v1 联机对弈。" },
+  { id: "pong", name: "霓虹光速弹球", icon: "🏓", cats: ["mp"], mp: true, maxPlayers: 2, desc: "三档 AI 守门 + 实时双拍光速对轰，7 分定胜负！" },
   { id: "connect4", name: "超级四子棋", icon: "🔴", cats: ["mp", "puzzle"], mp: true, maxPlayers: 2, desc: "7×6 立体重力四连棋，搭载 Alpha-Beta 策略 AI 与双人联机。" },
   { id: "reflex", name: "极速反应抢点", icon: "🎯", cats: ["mp"], mp: true, maxPlayers: 2, desc: "10 轮毫秒反应靶心抢点，避开红色陷阱，联机同屏比谁手更快！" }
 ];
-
-function loadProfile() {
-  try {
-    const raw = JSON.parse(localStorage.getItem(PROFILE_KEY) || "{}");
-    return {
-      nick: String(raw.nick || "").trim() || `战士${Math.floor(100 + Math.random() * 899)}`,
-      avatar: raw.avatar || "⚡"
-    };
-  } catch (_e) {
-    return { nick: `战士${Math.floor(100 + Math.random() * 899)}`, avatar: "⚡" };
-  }
-}
-
-function saveProfile(p) {
-  try {
-    localStorage.setItem(PROFILE_KEY, JSON.stringify(p));
-  } catch (_e) {}
-}
 
 function getBestScore(gameId) {
   try {
@@ -54,29 +36,50 @@ function getBestScore(gameId) {
 function setBestScore(gameId, score) {
   const prev = getBestScore(gameId);
   if (score > prev) {
-    try {
-      localStorage.setItem(BEST_KEY_PREFIX + gameId, String(score));
-    } catch (_e) {}
+    try { localStorage.setItem(BEST_KEY_PREFIX + gameId, String(score)); } catch (_e) {}
     return score;
   }
   return prev;
 }
 
-let profile = loadProfile();
+function escHtml(s) {
+  return String(s || "").replace(/[&<>"]/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;" }[ch]));
+}
+
+function gameLabel(gid) {
+  const g = GAMES_CATALOG.find((x) => x.id === gid);
+  return g ? `${g.icon} ${g.name}` : gid;
+}
+
 let net = null;
+let social = null;
 let activeCat = "all";
 let currentGameId = "";
 let activeInstance = null;
+let activeSocialTab = "friends";
+let activeDmPeerLower = "";
+let netStarted = false;
 
-// DOM elements
+// Screen DOM
 const lockScreenEl = document.getElementById("battle-lock-screen");
 const lockInputEl = document.getElementById("lock-pass-input");
 const lockErrEl = document.getElementById("lock-pass-error");
-const battleAppEl = document.getElementById("battle-app");
 
+const authScreenEl = document.getElementById("battle-auth-screen");
+const authTabLoginEl = document.getElementById("auth-tab-login");
+const authTabRegEl = document.getElementById("auth-tab-register");
+const authLoginPaneEl = document.getElementById("auth-login-pane");
+const authRegPaneEl = document.getElementById("auth-register-pane");
+const authErrEl = document.getElementById("auth-error");
+
+const battleAppEl = document.getElementById("battle-app");
+const memberPillEl = document.getElementById("battle-member-pill");
 const netPillEl = document.getElementById("battle-net-pill");
 const onlineCountEl = document.getElementById("battle-online-count");
+const socialBadgeEl = document.getElementById("social-unread-badge");
+
 const lobbyViewEl = document.getElementById("battle-lobby-view");
+const lobbyOnlineListEl = document.getElementById("lobby-online-list");
 const stageViewEl = document.getElementById("battle-stage-view");
 const btnLobbyBackEl = document.getElementById("btn-lobby-back");
 const gameGridEl = document.getElementById("battle-game-grid");
@@ -100,14 +103,27 @@ const mpUsersCountEl = document.getElementById("mp-users-count");
 const mpOnlineUsersEl = document.getElementById("mp-online-users");
 const mpChatLogEl = document.getElementById("mp-chat-log");
 
+const socialModalEl = document.getElementById("battle-social-modal");
+const friendSearchInputEl = document.getElementById("friend-search-input");
+const friendReqNoteEl = document.getElementById("friend-req-note");
+const dmInputEl = document.getElementById("dm-input");
+const btnDmSendEl = document.getElementById("btn-dm-send");
+const btnDmInviteRoomEl = document.getElementById("btn-dm-invite-room");
+
 const settingsModalEl = document.getElementById("battle-settings-modal");
+const setMemberInfoEl = document.getElementById("set-member-info");
 const setNickEl = document.getElementById("set-nick-input");
 const setAvatarEl = document.getElementById("set-avatar-select");
 const setSfxEl = document.getElementById("set-sfx-toggle");
-const setPassMsgEl = document.getElementById("set-pass-msg");
+const toastEl = document.getElementById("battle-toast");
 
-function escHtml(s) {
-  return String(s || "").replace(/[&<>"]/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;" }[ch]));
+let toastTimer = null;
+function showToast(text) {
+  if (!toastEl) return;
+  toastEl.textContent = text;
+  toastEl.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { toastEl.hidden = true; }, 2600);
 }
 
 function appendChatLine(msg) {
@@ -115,6 +131,29 @@ function appendChatLine(msg) {
   row.innerHTML = `<span style="color:#7dd3fc">${escHtml(msg.avatar || "")} ${escHtml(msg.fromNick || "玩家")}</span>: ${escHtml(msg.text || "")}`;
   mpChatLogEl.appendChild(row);
   mpChatLogEl.scrollTop = mpChatLogEl.scrollHeight;
+}
+
+function describeUserLoc(u, roomsMap) {
+  if (u.roomId && roomsMap.has(u.roomId)) {
+    const r = roomsMap.get(u.roomId);
+    return `${gameLabel(r.gameId)} · 房号 ${r.code} (${r.players?.length || 1}/${r.maxPlayers})`;
+  }
+  if (u.roomId) return `${gameLabel(u.gameId || "")} · 房号 ${u.roomId}`;
+  if (u.gameId) return `正在玩 ${gameLabel(u.gameId)}`;
+  return "大厅逛街中";
+}
+
+async function quickJumpToRoom(code, gameId) {
+  try {
+    if (gameId && currentGameId !== gameId) {
+      await openGame(gameId);
+    }
+    await net.joinRoom(code, gameId, false);
+    sfx.play("score");
+    showToast(`⚡ 已加入房间 ${code}`);
+  } catch (err) {
+    showToast("❌ " + err.message);
+  }
 }
 
 function renderLobby() {
@@ -129,7 +168,7 @@ function renderLobby() {
       <div class="gc-top">
         <span class="gc-icon">${g.icon}</span>
         <div class="gc-tags">
-          ${g.mp ? `<span class="gc-tag mp">⚔️ 支持本站联机</span>` : `<span class="gc-tag">🔥 离线单人</span>`}
+          ${g.mp ? `<span class="gc-tag mp">⚔️ 虚拟局域网联机</span>` : `<span class="gc-tag">🔥 离线单人</span>`}
         </div>
       </div>
       <div class="gc-title">${escHtml(g.name)}</div>
@@ -145,44 +184,84 @@ function renderLobby() {
 }
 
 function renderPresence(pres) {
-  const count = pres?.onlineCount || 1;
-  onlineCountEl.textContent = `本站在线 ${count} 人`;
+  const users = pres?.users || [];
+  const rooms = pres?.rooms || [];
+  const roomsMap = new Map(rooms.map((r) => [r.code, r]));
+  const count = pres?.onlineCount || users.length || 1;
+  onlineCountEl.textContent = `虚拟局域网在线 ${count} 人`;
   mpUsersCountEl.textContent = String(count);
 
-  mpOnlineUsersEl.innerHTML = "";
   const me = net?.getMe();
-  for (const u of pres?.users || []) {
-    const r = document.createElement("div");
-    r.className = "mp-user-row";
-    const gameName = GAMES_CATALOG.find((x) => x.id === u.gameId)?.name || "大厅挑选中";
-    r.innerHTML = `<span>${escHtml(u.avatar)} ${escHtml(u.nick)}${me && u.id === me.id ? " (我)" : ""}</span><span>${escHtml(gameName)}</span>`;
-    mpOnlineUsersEl.appendChild(r);
+
+  // Lobby live status strip (shows username, game & room + 1-click join)
+  if (lobbyOnlineListEl) {
+    lobbyOnlineListEl.innerHTML = "";
+    for (const u of users) {
+      const chip = document.createElement("div");
+      chip.className = "os-user-chip";
+      const isMe = me && u.id === me.id;
+      const roomObj = u.roomId ? roomsMap.get(u.roomId) : null;
+      const canJoin = !isMe && roomObj && (roomObj.players?.length || 0) < roomObj.maxPlayers;
+      chip.innerHTML = `
+        <span>${escHtml(u.avatar)} <b>${escHtml(u.nick)}</b>${u.username ? ` <small style="color:var(--muted)">@${escHtml(u.username)}</small>` : ""}${isMe ? " (我)" : ""}</span>
+        <span class="os-loc">${escHtml(describeUserLoc(u, roomsMap))}</span>
+      `;
+      if (canJoin) {
+        const jBtn = document.createElement("button");
+        jBtn.type = "button";
+        jBtn.className = "mini-join-btn";
+        jBtn.textContent = "加入";
+        jBtn.onclick = () => quickJumpToRoom(roomObj.code, roomObj.gameId);
+        chip.appendChild(jBtn);
+      }
+      lobbyOnlineListEl.appendChild(chip);
+    }
   }
 
-  const rooms = (pres?.rooms || []).filter((r) => r.players.length < r.maxPlayers);
-  if (rooms.length > 0) {
+  // Stage right-hand online players list
+  mpOnlineUsersEl.innerHTML = "";
+  for (const u of users) {
+    const isMe = me && u.id === me.id;
+    const roomObj = u.roomId ? roomsMap.get(u.roomId) : null;
+    const canJoin = !isMe && roomObj && (roomObj.players?.length || 0) < roomObj.maxPlayers;
+    const row = document.createElement("div");
+    row.className = "mp-user-row";
+    row.innerHTML = `
+      <div class="mp-user-meta">
+        <span>${escHtml(u.avatar)} <b>${escHtml(u.nick)}</b>${isMe ? " (我)" : ""}</span>
+        <span class="mp-user-sub">${escHtml(describeUserLoc(u, roomsMap))}</span>
+      </div>
+    `;
+    if (canJoin) {
+      const jb = document.createElement("button");
+      jb.type = "button";
+      jb.className = "mini-join-btn";
+      jb.textContent = "加入";
+      jb.onclick = () => quickJumpToRoom(roomObj.code, roomObj.gameId);
+      row.appendChild(jb);
+    }
+    mpOnlineUsersEl.appendChild(row);
+  }
+
+  // Lobby open rooms bar
+  const openRooms = rooms.filter((r) => (r.players?.length || 0) < r.maxPlayers);
+  if (openRooms.length > 0) {
     openRoomsBarEl.hidden = false;
     openRoomsListEl.innerHTML = "";
-    for (const rm of rooms) {
+    for (const rm of openRooms) {
       const g = GAMES_CATALOG.find((x) => x.id === rm.gameId);
       const chip = document.createElement("button");
       chip.type = "button";
       chip.className = "or-chip";
-      chip.textContent = `${g?.icon || "🎮"} ${g?.name || rm.gameId} · 房号 ${rm.code} (${rm.players.length}/${rm.maxPlayers}) 点此加入`;
-      chip.onclick = async () => {
-        try {
-          if (currentGameId !== rm.gameId) await openGame(rm.gameId);
-          await net.joinRoom(rm.code);
-          sfx.play("score");
-        } catch (err) {
-          alert(err.message);
-        }
-      };
+      chip.textContent = `${g?.icon || "🎮"} ${g?.name || rm.gameId} · 房号 ${rm.code} (${rm.players.length}/${rm.maxPlayers}) 点击空降加入`;
+      chip.onclick = () => quickJumpToRoom(rm.code, rm.gameId);
       openRoomsListEl.appendChild(chip);
     }
   } else {
     openRoomsBarEl.hidden = true;
   }
+
+  if (!socialModalEl.hidden) renderSocialModal();
 }
 
 function renderRoomState(room) {
@@ -266,55 +345,361 @@ function backToLobby() {
   renderLobby();
 }
 
-async function startBoot() {
+// ===== Social Modal Rendering =====
+function updateSocialBadges() {
+  if (!social) return;
+  const { reqCount, unreadDm, total } = social.getTotalBadges();
+  const friends = social.getFriends();
+  document.getElementById("stab-friends-cnt").textContent = String(friends.length);
+  document.getElementById("stab-req-cnt").textContent = String(reqCount);
+  document.getElementById("stab-dm-cnt").textContent = String(unreadDm);
+  if (total > 0) {
+    socialBadgeEl.textContent = String(total);
+    socialBadgeEl.hidden = false;
+  } else {
+    socialBadgeEl.hidden = true;
+  }
+}
+
+function renderSocialModal() {
+  if (!social) return;
+  updateSocialBadges();
+  const friends = social.getFriends();
+  const roomsMap = new Map((net?.getPresence()?.rooms || []).map((r) => [r.code, r]));
+
+  // Tab switch visibility
+  document.querySelectorAll("#social-tabs .cat-btn").forEach((b) => b.classList.toggle("active", b.dataset.stab === activeSocialTab));
+  document.getElementById("social-pane-friends").hidden = activeSocialTab !== "friends";
+  document.getElementById("social-pane-search").hidden = activeSocialTab !== "search";
+  document.getElementById("social-pane-chat").hidden = activeSocialTab !== "chat";
+
+  // 1. Friends list
+  const flEl = document.getElementById("friends-list-wrap");
+  flEl.innerHTML = "";
+  if (friends.length === 0) {
+    flEl.innerHTML = `<div class="b-muted" style="padding:18px;text-align:center">暂无好友 · 切换到「➕ 搜索加好友 & 审批」搜用户名加好友吧！</div>`;
+  } else {
+    for (const f of friends) {
+      const row = document.createElement("div");
+      row.className = "social-item";
+      const statusText = f.online
+        ? `🟢 在线 · ${describeUserLoc(f.online, roomsMap)}`
+        : "⚪ 当前离线（可发送离线留言）";
+      row.innerHTML = `
+        <div class="social-item-info">
+          <span>${escHtml(f.avatar)} <b>${escHtml(f.nick)}</b> <small style="color:var(--muted)">@${escHtml(f.username)}</small>${f.unread > 0 ? ` <span class="badge-dot">${f.unread}</span>` : ""}</span>
+          <span class="social-item-sub">${escHtml(statusText)}</span>
+        </div>
+      `;
+      const acts = document.createElement("div");
+      acts.className = "social-item-actions";
+
+      const chatBtn = document.createElement("button");
+      chatBtn.className = "primary";
+      chatBtn.textContent = "💬 私聊";
+      chatBtn.onclick = () => {
+        activeDmPeerLower = f.userLower;
+        activeSocialTab = "chat";
+        social.markChatRead(f.username);
+        renderSocialModal();
+      };
+      acts.appendChild(chatBtn);
+
+      if (f.online?.roomId && roomsMap.has(f.online.roomId)) {
+        const rm = roomsMap.get(f.online.roomId);
+        const joinBtn = document.createElement("button");
+        joinBtn.textContent = "🎮 进TA房";
+        joinBtn.onclick = async () => {
+          socialModalEl.hidden = true;
+          await quickJumpToRoom(rm.code, rm.gameId);
+        };
+        acts.appendChild(joinBtn);
+      }
+
+      if (net?.getRoom()) {
+        const invBtn = document.createElement("button");
+        invBtn.textContent = "✉️ 邀战";
+        invBtn.onclick = () => {
+          const r = net.getRoom();
+          social.sendDirectMessage(f.username, "", { code: r.code, gameId: r.gameId, gameName: gameLabel(r.gameId) });
+          showToast(`✉️ 已向 ${f.nick} 发送房号 ${r.code} 邀请！`);
+        };
+        acts.appendChild(invBtn);
+      }
+
+      const delBtn = document.createElement("button");
+      delBtn.className = "btn-danger-ghost";
+      delBtn.textContent = "删除";
+      delBtn.onclick = () => social.removeFriend(f.username);
+      acts.appendChild(delBtn);
+
+      row.appendChild(acts);
+      flEl.appendChild(row);
+    }
+  }
+
+  // 2. Search & Requests
+  const q = friendSearchInputEl.value;
+  const searchRes = social.searchMembers(q);
+  const resEl = document.getElementById("friend-search-results");
+  resEl.innerHTML = "";
+  if (searchRes.length === 0) {
+    resEl.innerHTML = `<div class="b-muted" style="padding:10px">未搜到匹配的会员</div>`;
+  } else {
+    for (const m of searchRes) {
+      const row = document.createElement("div");
+      row.className = "social-item";
+      row.innerHTML = `
+        <div class="social-item-info">
+          <span>${escHtml(m.avatar)} <b>${escHtml(m.nick)}</b> <small>@${escHtml(m.username)}</small></span>
+          <span class="social-item-sub">${m.online ? `🟢 在线 · ${describeUserLoc(m.online, roomsMap)}` : "⚪ 离线会员"}</span>
+        </div>
+      `;
+      const acts = document.createElement("div");
+      acts.className = "social-item-actions";
+      const btn = document.createElement("button");
+      if (m.isFriend) {
+        btn.textContent = "✓ 已是好友";
+        btn.disabled = true;
+      } else if (m.isIncoming) {
+        btn.className = "primary";
+        btn.textContent = "✓ 同意申请";
+        btn.onclick = () => {
+          social.respondFriendRequest(m.username, true);
+          showToast(`🎉 已与 ${m.nick} 成为好友！`);
+        };
+      } else if (m.isSent) {
+        btn.textContent = "⏳ 已申请";
+        btn.disabled = true;
+      } else {
+        btn.className = "primary";
+        btn.textContent = "+ 加好友";
+        btn.onclick = () => {
+          try {
+            social.sendFriendRequest(m.username, friendReqNoteEl.value);
+            showToast(`📩 已向 ${m.username} 发送好友申请，等待对方同意`);
+          } catch (err) {
+            showToast("❌ " + err.message);
+          }
+        };
+      }
+      acts.appendChild(btn);
+      row.appendChild(acts);
+      resEl.appendChild(row);
+    }
+  }
+
+  const inReqs = social.getIncomingRequests();
+  const inEl = document.getElementById("friend-incoming-list");
+  inEl.innerHTML = "";
+  if (inReqs.length === 0) {
+    inEl.innerHTML = `<div class="b-muted">暂无待审批的好友申请</div>`;
+  } else {
+    for (const rq of inReqs) {
+      const row = document.createElement("div");
+      row.className = "social-item";
+      row.innerHTML = `
+        <div class="social-item-info">
+          <span>${escHtml(rq.fromAvatar)} <b>${escHtml(rq.fromNick)}</b> <small>@${escHtml(rq.fromUsername)}</small></span>
+          <span class="social-item-sub">${escHtml(rq.note)}</span>
+        </div>
+      `;
+      const acts = document.createElement("div");
+      acts.className = "social-item-actions";
+      const okB = document.createElement("button");
+      okB.className = "primary";
+      okB.textContent = "✅ 同意";
+      okB.onclick = () => {
+        social.respondFriendRequest(rq.fromUsername, true);
+        showToast(`🎉 已同意 ${rq.fromNick} 的好友申请！`);
+      };
+      const noB = document.createElement("button");
+      noB.className = "btn-danger-ghost";
+      noB.textContent = "✖ 拒绝";
+      noB.onclick = () => social.respondFriendRequest(rq.fromUsername, false);
+      acts.append(okB, noB);
+      row.appendChild(acts);
+      inEl.appendChild(row);
+    }
+  }
+
+  const sentReqs = social.getSentRequests();
+  const sentEl = document.getElementById("friend-sent-list");
+  sentEl.innerHTML = "";
+  if (sentReqs.length === 0) {
+    sentEl.innerHTML = `<div class="b-muted">暂无等待对方确认的申请</div>`;
+  } else {
+    for (const sr of sentReqs) {
+      const d = document.createElement("div");
+      d.className = "social-item-sub";
+      d.textContent = `⏳ 等待 @${sr.targetUsername} 同意（${sr.note}）`;
+      sentEl.appendChild(d);
+    }
+  }
+
+  // 3. 1v1 DM chat pane
+  const peerListEl = document.getElementById("dm-peer-list");
+  peerListEl.innerHTML = "";
+  if (friends.length === 0) {
+    peerListEl.innerHTML = `<div class="b-muted" style="padding:8px">先添加好友即可私聊</div>`;
+    dmInputEl.disabled = true;
+    btnDmSendEl.disabled = true;
+    btnDmInviteRoomEl.hidden = true;
+    document.getElementById("dm-messages").innerHTML = "";
+    document.getElementById("dm-active-peer").textContent = "暂无可聊天好友";
+  } else {
+    if (!activeDmPeerLower || !friends.some((f) => f.userLower === activeDmPeerLower)) {
+      activeDmPeerLower = friends[0].userLower;
+    }
+    const activeFriend = friends.find((f) => f.userLower === activeDmPeerLower);
+    for (const f of friends) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "dm-peer-btn" + (f.userLower === activeDmPeerLower ? " active" : "");
+      btn.innerHTML = `<span>${escHtml(f.avatar)} ${escHtml(f.nick)}</span>${f.unread > 0 ? `<span class="badge-dot">${f.unread}</span>` : `<span style="font-size:10px">${f.online ? "🟢" : "⚪"}</span>`}`;
+      btn.onclick = () => {
+        activeDmPeerLower = f.userLower;
+        social.markChatRead(f.username);
+        renderSocialModal();
+      };
+      peerListEl.appendChild(btn);
+    }
+
+    if (activeFriend) {
+      social.markChatRead(activeFriend.username);
+      document.getElementById("dm-active-peer").textContent = `${activeFriend.avatar} 与 ${activeFriend.nick} (@${activeFriend.username}) 私聊中`;
+      dmInputEl.disabled = false;
+      btnDmSendEl.disabled = false;
+      btnDmInviteRoomEl.hidden = !net?.getRoom();
+
+      const msgs = social.getMessages(activeFriend.username);
+      const dmBoxEl = document.getElementById("dm-messages");
+      dmBoxEl.innerHTML = "";
+      const myLower = social.getCurrentMember().username.toLowerCase();
+      if (msgs.length === 0) {
+        dmBoxEl.innerHTML = `<div class="b-muted" style="margin:auto">暂无聊天记录，打个招呼约局吧！</div>`;
+      } else {
+        for (const m of msgs) {
+          const isMine = m.from.toLowerCase() === myLower;
+          const b = document.createElement("div");
+          b.className = "dm-msg" + (isMine ? " mine" : "");
+          const tStr = new Date(m.ts || Date.now()).toLocaleTimeString("zh-CN", { hour12: false, hour: "2-digit", minute: "2-digit" });
+          b.innerHTML = `<div class="dm-msg-meta">${escHtml(m.fromNick)} · ${tStr}</div><div>${escHtml(m.text)}</div>`;
+          if (m.inviteRoom && m.inviteRoom.code) {
+            const joinInv = document.createElement("button");
+            joinInv.type = "button";
+            joinInv.className = "dm-invite-btn";
+            joinInv.textContent = `⚡ 一键加入「${m.inviteRoom.gameName}」房号 ${m.inviteRoom.code}`;
+            joinInv.onclick = async () => {
+              socialModalEl.hidden = true;
+              await quickJumpToRoom(m.inviteRoom.code, m.inviteRoom.gameId);
+            };
+            b.appendChild(joinInv);
+          }
+          dmBoxEl.appendChild(b);
+        }
+        dmBoxEl.scrollTop = dmBoxEl.scrollHeight;
+      }
+    }
+  }
+}
+
+// ===== Boot Flow (Passcode -> Member Auth -> Arcade & VLAN) =====
+function syncMemberHeader() {
+  const mem = social.getCurrentMember();
+  if (!mem) return;
+  memberPillEl.textContent = `${mem.avatar} ${mem.nick} (@${mem.username})`;
+  setMemberInfoEl.textContent = `会员：${mem.avatar} ${mem.nick}（账号 @${mem.username}）`;
+  setNickEl.value = mem.nick;
+  setAvatarEl.value = mem.avatar;
+}
+
+async function enterArcadeWorkspace() {
+  const mem = social.getCurrentMember();
+  if (!mem) {
+    showAuthScreen();
+    return;
+  }
   lockScreenEl.hidden = true;
+  authScreenEl.hidden = true;
   battleAppEl.hidden = false;
 
-  setNickEl.value = profile.nick;
-  setAvatarEl.value = profile.avatar;
+  syncMemberHeader();
   setSfxEl.checked = sfx.isEnabled();
-
   renderLobby();
+  updateSocialBadges();
 
+  if (netStarted && net) {
+    net.updateProfile({ username: mem.username, nick: mem.nick, avatar: mem.avatar, gameId: currentGameId });
+    social.bindNet(net);
+    return;
+  }
+
+  netStarted = true;
   net = createBattleNet({
-    nick: profile.nick,
-    avatar: profile.avatar,
+    username: mem.username,
+    nick: mem.nick,
+    avatar: mem.avatar,
     onStatus: (st) => {
       netPillEl.textContent = st.connected ? `🟢 ${st.label}` : `🟡 ${st.label}`;
       netPillEl.classList.toggle("ok", !!st.connected);
-      mpModeTagEl.textContent = st.mode === "site-server" ? "本站服务器" : (st.mode === "p2p" ? "P2P直连" : "同源直连");
+      mpModeTagEl.textContent = st.mode === "vlan" ? "虚拟局域网" : (st.mode === "site-server" ? "本机服务器" : "离线/P2P");
     },
     onPresence: renderPresence,
-    onRoom: (room) => {
-      renderRoomState(room);
-    },
+    onRoom: renderRoomState,
     onStart: (info) => {
       if (info?.gameId && currentGameId !== info.gameId) {
-        openGame(info.gameId).then(() => {
-          activeInstance?.onNetStart?.(info.seed, info.room?.players || [], 0);
-        });
+        openGame(info.gameId).then(() => activeInstance?.onNetStart?.(info.seed, info.room?.players || [], 0));
       } else {
         activeInstance?.onNetStart?.(info.seed, info.room?.players || [], 0);
       }
       sfx.play("score");
     },
-    onAction: (msg) => {
-      activeInstance?.onNetAction?.(msg);
-    },
+    onAction: (msg) => activeInstance?.onNetAction?.(msg),
     onChat: appendChatLine
   });
 
+  social.bindNet(net);
   await net.connect();
 }
 
-// ===== Event Bindings =====
+function showAuthScreen() {
+  lockScreenEl.hidden = true;
+  battleAppEl.hidden = true;
+  authErrEl.hidden = true;
+  authScreenEl.hidden = false;
+  setTimeout(() => document.getElementById("login-username")?.focus(), 40);
+}
+
+function initSocialEngine() {
+  if (social) return;
+  social = createBattleSocial({
+    onChange: () => {
+      updateSocialBadges();
+      if (!socialModalEl.hidden) renderSocialModal();
+    },
+    onIncomingRequest: (req) => {
+      sfx.play("score");
+      showToast(`📩 收到 ${req.fromNick} (@${req.fromUsername}) 的好友申请，点击右上角「好友/聊天」审批！`);
+    },
+    onIncomingDm: (peerLower, msg) => {
+      sfx.play("click");
+      if (socialModalEl.hidden || activeSocialTab !== "chat" || activeDmPeerLower !== peerLower) {
+        showToast(`💬 ${msg.fromNick}: ${msg.text}`);
+      }
+    }
+  });
+}
+
+// ===== Gate & Auth Event Bindings =====
 function tryUnlockFromGate() {
-  const val = lockInputEl.value;
-  if (verifyBattlePass(val)) {
+  if (verifyBattlePass(lockInputEl.value)) {
     markBattleUnlocked();
     lockErrEl.hidden = true;
     sfx.play("score");
-    startBoot();
+    initSocialEngine();
+    if (social.getCurrentMember()) enterArcadeWorkspace();
+    else showAuthScreen();
   } else {
     lockErrEl.hidden = false;
     lockInputEl.select();
@@ -325,7 +710,66 @@ function tryUnlockFromGate() {
 document.getElementById("btn-lock-unlock").onclick = tryUnlockFromGate;
 lockInputEl.onkeydown = (e) => { if (e.key === "Enter") tryUnlockFromGate(); };
 document.getElementById("btn-lock-back-main").onclick = () => { window.location.href = "./index.html"; };
+document.getElementById("btn-auth-back-main").onclick = () => { window.location.href = "./index.html"; };
 
+authTabLoginEl.onclick = () => {
+  authTabLoginEl.classList.add("active");
+  authTabRegEl.classList.remove("active");
+  authLoginPaneEl.hidden = false;
+  authRegPaneEl.hidden = true;
+  authErrEl.hidden = true;
+};
+authTabRegEl.onclick = () => {
+  authTabRegEl.classList.add("active");
+  authTabLoginEl.classList.remove("active");
+  authRegPaneEl.hidden = false;
+  authLoginPaneEl.hidden = true;
+  authErrEl.hidden = true;
+};
+
+async function handleMemberLogin() {
+  try {
+    authErrEl.hidden = true;
+    await social.login({
+      username: document.getElementById("login-username").value,
+      password: document.getElementById("login-password").value
+    });
+    sfx.play("score");
+    enterArcadeWorkspace();
+  } catch (err) {
+    authErrEl.textContent = err.message;
+    authErrEl.hidden = false;
+    sfx.play("alarm");
+  }
+}
+
+async function handleMemberRegister() {
+  try {
+    authErrEl.hidden = true;
+    const p1 = document.getElementById("reg-password").value;
+    const p2 = document.getElementById("reg-password2").value;
+    if (p1 !== p2) throw new Error("两次输入的密码不一致");
+    await social.register({
+      username: document.getElementById("reg-username").value,
+      nick: document.getElementById("reg-nick").value,
+      avatar: document.getElementById("reg-avatar").value,
+      password: p1
+    });
+    sfx.play("win");
+    enterArcadeWorkspace();
+  } catch (err) {
+    authErrEl.textContent = err.message;
+    authErrEl.hidden = false;
+    sfx.play("alarm");
+  }
+}
+
+document.getElementById("btn-member-login").onclick = handleMemberLogin;
+document.getElementById("login-password").onkeydown = (e) => { if (e.key === "Enter") handleMemberLogin(); };
+document.getElementById("btn-member-register").onclick = handleMemberRegister;
+document.getElementById("reg-password2").onkeydown = (e) => { if (e.key === "Enter") handleMemberRegister(); };
+
+// ===== Lobby, Game & MP Events =====
 document.querySelectorAll("#lobby-cats .cat-btn").forEach((btn) => {
   btn.onclick = () => {
     activeCat = btn.dataset.cat || "all";
@@ -341,16 +785,15 @@ document.getElementById("btn-stage-restart").onclick = () => {
   sfx.play("click");
 };
 
-// Multiplayer actions
 document.getElementById("btn-mp-create").onclick = async () => {
   if (!currentGameId) return;
   try {
     const meta = GAMES_CATALOG.find((g) => g.id === currentGameId);
     const room = await net.createRoom(currentGameId, meta?.maxPlayers || 2);
-    appendChatLine({ avatar: "⚡", fromNick: "系统", text: `已创建联机房 ${room.code}，等待同站伙伴加入...` });
+    appendChatLine({ avatar: "⚡", fromNick: "系统", text: `已在虚拟局域网创建房号 ${room.code}，所有人均可看见并一键加入！` });
     sfx.play("score");
   } catch (err) {
-    alert(err.message);
+    showToast("❌ " + err.message);
   }
 };
 
@@ -361,27 +804,21 @@ document.getElementById("btn-mp-quick").onclick = async () => {
     appendChatLine({ avatar: "🎯", fromNick: "系统", text: `成功匹配进入房间 ${room.code}` });
     sfx.play("score");
   } catch (err) {
-    alert(err.message);
+    showToast("ℹ️ " + err.message);
   }
 };
 
 document.getElementById("btn-mp-join").onclick = async () => {
   const code = document.getElementById("mp-room-code-input").value.trim().toUpperCase();
   if (!code) return;
-  try {
-    const room = await net.joinRoom(code, currentGameId, false);
-    if (room.gameId && room.gameId !== currentGameId) await openGame(room.gameId);
-    sfx.play("score");
-  } catch (err) {
-    alert(err.message);
-  }
+  await quickJumpToRoom(code, "");
 };
 
 btnMpStartEl.onclick = async () => {
   try {
     await net.startRoom();
   } catch (err) {
-    alert(err.message);
+    showToast("❌ " + err.message);
   }
 };
 
@@ -389,25 +826,29 @@ document.getElementById("btn-mp-leave").onclick = async () => {
   await net.leaveRoom();
 };
 
-// P2P static fallback helpers
+document.getElementById("btn-mp-invite-friend").onclick = () => {
+  activeSocialTab = "friends";
+  socialModalEl.hidden = false;
+  renderSocialModal();
+};
+
+// P2P fallback
 const p2pTokenBoxEl = document.getElementById("p2p-token-box");
 const p2pStatusEl = document.getElementById("p2p-status");
 document.getElementById("btn-p2p-offer").onclick = async () => {
   try {
-    p2pStatusEl.textContent = "正在生成本网站 P2P 邀请码...";
-    const tok = await net.createP2POffer(currentGameId);
-    p2pTokenBoxEl.value = tok;
-    p2pStatusEl.textContent = "已生成！复制全部编码发给同样打开本网站的好友";
+    p2pStatusEl.textContent = "正在生成 P2P 邀请码...";
+    p2pTokenBoxEl.value = await net.createP2POffer(currentGameId);
+    p2pStatusEl.textContent = "已生成！复制全部编码发给好友";
   } catch (err) {
     p2pStatusEl.textContent = "失败: " + err.message;
   }
 };
 document.getElementById("btn-p2p-accept").onclick = async () => {
   try {
-    p2pStatusEl.textContent = "正在生成应答码...";
     const res = await net.acceptP2POffer(p2pTokenBoxEl.value);
     p2pTokenBoxEl.value = res.answerToken;
-    p2pStatusEl.textContent = "应答码已生成，发回给房主填入第 3 步即完成直连";
+    p2pStatusEl.textContent = "应答码已生成，发回给房主填入第 3 步";
   } catch (err) {
     p2pStatusEl.textContent = "错误: " + err.message;
   }
@@ -421,7 +862,6 @@ document.getElementById("btn-p2p-complete").onclick = async () => {
   }
 };
 
-// Chat
 async function sendChatNow() {
   const input = document.getElementById("mp-chat-input");
   const txt = input.value.trim();
@@ -432,29 +872,64 @@ async function sendChatNow() {
 document.getElementById("btn-mp-chat-send").onclick = sendChatNow;
 document.getElementById("mp-chat-input").onkeydown = (e) => { if (e.key === "Enter") sendChatNow(); };
 
-// Settings modal & Return to Main Page
-document.getElementById("btn-battle-settings").onclick = () => {
-  settingsModalEl.hidden = false;
+// ===== Social Modal Events =====
+document.getElementById("btn-open-social").onclick = () => {
+  socialModalEl.hidden = false;
+  renderSocialModal();
 };
-document.getElementById("btn-close-battle-settings").onclick = () => {
-  settingsModalEl.hidden = true;
+document.getElementById("btn-close-social").onclick = () => { socialModalEl.hidden = true; };
+socialModalEl.onclick = (e) => { if (e.target === socialModalEl) socialModalEl.hidden = true; };
+
+document.querySelectorAll("#social-tabs .cat-btn").forEach((btn) => {
+  btn.onclick = () => {
+    activeSocialTab = btn.dataset.stab || "friends";
+    renderSocialModal();
+  };
+});
+
+friendSearchInputEl.oninput = () => renderSocialModal();
+
+function sendCurrentDm() {
+  const friends = social.getFriends();
+  const activeFriend = friends.find((f) => f.userLower === activeDmPeerLower);
+  if (!activeFriend) return;
+  const txt = dmInputEl.value.trim();
+  if (!txt) return;
+  dmInputEl.value = "";
+  social.sendDirectMessage(activeFriend.username, txt);
+  sfx.play("click");
+}
+btnDmSendEl.onclick = sendCurrentDm;
+dmInputEl.onkeydown = (e) => { if (e.key === "Enter") sendCurrentDm(); };
+btnDmInviteRoomEl.onclick = () => {
+  const r = net?.getRoom();
+  const activeFriend = social.getFriends().find((f) => f.userLower === activeDmPeerLower);
+  if (!r || !activeFriend) return;
+  social.sendDirectMessage(activeFriend.username, "", { code: r.code, gameId: r.gameId, gameName: gameLabel(r.gameId) });
+  sfx.play("score");
 };
-settingsModalEl.onclick = (e) => {
-  if (e.target === settingsModalEl) settingsModalEl.hidden = true;
-};
+
+// ===== Settings Modal & Return to Main =====
+document.getElementById("btn-battle-settings").onclick = () => { settingsModalEl.hidden = false; };
+document.getElementById("btn-close-battle-settings").onclick = () => { settingsModalEl.hidden = true; };
+settingsModalEl.onclick = (e) => { if (e.target === settingsModalEl) settingsModalEl.hidden = true; };
 
 document.getElementById("btn-back-main").onclick = () => {
   net?.destroy();
   window.location.href = "./index.html";
 };
 
-document.getElementById("btn-save-profile").onclick = () => {
-  profile.nick = setNickEl.value.trim().slice(0, 16) || profile.nick;
-  profile.avatar = setAvatarEl.value || "⚡";
-  saveProfile(profile);
-  net?.updateProfile({ nick: profile.nick, avatar: profile.avatar });
-  sfx.play("click");
-  setPassMsgEl.textContent = "✅ 昵称与头像已保存";
+document.getElementById("btn-save-profile").onclick = async () => {
+  const mem = await social.updateCurrentProfile({
+    nick: setNickEl.value,
+    avatar: setAvatarEl.value
+  });
+  if (mem) {
+    syncMemberHeader();
+    net?.updateProfile({ username: mem.username, nick: mem.nick, avatar: mem.avatar });
+    sfx.play("click");
+    showToast("✅ 会员显示资料已更新");
+  }
 };
 
 setSfxEl.onchange = () => {
@@ -462,10 +937,20 @@ setSfxEl.onchange = () => {
   if (setSfxEl.checked) sfx.play("click");
 };
 
+document.getElementById("btn-member-logout").onclick = () => {
+  settingsModalEl.hidden = true;
+  social.logout();
+  net?.destroy();
+  net = null;
+  netStarted = false;
+  showAuthScreen();
+};
+
 document.getElementById("btn-relock-battle").onclick = () => {
   clearBattleUnlock();
   settingsModalEl.hidden = true;
   battleAppEl.hidden = true;
+  authScreenEl.hidden = true;
   lockInputEl.value = "";
   lockScreenEl.hidden = false;
   lockInputEl.focus();
@@ -475,9 +960,11 @@ window.addEventListener("beforeunload", () => {
   net?.destroy();
 });
 
-// Gate check on entry
+// Boot gate
 if (isBattleUnlocked()) {
-  startBoot();
+  initSocialEngine();
+  if (social.getCurrentMember()) enterArcadeWorkspace();
+  else showAuthScreen();
 } else {
   lockScreenEl.hidden = false;
   setTimeout(() => lockInputEl.focus(), 50);

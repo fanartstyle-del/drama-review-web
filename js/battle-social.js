@@ -1,0 +1,522 @@
+import { hashBattlePass } from "./battle-auth.js";
+import { BATTLE_SITE_SIG, VLAN_ROOT } from "./battle-net.js";
+
+const MEMBERS_KEY = "drama_battle_members_v5";
+const SESSION_USER_KEY = "drama_battle_member_session_v5";
+const SOCIAL_DATA_PREFIX = "drama_battle_social_v5_";
+
+function normUser(u) {
+  return String(u || "").trim().toLowerCase();
+}
+
+function loadJson(key, fallback) {
+  try {
+    const raw = localStorage.getItem(key);
+    return raw ? JSON.parse(raw) : fallback;
+  } catch (_e) {
+    return fallback;
+  }
+}
+
+function saveJson(key, val) {
+  try {
+    localStorage.setItem(key, JSON.stringify(val));
+  } catch (_e) {}
+}
+
+export function createBattleSocial(opts = {}) {
+  let net = null;
+  let unsubRaw = null;
+  const membersMap = new Map(); // userLower -> { username, nick, avatar, passHash, createdAt, updatedAt }
+  let currentMember = null;
+  let subscribedUserLower = "";
+  let socialState = {
+    friends: {}, // userLower -> { username, nick, avatar, addedAt }
+    incomingReq: {}, // fromLower -> { fromUsername, fromNick, fromAvatar, note, ts }
+    sentReq: {}, // targetLower -> { targetUsername, note, ts }
+    dms: {}, // peerLower -> [{ id, from, fromNick, text, inviteRoom, ts }]
+    unreadByPeer: {} // peerLower -> number
+  };
+
+  const emitChange = () => opts.onChange?.();
+  const emitIncomingReq = (req) => opts.onIncomingRequest?.(req);
+  const emitIncomingDm = (peerLower, msg) => opts.onIncomingDm?.(peerLower, msg);
+
+  function loadLocalMembers() {
+    const obj = loadJson(MEMBERS_KEY, {});
+    for (const [k, v] of Object.entries(obj)) {
+      if (v && v.username && v.passHash) {
+        membersMap.set(normUser(k), v);
+      }
+    }
+  }
+
+  function persistLocalMembers() {
+    const obj = {};
+    for (const [k, v] of membersMap.entries()) obj[k] = v;
+    saveJson(MEMBERS_KEY, obj);
+  }
+
+  async function syncServerMembers() {
+    try {
+      const res = await fetch("/api/battle/members");
+      if (!res.ok) return;
+      const data = await res.json();
+      if (data?.members && typeof data.members === "object") {
+        for (const [k, v] of Object.entries(data.members)) {
+          if (v && v.username && v.passHash) {
+            const lk = normUser(k);
+            const prev = membersMap.get(lk);
+            if (!prev || (v.updatedAt || 0) >= (prev.updatedAt || 0)) {
+              membersMap.set(lk, v);
+            }
+          }
+        }
+        persistLocalMembers();
+      }
+    } catch (_e) {}
+  }
+
+  async function saveMemberToServer(member, isRegister) {
+    try {
+      await fetch("/api/battle/members", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ siteSig: BATTLE_SITE_SIG, isRegister, member })
+      });
+    } catch (_e) {}
+  }
+
+  function socialStorageKey(userLower) {
+    return SOCIAL_DATA_PREFIX + userLower;
+  }
+
+  function loadSocialState(userLower) {
+    const loaded = loadJson(socialStorageKey(userLower), null);
+    socialState = {
+      friends: loaded?.friends || {},
+      incomingReq: loaded?.incomingReq || {},
+      sentReq: loaded?.sentReq || {},
+      dms: loaded?.dms || {},
+      unreadByPeer: loaded?.unreadByPeer || {}
+    };
+  }
+
+  function saveSocialState() {
+    if (!currentMember) return;
+    saveJson(socialStorageKey(normUser(currentMember.username)), socialState);
+  }
+
+  function subscribeMemberChannels() {
+    if (!net || !currentMember) return;
+    const ul = normUser(currentMember.username);
+    if (subscribedUserLower && subscribedUserLower !== ul) {
+      net.unsubscribeTopics([
+        `${VLAN_ROOT}/friend_req/${subscribedUserLower}/+`,
+        `${VLAN_ROOT}/friend_acc/${subscribedUserLower}/+`,
+        `${VLAN_ROOT}/dm_inbox/${subscribedUserLower}/+`
+      ]);
+    }
+    subscribedUserLower = ul;
+    net.subscribeTopics([
+      `${VLAN_ROOT}/members/+`,
+      `${VLAN_ROOT}/friend_req/${ul}/+`,
+      `${VLAN_ROOT}/friend_acc/${ul}/+`,
+      `${VLAN_ROOT}/dm_inbox/${ul}/+`
+    ]);
+    // Ensure our member profile is always published & retained to VLAN
+    net.publishTopic(`${VLAN_ROOT}/members/${ul}`, {
+      sig: BATTLE_SITE_SIG,
+      ...currentMember
+    }, true);
+  }
+
+  function mergeDmMessages(peerLower, incomingList) {
+    const list = socialState.dms[peerLower] || [];
+    const seen = new Set(list.map((m) => m.id));
+    let newlyAdded = null;
+    for (const m of incomingList) {
+      if (!m || !m.id || seen.has(m.id)) continue;
+      seen.add(m.id);
+      list.push(m);
+      if (normUser(m.from) === peerLower) newlyAdded = m;
+    }
+    list.sort((a, b) => (a.ts || 0) - (b.ts || 0));
+    socialState.dms[peerLower] = list.slice(-120);
+    if (newlyAdded) {
+      socialState.unreadByPeer[peerLower] = (socialState.unreadByPeer[peerLower] || 0) + 1;
+      saveSocialState();
+      emitChange();
+      emitIncomingDm(peerLower, newlyAdded);
+    }
+  }
+
+  function handleVlanTopic(topic, data) {
+    if (topic.startsWith(`${VLAN_ROOT}/members/`)) {
+      if (!data || data.sig !== BATTLE_SITE_SIG || !data.username || !data.passHash) return;
+      const k = normUser(data.username);
+      const prev = membersMap.get(k);
+      if (!prev || (data.updatedAt || 0) >= (prev.updatedAt || 0)) {
+        membersMap.set(k, {
+          username: data.username,
+          nick: data.nick || data.username,
+          avatar: data.avatar || "⚡",
+          passHash: data.passHash,
+          createdAt: data.createdAt || Date.now(),
+          updatedAt: data.updatedAt || Date.now()
+        });
+        persistLocalMembers();
+        emitChange();
+      }
+      return;
+    }
+
+    if (!currentMember) return;
+    const myLower = normUser(currentMember.username);
+
+    // Incoming friend request: .../friend_req/<myLower>/<fromLower>
+    if (topic.startsWith(`${VLAN_ROOT}/friend_req/${myLower}/`)) {
+      const fromLower = normUser(topic.slice(`${VLAN_ROOT}/friend_req/${myLower}/`.length));
+      if (!data) {
+        if (socialState.incomingReq[fromLower]) {
+          delete socialState.incomingReq[fromLower];
+          saveSocialState();
+          emitChange();
+        }
+        return;
+      }
+      if (data.sig !== BATTLE_SITE_SIG || fromLower === myLower) return;
+      if (socialState.friends[fromLower]) {
+        // Already friends -> clean retained request silently
+        net?.publishTopic(topic, "", true);
+        return;
+      }
+      const isNew = !socialState.incomingReq[fromLower];
+      socialState.incomingReq[fromLower] = {
+        fromUsername: data.fromUsername,
+        fromNick: data.fromNick || data.fromUsername,
+        fromAvatar: data.fromAvatar || "🎮",
+        note: data.note || "想加你为好友，一起联机开黑！",
+        ts: data.ts || Date.now()
+      };
+      saveSocialState();
+      emitChange();
+      if (isNew) emitIncomingReq(socialState.incomingReq[fromLower]);
+      return;
+    }
+
+    // Friend accepted notification: .../friend_acc/<myLower>/<accepterLower>
+    if (topic.startsWith(`${VLAN_ROOT}/friend_acc/${myLower}/`)) {
+      if (!data || data.sig !== BATTLE_SITE_SIG) return;
+      const peerLower = normUser(data.username || topic.slice(`${VLAN_ROOT}/friend_acc/${myLower}/`.length));
+      if (peerLower && peerLower !== myLower) {
+        socialState.friends[peerLower] = {
+          username: data.username,
+          nick: data.nick || data.username,
+          avatar: data.avatar || "🎮",
+          addedAt: data.ts || Date.now()
+        };
+        delete socialState.sentReq[peerLower];
+        delete socialState.incomingReq[peerLower];
+        saveSocialState();
+        // Clear notification topic once consumed
+        net?.publishTopic(topic, "", true);
+        emitChange();
+      }
+      return;
+    }
+
+    // 1v1 Direct message inbox: .../dm_inbox/<myLower>/<fromLower>
+    if (topic.startsWith(`${VLAN_ROOT}/dm_inbox/${myLower}/`)) {
+      if (!data || data.sig !== BATTLE_SITE_SIG) return;
+      const peerLower = normUser(topic.slice(`${VLAN_ROOT}/dm_inbox/${myLower}/`.length));
+      const msgs = Array.isArray(data.messages) ? data.messages : (data.msg ? [data.msg] : []);
+      if (peerLower && msgs.length) {
+        mergeDmMessages(peerLower, msgs);
+      }
+    }
+  }
+
+  loadLocalMembers();
+  syncServerMembers();
+
+  // Restore member session if remembered
+  const savedSess = loadJson(SESSION_USER_KEY, null);
+  if (savedSess && savedSess.username && savedSess.passHash) {
+    currentMember = savedSess;
+    membersMap.set(normUser(savedSess.username), savedSess);
+    loadSocialState(normUser(savedSess.username));
+  }
+
+  return {
+    bindNet(battleNet) {
+      if (unsubRaw) unsubRaw();
+      net = battleNet;
+      unsubRaw = net.onRawTopic(handleVlanTopic);
+      net.subscribeTopics([`${VLAN_ROOT}/members/+`]);
+      if (currentMember) subscribeMemberChannels();
+    },
+
+    getCurrentMember() {
+      return currentMember ? { ...currentMember } : null;
+    },
+
+    async register({ username, nick, password, avatar = "⚡" }) {
+      const cleanUser = String(username || "").trim();
+      if (!/^[\u4e00-\u9fa5A-Za-z0-9_]{2,16}$/.test(cleanUser)) {
+        throw new Error("账号名需为 2~16 位中英文、数字或下划线");
+      }
+      const pass = String(password || "").trim();
+      if (pass.length < 4) throw new Error("账号密码至少需要 4 位");
+      const key = normUser(cleanUser);
+      await syncServerMembers();
+      if (membersMap.has(key)) {
+        throw new Error(`会员账号「${cleanUser}」已被注册，请直接登录或更换用户名`);
+      }
+
+      const member = {
+        username: cleanUser,
+        nick: String(nick || cleanUser).trim().slice(0, 16) || cleanUser,
+        avatar: String(avatar || "⚡").slice(0, 6),
+        passHash: hashBattlePass(`${key}::${pass}`),
+        createdAt: Date.now(),
+        updatedAt: Date.now()
+      };
+      membersMap.set(key, member);
+      persistLocalMembers();
+      await saveMemberToServer(member, true);
+
+      currentMember = member;
+      saveJson(SESSION_USER_KEY, member);
+      loadSocialState(key);
+      subscribeMemberChannels();
+      emitChange();
+      return { ...member };
+    },
+
+    async login({ username, password }) {
+      const cleanUser = String(username || "").trim();
+      const pass = String(password || "").trim();
+      if (!cleanUser || !pass) throw new Error("请输入账号与密码");
+      const key = normUser(cleanUser);
+      await syncServerMembers();
+      const found = membersMap.get(key);
+      if (!found) throw new Error(`未找到会员账号「${cleanUser}」，请先注册`);
+      const expected = hashBattlePass(`${key}::${pass}`);
+      if (found.passHash !== expected) throw new Error("账号密码不正确");
+
+      currentMember = found;
+      saveJson(SESSION_USER_KEY, found);
+      loadSocialState(key);
+      subscribeMemberChannels();
+      emitChange();
+      return { ...found };
+    },
+
+    async updateCurrentProfile({ nick, avatar }) {
+      if (!currentMember) return null;
+      currentMember.nick = String(nick || currentMember.nick).trim().slice(0, 16) || currentMember.username;
+      currentMember.avatar = String(avatar || currentMember.avatar).slice(0, 6);
+      currentMember.updatedAt = Date.now();
+      const key = normUser(currentMember.username);
+      membersMap.set(key, { ...currentMember });
+      persistLocalMembers();
+      saveJson(SESSION_USER_KEY, currentMember);
+      await saveMemberToServer(currentMember, false);
+      net?.publishTopic(`${VLAN_ROOT}/members/${key}`, { sig: BATTLE_SITE_SIG, ...currentMember }, true);
+      emitChange();
+      return { ...currentMember };
+    },
+
+    logout() {
+      currentMember = null;
+      saveJson(SESSION_USER_KEY, null);
+      if (net && subscribedUserLower) {
+        net.unsubscribeTopics([
+          `${VLAN_ROOT}/friend_req/${subscribedUserLower}/+`,
+          `${VLAN_ROOT}/friend_acc/${subscribedUserLower}/+`,
+          `${VLAN_ROOT}/dm_inbox/${subscribedUserLower}/+`
+        ]);
+      }
+      subscribedUserLower = "";
+      emitChange();
+    },
+
+    searchMembers(query = "") {
+      const q = normUser(query);
+      const myLower = normUser(currentMember?.username);
+      const onlineList = net?.getPresence()?.users || [];
+      const onlineByUser = new Map();
+      for (const u of onlineList) {
+        if (u.username) onlineByUser.set(normUser(u.username), u);
+      }
+
+      const pool = new Map();
+      for (const [k, m] of membersMap.entries()) {
+        if (k === myLower) continue;
+        pool.set(k, {
+          username: m.username,
+          nick: m.nick || m.username,
+          avatar: m.avatar || "⚡",
+          online: onlineByUser.get(k) || null
+        });
+      }
+      for (const u of onlineList) {
+        const uk = normUser(u.username);
+        if (!uk || uk === myLower) continue;
+        if (!pool.has(uk)) {
+          pool.set(uk, { username: u.username, nick: u.nick, avatar: u.avatar || "🎮", online: u });
+        }
+      }
+
+      const out = [];
+      for (const [k, item] of pool.entries()) {
+        if (q && !normUser(item.username).includes(q) && !normUser(item.nick).includes(q)) continue;
+        out.push({
+          ...item,
+          isFriend: !!socialState.friends[k],
+          isSent: !!socialState.sentReq[k],
+          isIncoming: !!socialState.incomingReq[k]
+        });
+      }
+      out.sort((a, b) => Number(!!b.online) - Number(!!a.online));
+      return out;
+    },
+
+    sendFriendRequest(targetUsername, note = "") {
+      if (!currentMember) throw new Error("请先登录会员账号");
+      const targetLower = normUser(targetUsername);
+      const myLower = normUser(currentMember.username);
+      if (!targetLower || targetLower === myLower) throw new Error("无法添加自己为好友");
+      if (socialState.friends[targetLower]) throw new Error("对方已经是你的好友");
+
+      const payload = {
+        sig: BATTLE_SITE_SIG,
+        fromUsername: currentMember.username,
+        fromNick: currentMember.nick,
+        fromAvatar: currentMember.avatar,
+        note: String(note || "想加你为好友，一起联机开黑！").slice(0, 60),
+        ts: Date.now()
+      };
+      net?.publishTopic(`${VLAN_ROOT}/friend_req/${targetLower}/${myLower}`, payload, true);
+      socialState.sentReq[targetLower] = {
+        targetUsername,
+        note: payload.note,
+        ts: payload.ts
+      };
+      saveSocialState();
+      emitChange();
+    },
+
+    respondFriendRequest(fromUsername, accept) {
+      if (!currentMember) return;
+      const fromLower = normUser(fromUsername);
+      const myLower = normUser(currentMember.username);
+      const req = socialState.incomingReq[fromLower];
+      delete socialState.incomingReq[fromLower];
+      // Clear retained friend request
+      net?.publishTopic(`${VLAN_ROOT}/friend_req/${myLower}/${fromLower}`, "", true);
+
+      if (accept) {
+        const mem = membersMap.get(fromLower);
+        socialState.friends[fromLower] = {
+          username: req?.fromUsername || mem?.username || fromUsername,
+          nick: req?.fromNick || mem?.nick || fromUsername,
+          avatar: req?.fromAvatar || mem?.avatar || "🎮",
+          addedAt: Date.now()
+        };
+        net?.publishTopic(`${VLAN_ROOT}/friend_acc/${fromLower}/${myLower}`, {
+          sig: BATTLE_SITE_SIG,
+          username: currentMember.username,
+          nick: currentMember.nick,
+          avatar: currentMember.avatar,
+          ts: Date.now()
+        }, true);
+      }
+      saveSocialState();
+      emitChange();
+    },
+
+    removeFriend(friendUsername) {
+      const fl = normUser(friendUsername);
+      delete socialState.friends[fl];
+      delete socialState.unreadByPeer[fl];
+      saveSocialState();
+      emitChange();
+    },
+
+    getFriends() {
+      const onlineList = net?.getPresence()?.users || [];
+      const onlineMap = new Map();
+      for (const u of onlineList) {
+        if (u.username) onlineMap.set(normUser(u.username), u);
+      }
+      return Object.entries(socialState.friends)
+        .map(([fl, f]) => ({
+          ...f,
+          userLower: fl,
+          online: onlineMap.get(fl) || null,
+          unread: socialState.unreadByPeer[fl] || 0
+        }))
+        .sort((a, b) => Number(!!b.online) - Number(!!a.online));
+    },
+
+    getIncomingRequests() {
+      return Object.values(socialState.incomingReq).sort((a, b) => (b.ts || 0) - (a.ts || 0));
+    },
+
+    getSentRequests() {
+      return Object.values(socialState.sentReq);
+    },
+
+    getMessages(peerUsername) {
+      return socialState.dms[normUser(peerUsername)] || [];
+    },
+
+    markChatRead(peerUsername) {
+      const pl = normUser(peerUsername);
+      if (socialState.unreadByPeer[pl]) {
+        socialState.unreadByPeer[pl] = 0;
+        saveSocialState();
+        emitChange();
+      }
+    },
+
+    getTotalBadges() {
+      const reqCount = Object.keys(socialState.incomingReq).length;
+      const unreadDm = Object.values(socialState.unreadByPeer).reduce((a, b) => a + (b || 0), 0);
+      return { reqCount, unreadDm, total: reqCount + unreadDm };
+    },
+
+    sendDirectMessage(peerUsername, text, inviteRoom = null) {
+      if (!currentMember) throw new Error("请先登录会员");
+      const pl = normUser(peerUsername);
+      const myLower = normUser(currentMember.username);
+      const cleanText = String(text || "").trim().slice(0, 240);
+      if (!cleanText && !inviteRoom) return null;
+
+      const msg = {
+        id: `${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+        from: currentMember.username,
+        fromNick: currentMember.nick,
+        text: cleanText || `邀请你加入「${inviteRoom.gameName}」房号 ${inviteRoom.code}`,
+        inviteRoom: inviteRoom || null,
+        ts: Date.now()
+      };
+      const list = socialState.dms[pl] || [];
+      list.push(msg);
+      socialState.dms[pl] = list.slice(-120);
+      saveSocialState();
+
+      // Publish last 15 messages sent to this peer as retained inbox so offline friends catch up on login
+      const outgoingTail = socialState.dms[pl].filter((m) => normUser(m.from) === myLower).slice(-15);
+      net?.publishTopic(`${VLAN_ROOT}/dm_inbox/${pl}/${myLower}`, {
+        sig: BATTLE_SITE_SIG,
+        messages: outgoingTail
+      }, true);
+
+      emitChange();
+      return msg;
+    }
+  };
+}

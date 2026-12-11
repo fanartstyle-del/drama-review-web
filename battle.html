@@ -4,16 +4,17 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <meta name="theme-color" content="#090c15">
-<title>⚡ 战斗爽模式 · 开源离线与本站联机小游戏大厅</title>
+<title>⚡ 战斗爽模式 · 跨网虚拟局域网与开源小游戏大厅</title>
 <link rel="icon" type="image/svg+xml" href="./icon.svg">
 <link rel="stylesheet" href="./battle.css">
 </head>
 <body>
+<!-- 阶段一：统一入口口令门禁 -->
 <div id="battle-lock-screen" class="lock-screen" hidden>
   <div class="lock-card">
     <div class="lock-badge">HIDDEN ARCADE · ACCESS GATE</div>
     <h1>⚡ 战斗爽模式</h1>
-    <p>请输入通行口令以进入隐藏小游戏空间（仅限本网站用户游玩与联机）</p>
+    <p>请输入统一通行口令以进入隐藏空间（解锁后支持跨网络临时虚拟局域网联机）</p>
     <div class="lock-form">
       <input type="password" id="lock-pass-input" placeholder="输入通行口令..." autocomplete="off">
       <button type="button" id="btn-lock-unlock" class="primary">🔓 立即进入</button>
@@ -25,17 +26,67 @@
   </div>
 </div>
 
+<!-- 阶段二：会员账号登录 / 注册界面 -->
+<div id="battle-auth-screen" class="lock-screen" hidden>
+  <div class="lock-card auth-card">
+    <div class="lock-badge">SITE MEMBER · VIRTUAL LAN</div>
+    <h1>🪪 战斗爽会员中心</h1>
+    <p>注册成为本站专属会员，账号同步至本站数据，跨网自动组建临时局域网并可加好友开黑聊天</p>
+
+    <div class="auth-tabs">
+      <button type="button" id="auth-tab-login" class="cat-btn active">会员登录</button>
+      <button type="button" id="auth-tab-register" class="cat-btn">注册新会员</button>
+    </div>
+
+    <div id="auth-login-pane" class="auth-pane">
+      <input type="text" id="login-username" maxlength="16" placeholder="输入会员用户名..." autocomplete="username">
+      <input type="password" id="login-password" placeholder="输入账号密码..." autocomplete="current-password">
+      <button type="button" id="btn-member-login" class="primary">⚡ 登录并加入虚拟局域网</button>
+    </div>
+
+    <div id="auth-register-pane" class="auth-pane" hidden>
+      <div class="b-row">
+        <input type="text" id="reg-username" maxlength="16" placeholder="用户名（2-16位，供好友搜索）">
+        <select id="reg-avatar" title="选择头像">
+          <option value="⚡">⚡ 闪电</option>
+          <option value="🐉">🐉 神龙</option>
+          <option value="🦊">🦊 灵狐</option>
+          <option value="🦅">🦅 猎隼</option>
+          <option value="🐼">🐼 功夫</option>
+          <option value="👾">👾 像素</option>
+          <option value="🔥">🔥 烈焰</option>
+        </select>
+      </div>
+      <input type="text" id="reg-nick" maxlength="16" placeholder="显示昵称（选填，默认同用户名）">
+      <input type="password" id="reg-password" placeholder="设置账号密码（至少4位）" autocomplete="new-password">
+      <input type="password" id="reg-password2" placeholder="再次确认密码..." autocomplete="new-password">
+      <button type="button" id="btn-member-register" class="primary">🎉 注册本站会员并进入</button>
+    </div>
+
+    <div id="auth-error" class="form-err" hidden></div>
+    <div class="lock-footer">
+      <button type="button" id="btn-auth-back-main" class="btn-ghost">🔙 返回主审片台</button>
+    </div>
+  </div>
+</div>
+
+<!-- 阶段三：小游戏大厅 & 跨网联机舞台 -->
 <div id="battle-app" class="battle-app" hidden>
   <header class="battle-header">
     <div class="bh-left">
       <span class="bh-logo">⚡</span>
-      <div>
-        <div class="bh-title">战斗爽模式 <span class="bh-sub-badge">10 款开源小游戏 · 离线 / 本站联机</span></div>
+      <div class="bh-title">
+        战斗爽模式
+        <span class="bh-sub-badge">10 款开源小游戏 · 跨网虚拟局域网</span>
+        <span id="battle-member-pill" class="member-pill">⚡ 会员</span>
       </div>
     </div>
     <div class="bh-right">
-      <span id="battle-net-pill" class="net-pill">⏳ 正在检测本网站联机服务...</span>
+      <span id="battle-net-pill" class="net-pill">⏳ 正在接入跨网虚拟局域网...</span>
       <span id="battle-online-count" class="online-pill">在线 1 人</span>
+      <button type="button" id="btn-open-social" class="btn-social-entry">
+        👥 好友 / 聊天 <span id="social-unread-badge" class="badge-dot" hidden>0</span>
+      </button>
       <button type="button" id="btn-lobby-back" class="btn-ghost" hidden>← 游戏大厅</button>
       <button type="button" id="btn-battle-settings" class="btn-settings-entry">⚙️ 设置</button>
     </div>
@@ -44,8 +95,8 @@
   <main id="battle-lobby-view" class="battle-lobby">
     <section class="lobby-hero">
       <div>
-        <h2>挑一款直接开爽 · 零广告纯本地渲染</h2>
-        <p>所有小游戏均原生运行，断网可离线单人或打 AI；连接同源浏览器服务器时，可与<strong>当前在本站在线的伙伴</strong>实时建房对战。</p>
+        <h2>挑一款直接开爽 · 不限网络直连虚拟局域网</h2>
+        <p>无论 Wi-Fi、网线还是不同设备，打开本页面即自动汇入同一临时虚拟局域网；断网也能单人/打 AI 离线畅玩。</p>
       </div>
       <div class="lobby-cats" id="lobby-cats">
         <button type="button" class="cat-btn active" data-cat="all">全部 (10)</button>
@@ -55,8 +106,16 @@
       </div>
     </section>
 
+    <section id="lobby-online-strip" class="online-strip">
+      <div class="os-head">
+        <strong>🌐 虚拟局域网实时动态（点击房间一键加入）</strong>
+        <span id="lobby-online-sub" class="b-muted">实时同步本站成员状态</span>
+      </div>
+      <div id="lobby-online-list" class="os-list"></div>
+    </section>
+
     <section id="battle-open-rooms" class="open-rooms-bar" hidden>
-      <span class="or-title">🌐 本站在线房间：</span>
+      <span class="or-title">⚔️ 可加入的活跃联机房：</span>
       <div id="open-rooms-list" class="or-list"></div>
     </section>
 
@@ -79,14 +138,14 @@
     <aside id="battle-mp-panel" class="stage-mp">
       <div class="mp-card">
         <div class="mp-head">
-          <strong>⚔️ 本站实时联机室</strong>
+          <strong>⚔️ 虚拟局域网联机室</strong>
           <span id="mp-mode-tag" class="mp-tag">检测中</span>
         </div>
         <div id="mp-room-controls" class="mp-controls">
           <button type="button" id="btn-mp-create" class="primary">⚡ 创建联机房</button>
-          <button type="button" id="btn-mp-quick">🎯 快速匹配</button>
+          <button type="button" id="btn-mp-quick">🎯 快速匹配同游戏房间</button>
           <div class="mp-join-row">
-            <input type="text" id="mp-room-code-input" maxlength="6" placeholder="4位房号">
+            <input type="text" id="mp-room-code-input" maxlength="6" placeholder="输入4位房号">
             <button type="button" id="btn-mp-join">加入</button>
           </div>
         </div>
@@ -98,15 +157,16 @@
           <div id="mp-room-players" class="mp-players"></div>
           <div class="mp-room-actions">
             <button type="button" id="btn-mp-start" class="primary">▶ 开始联机对局</button>
+            <button type="button" id="btn-mp-invite-friend" class="btn-ghost">✉️ 邀好友</button>
             <button type="button" id="btn-mp-leave" class="btn-danger-ghost">退出房间</button>
           </div>
         </div>
 
         <details id="mp-p2p-box" class="p2p-details">
-          <summary>🔗 无后端跨设备直连（仅本站用户 P2P 邀请码）</summary>
+          <summary>🔗 备用点对点直连（P2P 邀请码）</summary>
           <div class="p2p-body">
             <button type="button" id="btn-p2p-offer">1. 生成 P2P 邀请码（房主）</button>
-            <textarea id="p2p-token-box" rows="2" placeholder="生成或粘贴本站好友发来的邀请码/应答码..."></textarea>
+            <textarea id="p2p-token-box" rows="2" placeholder="生成或粘贴好友发来的邀请码/应答码..."></textarea>
             <div class="p2p-btns">
               <button type="button" id="btn-p2p-accept">2. 接受邀请生成应答码</button>
               <button type="button" id="btn-p2p-complete">3. 填入应答码完成直连</button>
@@ -118,13 +178,13 @@
 
       <div class="mp-card mp-users-card">
         <div class="mp-head">
-          <strong>👥 本站当前在线玩家 (<span id="mp-users-count">1</span>)</strong>
+          <strong>👥 在线玩家与所在房间 (<span id="mp-users-count">1</span>)</strong>
         </div>
         <div id="mp-online-users" class="mp-users-list"></div>
       </div>
 
       <div class="mp-card mp-chat-card">
-        <div class="mp-head"><strong>💬 对战喊话（仅本站在线可见）</strong></div>
+        <div class="mp-head"><strong>💬 局域网喊话（实时同步）</strong></div>
         <div id="mp-chat-log" class="mp-chat-log"></div>
         <div class="mp-chat-row">
           <input type="text" id="mp-chat-input" maxlength="100" placeholder="发一句战前宣言...">
@@ -135,10 +195,70 @@
   </main>
 </div>
 
+<!-- 好友系统 + 双向审批 + 1v1 私聊弹窗 -->
+<div id="battle-social-modal" class="b-modal-mask" hidden>
+  <div class="b-modal-card social-modal-card">
+    <div class="b-modal-head">
+      <strong>👥 好友中心 · 搜人审批与 1v1 好友私聊</strong>
+      <button type="button" id="btn-close-social">关闭</button>
+    </div>
+
+    <div class="social-tabs" id="social-tabs">
+      <button type="button" class="cat-btn active" data-stab="friends">👥 好友列表 (<span id="stab-friends-cnt">0</span>)</button>
+      <button type="button" class="cat-btn" data-stab="search">➕ 搜索加好友 & 审批 (<span id="stab-req-cnt">0</span>)</button>
+      <button type="button" class="cat-btn" data-stab="chat">💬 好友私聊 (<span id="stab-dm-cnt">0</span>)</button>
+    </div>
+
+    <!-- Tab 1: 好友列表 -->
+    <div id="social-pane-friends" class="social-pane">
+      <div id="friends-list-wrap" class="social-list"></div>
+    </div>
+
+    <!-- Tab 2: 搜索加好友与审批 -->
+    <div id="social-pane-search" class="social-pane" hidden>
+      <div class="b-row">
+        <input type="search" id="friend-search-input" placeholder="输入会员用户名或昵称搜索...">
+        <input type="text" id="friend-req-note" maxlength="40" placeholder="加好友验证消息（选填）">
+      </div>
+      <div class="social-split-req">
+        <div class="social-col">
+          <div class="b-group-title">🔍 本站会员搜索结果</div>
+          <div id="friend-search-results" class="social-list"></div>
+        </div>
+        <div class="social-col">
+          <div class="b-group-title">📩 待我同意的好友申请</div>
+          <div id="friend-incoming-list" class="social-list"></div>
+          <div class="b-group-title" style="margin-top:8px">📤 我发出的申请</div>
+          <div id="friend-sent-list" class="social-list"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Tab 3: 1v1 好友私聊界面 -->
+    <div id="social-pane-chat" class="social-pane" hidden>
+      <div class="dm-layout">
+        <div class="dm-sidebar" id="dm-peer-list"></div>
+        <div class="dm-main">
+          <div class="dm-head">
+            <span id="dm-active-peer">请在左侧选择一位好友开始聊天</span>
+            <button type="button" id="btn-dm-invite-room" class="btn-ghost" hidden>⚡ 发送当前房间邀请</button>
+          </div>
+          <div id="dm-messages" class="dm-messages"></div>
+          <div class="dm-input-row">
+            <input type="text" id="dm-input" maxlength="200" placeholder="输入给好友的私聊消息..." disabled>
+            <button type="button" id="btn-dm-send" class="primary" disabled>发送</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- 战斗爽设置弹窗 -->
 <div id="battle-settings-modal" class="b-modal-mask" hidden>
   <div class="b-modal-card">
     <div class="b-modal-head">
-      <strong>⚙️ 战斗爽设置与通道管理</strong>
+      <strong>⚙️ 战斗爽设置与账号管理</strong>
       <button type="button" id="btn-close-battle-settings">关闭</button>
     </div>
 
@@ -151,9 +271,13 @@
     </div>
 
     <div class="b-setting-group">
-      <div class="b-group-title">🪪 玩家信息与音效</div>
+      <div class="b-group-title">🪪 当前会员账号与资料</div>
+      <div class="b-row" style="justify-content:space-between">
+        <span id="set-member-info" class="b-muted">未登录</span>
+        <button type="button" id="btn-member-logout" class="btn-danger-ghost">🚪 退出当前会员账号</button>
+      </div>
       <div class="b-row">
-        <input type="text" id="set-nick-input" maxlength="16" placeholder="输入游戏昵称">
+        <input type="text" id="set-nick-input" maxlength="16" placeholder="输入显示昵称">
         <select id="set-avatar-select">
           <option value="⚡">⚡ 闪电</option>
           <option value="🐉">🐉 神龙</option>
@@ -163,27 +287,22 @@
           <option value="👾">👾 像素</option>
           <option value="🔥">🔥 烈焰</option>
         </select>
-        <button type="button" id="btn-save-profile" class="primary">保存昵称</button>
+        <button type="button" id="btn-save-profile" class="primary">保存资料</button>
       </div>
       <label class="b-chk"><input type="checkbox" id="set-sfx-toggle" checked> 开启游戏合成音效（Web Audio 零外链）</label>
     </div>
 
     <div class="b-setting-group">
-      <div class="b-group-title">🔐 统一通行口令</div>
+      <div class="b-group-title">🔐 统一通行口令与虚拟局域网</div>
       <div class="b-row" style="justify-content:space-between">
-        <span id="set-pass-msg" class="b-muted">全站采用统一通行口令，所有在线成员凭同一口令进入。</span>
+        <span id="set-pass-msg" class="b-muted">全站采用统一入口口令，不同网络设备打开本页自动汇入同一临时虚拟局域网。</span>
         <button type="button" id="btn-relock-battle" class="btn-danger-ghost">🔒 立即锁定</button>
-      </div>
-    </div>
-
-    <div class="b-setting-group">
-      <div class="b-group-title">🌐 联机服务器安全域说明</div>
-      <div id="set-server-desc" class="b-muted">
-        当前页面严格校验本网站同源会话 Token：只有打开了本网站的在线用户才能互相同步在线列表、创建房间与联机对战，外部域名请求将被服务器直接拦截（403）。离线时所有游戏也可单人或对战 AI 畅玩。
       </div>
     </div>
   </div>
 </div>
+
+<div id="battle-toast" class="battle-toast" hidden></div>
 
 <script type="module" src="./js/battle-hub.js"></script>
 </body>

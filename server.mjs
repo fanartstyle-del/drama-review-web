@@ -381,6 +381,25 @@ setInterval(() => {
   if (changed) broadcastPresence();
 }, 15000).unref();
 
+const BATTLE_MEMBERS_FILE = path.join(__dirname, "data", "battle-members.json");
+
+function loadServerMembers() {
+  try {
+    if (!fs.existsSync(BATTLE_MEMBERS_FILE)) return {};
+    const parsed = JSON.parse(fs.readFileSync(BATTLE_MEMBERS_FILE, "utf-8"));
+    return parsed && typeof parsed === "object" ? parsed : {};
+  } catch (_e) {
+    return {};
+  }
+}
+
+function saveServerMembers(map) {
+  try {
+    fs.mkdirSync(path.dirname(BATTLE_MEMBERS_FILE), { recursive: true });
+    fs.writeFileSync(BATTLE_MEMBERS_FILE, JSON.stringify(map, null, 2), "utf-8");
+  } catch (_e) {}
+}
+
 const server = http.createServer(async (req, res) => {
   const urlObj = new URL(req.url || "/", "http://127.0.0.1");
   if (req.method === "GET" && urlObj.pathname === "/api/health") {
@@ -394,6 +413,41 @@ const server = http.createServer(async (req, res) => {
       return;
     }
     try {
+      if (req.method === "GET" && urlObj.pathname === "/api/battle/members") {
+        sendJson(res, 200, { ok: true, members: loadServerMembers() });
+        return;
+      }
+
+      if (req.method === "POST" && urlObj.pathname === "/api/battle/members") {
+        const body = await readJsonBody(req);
+        if (String(body.siteSig || "") !== BATTLE_SITE_SIG) {
+          sendJson(res, 403, { ok: false, error: "无效的站点签名" });
+          return;
+        }
+        const member = body.member;
+        if (!member || !member.username || !member.passHash) {
+          sendJson(res, 400, { ok: false, error: "缺少会员信息" });
+          return;
+        }
+        const key = String(member.username).trim().toLowerCase().slice(0, 24);
+        const all = loadServerMembers();
+        if (body.isRegister && all[key] && all[key].passHash !== member.passHash) {
+          sendJson(res, 409, { ok: false, error: "该用户名已被注册" });
+          return;
+        }
+        all[key] = {
+          username: String(member.username).trim().slice(0, 18),
+          nick: sanitizeNick(member.nick, member.username),
+          avatar: sanitizeAvatar(member.avatar),
+          passHash: String(member.passHash).slice(0, 64),
+          createdAt: all[key]?.createdAt || member.createdAt || Date.now(),
+          updatedAt: Date.now()
+        };
+        saveServerMembers(all);
+        sendJson(res, 200, { ok: true, member: all[key] });
+        return;
+      }
+
       if (req.method === "POST" && urlObj.pathname === "/api/battle/auth") {
         const body = await readJsonBody(req);
         if (String(body.siteSig || "") !== BATTLE_SITE_SIG) {
