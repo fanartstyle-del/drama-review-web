@@ -813,7 +813,8 @@ const server = http.createServer(async (req, res) => {
   const ctype = MIME[ext] || "application/octet-stream";
   res.writeHead(200, {
     "Content-Type": ctype,
-    "Cache-Control": "no-cache",
+    "Cache-Control": "no-store, no-cache, must-revalidate",
+    "Pragma": "no-cache",
     "Cross-Origin-Opener-Policy": "same-origin"
   });
   fs.createReadStream(resolved).pipe(res);

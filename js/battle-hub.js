@@ -3,14 +3,14 @@ import {
   isBattleUnlocked,
   markBattleUnlocked,
   verifyBattlePass
-} from "./battle-auth.js";
-import { sfx } from "./battle-sfx.js";
-import { createBattleNet } from "./battle-net.js";
-import { createBattleSocial } from "./battle-social.js";
-import { SOLO_GAMES } from "./games-solo.js";
-import { MP_GAMES } from "./games-mp.js";
-import { GAMES_3D } from "./games-3d.js";
-import { GAMES_PIXEL } from "./games-pixel.js";
+} from "./battle-auth.js?v=6.2";
+import { sfx } from "./battle-sfx.js?v=6.2";
+import { createBattleNet } from "./battle-net.js?v=6.2";
+import { createBattleSocial } from "./battle-social.js?v=6.2";
+import { SOLO_GAMES } from "./games-solo.js?v=6.2";
+import { MP_GAMES } from "./games-mp.js?v=6.2";
+import { GAMES_3D } from "./games-3d.js?v=6.2";
+import { GAMES_PIXEL } from "./games-pixel.js?v=6.2";
 
 const BEST_KEY_PREFIX = "drama_battle_best_v1_";
 const CHAT_PREFS_KEY = "drama_battle_chat_prefs_v1";
@@ -38,17 +38,7 @@ function saveChatPrefs(next) {
 let chatPrefs = loadChatPrefs();
 
 const GAMES_CATALOG = [
-  { id: "suika", name: "合成大西瓜", icon: "🍉", cats: ["solo"], mp: false, maxPlayers: 2, desc: "Q弹水晶果冻质感，支持点击单投或鼠标长按连续投放合成大西瓜，极度解压！" },
-  { id: "g2048", name: "2048 经典滑动", icon: "🔢", cats: ["solo", "puzzle"], mp: false, maxPlayers: 2, desc: "滑动方块加倍合成 2048，支持手势触屏与单步撤销。" },
-  { id: "minesweeper", name: "经典扫雷 Pro", icon: "💣", cats: ["solo", "puzzle"], mp: false, maxPlayers: 2, desc: "初/中/高级棋盘切换，首击安全区+插旗模式+快捷扫周围。" },
-  { id: "flappy", name: "像素飞鸟冲刺", icon: "🐦", cats: ["solo", "mp"], mp: true, maxPlayers: 2, desc: "极简霓虹飞鸟穿管挑战，支持虚拟局域网玩家同场计分 PK！" },
-  { id: "tetris", name: "俄罗斯方块对战", icon: "🧱", cats: ["solo", "mp", "puzzle"], mp: true, maxPlayers: 2, desc: "7-Bag + 暂存(Hold) + 阴影落点，联机消2行以上给对手送垃圾行！" },
-  { id: "snake", name: "贪吃蛇大作战", icon: "🐍", cats: ["mp"], mp: true, maxPlayers: 2, desc: "吃黄金果加速冲刺，可离线对抗 AI 蛇，或联机双蛇抢食对决！" },
-  { id: "gomoku", name: "五子棋对决", icon: "⚫", cats: ["mp", "puzzle"], mp: true, maxPlayers: 2, desc: "15×15 经典木纹棋盘，内置攻防评分 AI，也可跨网 1v1 联机对弈。" },
-  { id: "pong", name: "霓虹光速弹球", icon: "🏓", cats: ["mp"], mp: true, maxPlayers: 2, desc: "三档 AI 守门 + 实时双拍光速对轰，7 分定胜负！" },
-  { id: "connect4", name: "超级四子棋", icon: "🔴", cats: ["mp", "puzzle"], mp: true, maxPlayers: 2, desc: "7×6 立体重力四连棋，搭载 Alpha-Beta 策略 AI 与双人联机。" },
-  { id: "reflex", name: "极速反应抢点", icon: "🎯", cats: ["mp"], mp: true, maxPlayers: 2, desc: "10 轮毫秒反应靶心抢点，避开红色陷阱，联机同屏比谁手更快！" },
-  // 5 真 3D 立体游戏
+  // 5 真 3D 立体游戏（置顶首屏展示）
   { id: "doom3d", name: "3D 迷宫射击", icon: "🔫", engine: "3d", cats: ["3d", "solo", "mp"], mp: true, maxPlayers: 2, desc: "真光线投射 3D 第一人称迷宫 FPS，Z-Buffer 立体怪潮 + 雷达，支持联机击杀 PK！" },
   { id: "tunnel3d", name: "3D 赛博极速隧道", icon: "🚀", engine: "3d", cats: ["3d", "solo", "mp"], mp: true, maxPlayers: 2, desc: "3D 透视旋转光环隧道极速穿行，收集蓝色晶体并刷新跨网极速记录！" },
   { id: "stack3d", name: "3D 立体叠叠乐", icon: "🏗️", engine: "3d", cats: ["3d", "solo", "mp"], mp: true, maxPlayers: 2, desc: "等轴测 3D 三面受光彩虹高塔，精准落块触发完美扩宽连击与高度 PK！" },
@@ -59,7 +49,18 @@ const GAMES_CATALOG = [
   { id: "invaders_px", name: "像素太空侵略者", icon: "👾", engine: "pixel", cats: ["pixel", "solo"], mp: false, maxPlayers: 2, desc: "经典点阵外星舰队 + 可打穿掩体 + 三向散弹道具与红色飞碟 UFO！" },
   { id: "breakout_px", name: "像素炫彩打砖块", icon: "🧱", engine: "pixel", cats: ["pixel", "solo"], mp: false, maxPlayers: 2, desc: "像素砖墙闯关，随机掉落宽板(W)、多球分裂(M)、穿甲火球(F)！" },
   { id: "tank_px", name: "像素坦克大战 1990", icon: "🚜", engine: "pixel", cats: ["pixel", "mp"], mp: true, maxPlayers: 2, desc: "致敬经典红砖钢板守老鹰基地战场，支持跨网/P2P 双人协同开炮！" },
-  { id: "survivor_px", name: "像素肉鸽割草", icon: "⚔️", engine: "pixel", cats: ["pixel", "solo", "mp"], mp: true, maxPlayers: 2, desc: "爆爽像素幸存者！自动放飞刀+环绕光刃+落雷，升级三选一割草无双！" }
+  { id: "survivor_px", name: "像素肉鸽割草", icon: "⚔️", engine: "pixel", cats: ["pixel", "solo", "mp"], mp: true, maxPlayers: 2, desc: "爆爽像素幸存者！自动放飞刀+环绕光刃+落雷，升级三选一割草无双！" },
+  // 10 款经典单人/联机游戏
+  { id: "suika", name: "合成大西瓜", icon: "🍉", cats: ["solo"], mp: false, maxPlayers: 2, desc: "Q弹水晶果冻质感，支持点击单投或鼠标长按连续投放合成大西瓜，极度解压！" },
+  { id: "g2048", name: "2048 经典滑动", icon: "🔢", cats: ["solo", "puzzle"], mp: false, maxPlayers: 2, desc: "滑动方块加倍合成 2048，支持手势触屏与单步撤销。" },
+  { id: "minesweeper", name: "经典扫雷 Pro", icon: "💣", cats: ["solo", "puzzle"], mp: false, maxPlayers: 2, desc: "初/中/高级棋盘切换，首击安全区+插旗模式+快捷扫周围。" },
+  { id: "flappy", name: "像素飞鸟冲刺", icon: "🐦", cats: ["solo", "mp"], mp: true, maxPlayers: 2, desc: "极简霓虹飞鸟穿管挑战，支持虚拟局域网玩家同场计分 PK！" },
+  { id: "tetris", name: "俄罗斯方块对战", icon: "🧱", cats: ["solo", "mp", "puzzle"], mp: true, maxPlayers: 2, desc: "7-Bag + 暂存(Hold) + 阴影落点，联机消2行以上给对手送垃圾行！" },
+  { id: "snake", name: "贪吃蛇大作战", icon: "🐍", cats: ["mp"], mp: true, maxPlayers: 2, desc: "吃黄金果加速冲刺，可离线对抗 AI 蛇，或联机双蛇抢食对决！" },
+  { id: "gomoku", name: "五子棋对决", icon: "⚫", cats: ["mp", "puzzle"], mp: true, maxPlayers: 2, desc: "15×15 经典木纹棋盘，内置攻防评分 AI，也可跨网 1v1 联机对弈。" },
+  { id: "pong", name: "霓虹光速弹球", icon: "🏓", cats: ["mp"], mp: true, maxPlayers: 2, desc: "三档 AI 守门 + 实时双拍光速对轰，7 分定胜负！" },
+  { id: "connect4", name: "超级四子棋", icon: "🔴", cats: ["mp", "puzzle"], mp: true, maxPlayers: 2, desc: "7×6 立体重力四连棋，搭载 Alpha-Beta 策略 AI 与双人联机。" },
+  { id: "reflex", name: "极速反应抢点", icon: "🎯", cats: ["mp"], mp: true, maxPlayers: 2, desc: "10 轮毫秒反应靶心抢点，避开红色陷阱，联机同屏比谁手更快！" }
 ];
 
 const GAME_ROLE_TIPS = {
