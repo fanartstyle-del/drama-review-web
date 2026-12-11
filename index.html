@@ -7,7 +7,7 @@
 <title>短剧实时听译审片台 · 纯浏览器网页版</title>
 <link rel="icon" type="image/svg+xml" href="./icon.svg">
 <link rel="manifest" href="./manifest.json">
-<link rel="stylesheet" href="./styles.css?v=7.3">
+<link rel="stylesheet" href="./styles.css?v=7.4">
 </head>
 <body>
 <div id="drama-review-app">
@@ -785,7 +785,10 @@
 
           <label class="settings-slider">
             <span>输出成片目录（扁平直出）</span>
-            <input type="text" id="jy-render-output-dir" class="settings-input" placeholder="例：~/Desktop/剧名/06成片 或 D:\成片\剧名">
+            <div style="display:flex;gap:6px;align-items:center">
+              <input type="text" id="jy-render-output-dir" class="settings-input" style="flex:1;min-width:0" placeholder="例：~/Desktop/剧名/06成片 或 D:\成片\剧名">
+              <button type="button" id="btn-jy-render-pick-dir" title="打开系统文件夹选择框指定输出目录">📂 选择文件夹</button>
+            </div>
           </label>
 
           <label class="settings-slider">
@@ -1076,6 +1079,46 @@
   </div>
 </div>
 
-<script type="module" src="./js/app.js?v=7.3"></script>
+<div class="modal-mask export-path-mask notranslate" translate="no" id="export-path-modal" hidden>
+  <div class="modal-card export-path-card">
+    <div class="modal-head">
+      <strong id="exp-path-title">📁 选择导出路径</strong>
+      <button type="button" id="btn-exp-path-close">关闭</button>
+    </div>
+    <div id="exp-path-desc" class="exp-path-desc">请确认文件或成片的导出保存路径：</div>
+
+    <div id="exp-path-dir-section" hidden>
+      <label class="settings-slider">
+        <span>导出目标文件夹路径</span>
+        <div class="exp-path-row">
+          <input type="text" id="exp-path-dir-input" class="settings-input" placeholder="例：~/Desktop/剧名/06成片 或 D:\成片\剧名">
+          <button type="button" id="btn-exp-path-browse" title="打开系统文件夹选择窗口">📂 浏览系统文件夹…</button>
+        </div>
+      </label>
+      <div id="exp-path-chips" class="exp-path-chips"></div>
+      <div id="exp-path-dir-hint" class="jy-field-hint">导出成片将扁平直出到以上目录；确认后立即启动批量导出队列。</div>
+    </div>
+
+    <div id="exp-path-file-section" hidden>
+      <label class="settings-slider">
+        <span>导出文件名称</span>
+        <input type="text" id="exp-path-filename-input" class="settings-input" placeholder="请输入文件名...">
+      </label>
+      <div id="exp-path-file-hint" class="jy-field-hint">点击下方按钮将弹出系统保存窗口，由你亲自选择要保存到哪个硬盘路径或文件夹。</div>
+      <div class="exp-file-actions">
+        <button type="button" id="btn-exp-save-picker" class="primary">📂 选择保存路径并导出（弹出系统窗口）</button>
+        <button type="button" id="btn-exp-dir-extract" hidden>📁 选文件夹直接展开写入（免解压）</button>
+        <button type="button" id="btn-exp-default-dl">⬇️ 存至浏览器默认下载目录</button>
+      </div>
+    </div>
+
+    <div class="exp-path-footer" id="exp-path-dir-footer">
+      <button type="button" id="btn-exp-path-cancel">取消</button>
+      <button type="button" id="btn-exp-dir-confirm" class="primary">✅ 确认路径并开始导出</button>
+    </div>
+  </div>
+</div>
+
+<script type="module" src="./js/app.js?v=7.4"></script>
 </body>
 </html>

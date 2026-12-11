@@ -28,6 +28,7 @@ import {
   loadJianyingSettings,
   measureFileDurationSec,
   measureVideoMetadata,
+  pickDirectoryViaBridge,
   pickLocalJianyingDraftDir,
   probeBatchExportUi,
   reopenJianyingViaBridge,
@@ -45,7 +46,7 @@ import {
   transcribePcmViaLocalBridge,
   transcribeViaLocalBridge,
   wasBridgeSeenBefore
-} from "./jianying-bridge.js?v=7.3";
+} from "./jianying-bridge.js?v=7.4";
 import {
   parseFileEntries,
   readEntriesFromDataTransfer,
@@ -2466,7 +2467,386 @@ document.getElementById("btn-retranscribe").onclick = () => {
   runLiveTranscribe(seg, { force: true, prefetch: false });
 };
 
-document.getElementById("btn-export-srt").onclick = () => {
+// ===== Unified Export Path Chooser Dialog (Single & Batch Exports) =====
+const RECENT_EXPORT_DIRS_KEY = "drama_web_recent_export_dirs_v1";
+const exportPathModalEl = document.getElementById("export-path-modal");
+const expPathTitleEl = document.getElementById("exp-path-title");
+const expPathDescEl = document.getElementById("exp-path-desc");
+const expPathDirSecEl = document.getElementById("exp-path-dir-section");
+const expPathDirInputEl = document.getElementById("exp-path-dir-input");
+const btnExpPathBrowse = document.getElementById("btn-exp-path-browse");
+const expPathChipsEl = document.getElementById("exp-path-chips");
+const expPathFileSecEl = document.getElementById("exp-path-file-section");
+const expPathFileInputEl = document.getElementById("exp-path-filename-input");
+const expPathFileHintEl = document.getElementById("exp-path-file-hint");
+const btnExpSavePicker = document.getElementById("btn-exp-save-picker");
+const btnExpDirExtract = document.getElementById("btn-exp-dir-extract");
+const btnExpDefaultDl = document.getElementById("btn-exp-default-dl");
+const expPathDirFooterEl = document.getElementById("exp-path-dir-footer");
+const btnExpDirConfirm = document.getElementById("btn-exp-dir-confirm");
+const btnExpPathClose = document.getElementById("btn-exp-path-close");
+const btnExpPathCancel = document.getElementById("btn-exp-path-cancel");
+
+let activeExportPathResolve = null;
+
+function loadRecentExportDirs() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(RECENT_EXPORT_DIRS_KEY) || "[]");
+    return Array.isArray(raw) ? raw.filter((x) => typeof x === "string" && x.trim()) : [];
+  } catch (_e) {
+    return [];
+  }
+}
+
+function rememberExportDir(dirPath) {
+  const clean = String(dirPath || "").trim();
+  if (!clean) return;
+  try {
+    const next = [clean, ...loadRecentExportDirs().filter((x) => x !== clean)].slice(0, 6);
+    localStorage.setItem(RECENT_EXPORT_DIRS_KEY, JSON.stringify(next));
+  } catch (_e) {}
+}
+
+function sanitizeExportFilenameInput(rawName, fallbackName) {
+  const clean = String(rawName || "").trim().replace(/[\\/:*?"<>|]+/g, "_");
+  if (!clean) return fallbackName;
+  const dotIdx = fallbackName.lastIndexOf(".");
+  if (dotIdx > 0) {
+    const ext = fallbackName.slice(dotIdx);
+    if (!clean.toLowerCase().endsWith(ext.toLowerCase())) {
+      return `${clean}${ext}`;
+    }
+  }
+  return clean;
+}
+
+function closeExportPathPrompt(result = null) {
+  if (exportPathModalEl) exportPathModalEl.hidden = true;
+  const resolver = activeExportPathResolve;
+  activeExportPathResolve = null;
+  if (btnExpPathBrowse) btnExpPathBrowse.onclick = null;
+  if (btnExpDirConfirm) btnExpDirConfirm.onclick = null;
+  if (btnExpSavePicker) btnExpSavePicker.onclick = null;
+  if (btnExpDirExtract) btnExpDirExtract.onclick = null;
+  if (btnExpDefaultDl) btnExpDefaultDl.onclick = null;
+  if (btnExpPathClose) btnExpPathClose.onclick = null;
+  if (btnExpPathCancel) btnExpPathCancel.onclick = null;
+  if (exportPathModalEl) exportPathModalEl.onclick = null;
+  if (expPathDirInputEl) expPathDirInputEl.onkeydown = null;
+  if (expPathFileInputEl) expPathFileInputEl.onkeydown = null;
+  if (resolver) resolver(result);
+}
+
+async function writeBlobToFileHandle(fileHandle, blob) {
+  const writable = await fileHandle.createWritable();
+  try {
+    await writable.write(blob);
+    await writable.close();
+  } catch (err) {
+    try { await writable.abort(); } catch (_e) {}
+    throw err;
+  }
+}
+
+async function writeEntriesToDirHandle(dirHandle, entries) {
+  if (typeof dirHandle.queryPermission === "function") {
+    let st = await dirHandle.queryPermission({ mode: "readwrite" });
+    if (st !== "granted" && typeof dirHandle.requestPermission === "function") {
+      st = await dirHandle.requestPermission({ mode: "readwrite" });
+    }
+    if (st !== "granted") {
+      throw new Error(`未获得目录「${dirHandle.name || ""}」写入权限。`);
+    }
+  }
+  const writtenNames = [];
+  for (const entry of entries || []) {
+    const safeName = String(entry.name || "export.txt").replace(/[\\/:*?"<>|]/g, "_");
+    const fh = await dirHandle.getFileHandle(safeName, { create: true });
+    const writable = await fh.createWritable();
+    try {
+      await writable.write(entry.content instanceof Uint8Array ? entry.content : String(entry.content || ""));
+      await writable.close();
+    } catch (err) {
+      try { await writable.abort(); } catch (_e) {}
+      throw err;
+    }
+    writtenNames.push(safeName);
+  }
+  return writtenNames;
+}
+
+function triggerClassicBlobDownload(blob, fileName) {
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = fileName;
+  document.body.appendChild(a);
+  a.click();
+  setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 600);
+}
+
+function buildExportDirPresets(projName, currentDir = "") {
+  const presets = [];
+  const push = (label, dirPath) => {
+    const clean = String(dirPath || "").trim();
+    if (!clean || presets.some((p) => p.dirPath === clean)) return;
+    presets.push({ label, dirPath: clean });
+  };
+  if (currentDir) push("当前填写", currentDir);
+  if (typeof defaultDesktopOutputDir === "function") {
+    push("默认桌面成片目录", defaultDesktopOutputDir(projName));
+  }
+  const desktopRoot = (jyHealthData && jyHealthData.online && jyHealthData.defaultDesktopDir)
+    ? String(jyHealthData.defaultDesktopDir).replace(/[\\/]+$/, "")
+    : (isWindowsClient() ? "C:\\Users\\Administrator\\Desktop" : "~/Desktop");
+  push("桌面根目录", desktopRoot);
+  loadRecentExportDirs().forEach((d, idx) => push(`最近 #${idx + 1}`, d));
+  return presets.slice(0, 6);
+}
+
+function openExportDirPrompt({
+  title = "📁 选择导出目标路径",
+  summary = "请确认或浏览选择要导出到的目标文件夹路径：",
+  defaultDir = "",
+  presets = []
+} = {}) {
+  if (!exportPathModalEl) return Promise.resolve(defaultDir || null);
+  if (activeExportPathResolve) closeExportPathPrompt(null);
+
+  return new Promise((resolve) => {
+    activeExportPathResolve = resolve;
+    if (expPathTitleEl) expPathTitleEl.textContent = title;
+    if (expPathDescEl) expPathDescEl.textContent = summary;
+    if (expPathDirSecEl) expPathDirSecEl.hidden = false;
+    if (expPathFileSecEl) expPathFileSecEl.hidden = true;
+    if (expPathDirFooterEl) expPathDirFooterEl.hidden = false;
+    if (expPathDirInputEl) expPathDirInputEl.value = defaultDir || "";
+
+    if (expPathChipsEl) {
+      expPathChipsEl.innerHTML = (presets || [])
+        .map((p) => `<button type="button" class="exp-chip" data-dir="${escHtml(p.dirPath)}" title="${escHtml(p.dirPath)}">${escHtml(p.label)}：${escHtml(p.dirPath)}</button>`)
+        .join("");
+      expPathChipsEl.querySelectorAll(".exp-chip").forEach((chip) => {
+        chip.onclick = () => {
+          if (expPathDirInputEl) {
+            expPathDirInputEl.value = chip.dataset.dir || "";
+            expPathDirInputEl.focus();
+          }
+        };
+      });
+    }
+
+    const doConfirm = () => {
+      const val = (expPathDirInputEl ? expPathDirInputEl.value : "").trim();
+      if (!val) {
+        alert("请填写或浏览选择有效的目标导出路径。");
+        if (expPathDirInputEl) expPathDirInputEl.focus();
+        return;
+      }
+      rememberExportDir(val);
+      closeExportPathPrompt(val);
+    };
+
+    if (btnExpDirConfirm) btnExpDirConfirm.onclick = doConfirm;
+    if (btnExpPathClose) btnExpPathClose.onclick = () => closeExportPathPrompt(null);
+    if (btnExpPathCancel) btnExpPathCancel.onclick = () => closeExportPathPrompt(null);
+    exportPathModalEl.onclick = (e) => {
+      if (e.target === exportPathModalEl) closeExportPathPrompt(null);
+    };
+    if (expPathDirInputEl) {
+      expPathDirInputEl.onkeydown = (e) => {
+        if (e.key === "Enter") {
+          e.preventDefault();
+          doConfirm();
+        }
+      };
+    }
+
+    if (btnExpPathBrowse) {
+      btnExpPathBrowse.onclick = async () => {
+        const orig = btnExpPathBrowse.textContent;
+        btnExpPathBrowse.disabled = true;
+        btnExpPathBrowse.textContent = "⏳ 打开中...";
+        try {
+          const picked = await pickDirectoryViaBridge({
+            title: "选择成片导出文件夹",
+            initialDir: (expPathDirInputEl ? expPathDirInputEl.value : "").trim()
+          });
+          if (picked && !picked.cancelled && picked.path && expPathDirInputEl) {
+            expPathDirInputEl.value = picked.path;
+            rememberExportDir(picked.path);
+          }
+        } catch (err) {
+          showOsd(`⚠️ ${err && err.message ? err.message : "未能打开系统选框，请直接粘贴文件夹路径"}`);
+        } finally {
+          btnExpPathBrowse.disabled = false;
+          btnExpPathBrowse.textContent = orig;
+        }
+      };
+    }
+
+    exportPathModalEl.hidden = false;
+    requestAnimationFrame(() => {
+      if (expPathDirInputEl) expPathDirInputEl.focus();
+    });
+  });
+}
+
+function openExportFilePrompt({
+  title = "📁 选择导出保存路径",
+  summary = "请选择文件保存位置或导出文件夹：",
+  defaultFileName = "export.txt",
+  mimeType = "application/octet-stream",
+  acceptExt = "",
+  allowFolderExtract = false
+} = {}) {
+  if (!exportPathModalEl) {
+    return Promise.resolve({ mode: "download", fileName: defaultFileName });
+  }
+  if (activeExportPathResolve) closeExportPathPrompt(null);
+
+  return new Promise((resolve) => {
+    activeExportPathResolve = resolve;
+    const hasSavePicker = typeof window !== "undefined" && typeof window.showSaveFilePicker === "function";
+    const hasDirPicker = typeof window !== "undefined" && typeof window.showDirectoryPicker === "function";
+
+    if (expPathTitleEl) expPathTitleEl.textContent = title;
+    if (expPathDescEl) expPathDescEl.textContent = summary;
+    if (expPathDirSecEl) expPathDirSecEl.hidden = true;
+    if (expPathFileSecEl) expPathFileSecEl.hidden = false;
+    if (expPathDirFooterEl) expPathDirFooterEl.hidden = true;
+    if (expPathFileInputEl) expPathFileInputEl.value = defaultFileName;
+    if (expPathFileHintEl) {
+      expPathFileHintEl.textContent = hasSavePicker
+        ? "点击下方按钮将弹出系统保存窗口（访达 / Windows 资源管理器），由你选择要保存到哪个路径。"
+        : "当前浏览器不支持系统「另存为」路径选择框，将保存至浏览器默认下载目录（推荐使用 Chrome / Edge）。";
+    }
+
+    if (btnExpSavePicker) {
+      btnExpSavePicker.hidden = !hasSavePicker;
+    }
+    if (btnExpDirExtract) {
+      btnExpDirExtract.hidden = !(allowFolderExtract && hasDirPicker);
+    }
+    if (btnExpDefaultDl) {
+      btnExpDefaultDl.className = hasSavePicker ? "" : "primary";
+    }
+
+    if (btnExpPathClose) btnExpPathClose.onclick = () => closeExportPathPrompt(null);
+    exportPathModalEl.onclick = (e) => {
+      if (e.target === exportPathModalEl) closeExportPathPrompt(null);
+    };
+
+    if (btnExpSavePicker) {
+      btnExpSavePicker.onclick = async () => {
+        const chosenName = sanitizeExportFilenameInput(
+          expPathFileInputEl ? expPathFileInputEl.value : "",
+          defaultFileName
+        );
+        const pickerOpts = { suggestedName: chosenName };
+        if (acceptExt) {
+          pickerOpts.types = [{
+            description: title,
+            accept: { [mimeType || "application/octet-stream"]: [acceptExt] }
+          }];
+        }
+        try {
+          const handle = await window.showSaveFilePicker(pickerOpts);
+          closeExportPathPrompt({
+            mode: "file_picker",
+            fileName: (handle && handle.name) || chosenName,
+            fileHandle: handle
+          });
+        } catch (err) {
+          if (err && err.name === "AbortError") {
+            if (expPathFileHintEl) {
+              expPathFileHintEl.textContent = "ℹ️ 已取消系统保存窗口，可再次点击上方按钮选择路径或改用默认下载。";
+            }
+            return;
+          }
+          if (expPathFileHintEl) {
+            expPathFileHintEl.textContent = `⚠️ 打开系统保存窗口失败（${err.message || err}），可点击下方保存至默认下载目录。`;
+          }
+        }
+      };
+    }
+
+    if (btnExpDirExtract) {
+      btnExpDirExtract.onclick = async () => {
+        try {
+          const dirHandle = await window.showDirectoryPicker({ id: "jy-offline-extract-dir", mode: "readwrite" });
+          closeExportPathPrompt({
+            mode: "dir_extract",
+            fileName: dirHandle.name || "所选文件夹",
+            dirHandle
+          });
+        } catch (err) {
+          if (err && err.name === "AbortError") {
+            if (expPathFileHintEl) {
+              expPathFileHintEl.textContent = "ℹ️ 已取消文件夹选择，请重新选择或改用其他保存方式。";
+            }
+            return;
+          }
+          if (expPathFileHintEl) {
+            expPathFileHintEl.textContent = `⚠️ 打开文件夹选择失败：${err.message || err}`;
+          }
+        }
+      };
+    }
+
+    const doDefaultDownload = () => {
+      const chosenName = sanitizeExportFilenameInput(
+        expPathFileInputEl ? expPathFileInputEl.value : "",
+        defaultFileName
+      );
+      closeExportPathPrompt({ mode: "download", fileName: chosenName });
+    };
+    if (btnExpDefaultDl) btnExpDefaultDl.onclick = doDefaultDownload;
+    if (expPathFileInputEl) {
+      expPathFileInputEl.onkeydown = (e) => {
+        if (e.key === "Enter") {
+          e.preventDefault();
+          if (hasSavePicker && btnExpSavePicker) btnExpSavePicker.click();
+          else doDefaultDownload();
+        }
+      };
+    }
+
+    exportPathModalEl.hidden = false;
+    requestAnimationFrame(() => {
+      if (hasSavePicker && btnExpSavePicker) btnExpSavePicker.focus();
+      else if (expPathFileInputEl) expPathFileInputEl.focus();
+    });
+  });
+}
+
+async function exportBlobWithPathDialog({
+  blob,
+  defaultFileName,
+  title = "📁 选择导出保存路径",
+  summary = "请选择文件保存路径：",
+  mimeType = "application/octet-stream",
+  acceptExt = ""
+}) {
+  const pick = await openExportFilePrompt({
+    title,
+    summary,
+    defaultFileName,
+    mimeType,
+    acceptExt,
+    allowFolderExtract: false
+  });
+  if (!pick) return { cancelled: true };
+  if (pick.mode === "file_picker" && pick.fileHandle) {
+    await writeBlobToFileHandle(pick.fileHandle, blob);
+    showOsd(`✅ 已保存至所选路径：${pick.fileName}`);
+    return { cancelled: false, mode: "file_picker", fileName: pick.fileName };
+  }
+  triggerClassicBlobDownload(blob, pick.fileName);
+  showOsd(`⬇️ 已导出至浏览器默认下载：${pick.fileName}`);
+  return { cancelled: false, mode: "download", fileName: pick.fileName };
+}
+
+document.getElementById("btn-export-srt").onclick = async () => {
   const ep = DATA[curEpIdx];
   if (!ep) return;
   let offset = 0;
@@ -2503,12 +2883,14 @@ document.getElementById("btn-export-srt").onclick = () => {
     return;
   }
   const blob = new Blob([chunks.join("\n")], { type: "text/plain;charset=utf-8" });
-  const a = document.createElement("a");
-  a.href = URL.createObjectURL(blob);
-  a.download = `${ep.ep_code}_双语字幕.srt`;
-  document.body.appendChild(a);
-  a.click();
-  setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500);
+  await exportBlobWithPathDialog({
+    blob,
+    defaultFileName: `${ep.ep_code}_双语字幕.srt`,
+    title: `📄 导出 ${ep.ep_code} 字幕 (.srt)`,
+    summary: `共 ${seq - 1} 条字幕，请选择导出路径：`,
+    mimeType: "text/plain",
+    acceptExt: ".srt"
+  });
 };
 
 const tabNoteRegen = document.getElementById("tab-note-regen");
@@ -3348,34 +3730,38 @@ approvalInput.addEventListener("keydown", (e) => {
 approvalScopeSel.onchange = renderApprovalList;
 document.getElementById("btn-copy-regen").onclick = copyRegenList;
 document.getElementById("btn-copy-approval").onclick = copyApprovalList;
-document.getElementById("btn-download-approval").onclick = () => {
+document.getElementById("btn-download-approval").onclick = async () => {
   const txt = buildApprovalReportText();
   if (!txt) {
     alert("当前还没有任何审批批注可导出。");
     return;
   }
   const blob = new Blob([txt], { type: "text/plain;charset=utf-8" });
-  const a = document.createElement("a");
-  a.href = URL.createObjectURL(blob);
-  a.download = `${currentDramaName}_审批批注单.txt`;
-  document.body.appendChild(a);
-  a.click();
-  setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500);
+  await exportBlobWithPathDialog({
+    blob,
+    defaultFileName: `${currentDramaName}_审批批注单.txt`,
+    title: "📝 导出审批批注单 (.txt)",
+    summary: `《${currentDramaName}》审批批注汇总，请选择导出路径：`,
+    mimeType: "text/plain",
+    acceptExt: ".txt"
+  });
 };
 
-document.getElementById("btn-download-approval-html").onclick = () => {
+document.getElementById("btn-download-approval-html").onclick = async () => {
   if (!approvals.length && !Object.keys(flags).length) {
     alert("当前还没有任何审批批注或重生备注可导出。");
     return;
   }
   const html = buildHtmlApprovalReport({ dramaName: currentDramaName, flags, approvals });
   const blob = new Blob([html], { type: "text/html;charset=utf-8" });
-  const a = document.createElement("a");
-  a.href = URL.createObjectURL(blob);
-  a.download = `${currentDramaName}_图文审片报告.html`;
-  document.body.appendChild(a);
-  a.click();
-  setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500);
+  await exportBlobWithPathDialog({
+    blob,
+    defaultFileName: `${currentDramaName}_图文审片报告.html`,
+    title: "🖼 导出图文审片报告 (.html)",
+    summary: `《${currentDramaName}》含截图圈注与备注图文报告，请选择导出路径：`,
+    mimeType: "text/html",
+    acceptExt: ".html"
+  });
 };
 
 const filterIssuesChk = document.getElementById("filter-issues-only");
@@ -4206,19 +4592,21 @@ if (btnAlignScriptAsrEl) {
   };
 }
 
-document.getElementById("btn-export-collab").onclick = () => {
+document.getElementById("btn-export-collab").onclick = async () => {
   if (!approvals.length && !Object.keys(flags).length) {
     alert("当前剧集还没有重生备注或审批批注。");
     return;
   }
   const jsonText = buildCollabJson({ dramaName: currentDramaName, flags, approvals });
   const blob = new Blob([jsonText], { type: "application/json;charset=utf-8" });
-  const a = document.createElement("a");
-  a.href = URL.createObjectURL(blob);
-  a.download = `${currentDramaName}_审片协作包.json`;
-  document.body.appendChild(a);
-  a.click();
-  setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500);
+  await exportBlobWithPathDialog({
+    blob,
+    defaultFileName: `${currentDramaName}_审片协作包.json`,
+    title: "📦 导出审片协作包 (.json)",
+    summary: `《${currentDramaName}》协作数据交换包，请选择导出路径：`,
+    mimeType: "application/json",
+    acceptExt: ".json"
+  });
 };
 
 const collabInputEl = document.getElementById("collab-file-input");
@@ -4276,17 +4664,21 @@ const siteBackupInputEl = document.getElementById("site-backup-file-input");
 const btnExportSiteBackup = document.getElementById("btn-export-site-backup");
 const btnImportSiteBackup = document.getElementById("btn-import-site-backup");
 if (btnExportSiteBackup) {
-  btnExportSiteBackup.onclick = () => {
+  btnExportSiteBackup.onclick = async () => {
     const pkg = exportFullSiteBackup();
     const blob = new Blob([JSON.stringify(pkg, null, 2)], { type: "application/json;charset=utf-8" });
     const ts = new Date().toISOString().replace(/[-:T]/g, "").slice(0, 14);
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(blob);
-    a.download = `drama-review-site-backup-${ts}.json`;
-    document.body.appendChild(a);
-    a.click();
-    setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500);
-    showOsd(`📤 已导出全站数据备份（共 ${pkg.keyCount} 项）`);
+    const out = await exportBlobWithPathDialog({
+      blob,
+      defaultFileName: `drama-review-site-backup-${ts}.json`,
+      title: "📤 导出全站数据备份 (.json)",
+      summary: `共包含 ${pkg.keyCount} 项全站配置与审片数据，请选择导出路径：`,
+      mimeType: "application/json",
+      acceptExt: ".json"
+    });
+    if (!out.cancelled) {
+      showOsd(`📤 已导出全站数据备份（${pkg.keyCount} 项 · ${out.fileName}）`);
+    }
   };
 }
 if (btnImportSiteBackup && siteBackupInputEl) {
@@ -4902,6 +5294,12 @@ document.querySelectorAll("#search-scope-pills .search-scope-btn").forEach((btn)
   };
 });
 window.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && exportPathModalEl && !exportPathModalEl.hidden) {
+    e.preventDefault();
+    e.stopPropagation();
+    closeExportPathPrompt(null);
+    return;
+  }
   if ((e.metaKey || e.ctrlKey) && e.code === "KeyK") {
     e.preventDefault();
     if (searchModalEl && searchModalEl.hidden) openGlobalSearch();
@@ -6373,6 +6771,32 @@ if (btnJyRenderReload) {
   };
 }
 
+const btnJyRenderPickDir = document.getElementById("btn-jy-render-pick-dir");
+if (btnJyRenderPickDir) {
+  btnJyRenderPickDir.onclick = async () => {
+    const orig = btnJyRenderPickDir.textContent;
+    btnJyRenderPickDir.disabled = true;
+    btnJyRenderPickDir.textContent = "⏳ 打开中...";
+    try {
+      const picked = await pickDirectoryViaBridge({
+        title: "选择剪映批量导出成片目标文件夹",
+        initialDir: jyRenderOutputDirEl ? jyRenderOutputDirEl.value.trim() : ""
+      });
+      if (picked && !picked.cancelled && picked.path && jyRenderOutputDirEl) {
+        jyRenderOutputDirEl.value = picked.path;
+        rememberExportDir(picked.path);
+        persistBatchRenderSettings();
+        showOsd(`📁 已选定导出目录：${picked.path}`);
+      }
+    } catch (err) {
+      showOsd(`⚠️ ${err && err.message ? err.message : "请先启动本机桥接，或直接粘贴文件夹路径"}`);
+    } finally {
+      btnJyRenderPickDir.disabled = false;
+      btnJyRenderPickDir.textContent = orig;
+    }
+  };
+}
+
 if (btnJyPickLocalDir) {
   if (!supportsLocalDirPicker()) {
     btnJyPickLocalDir.title = "当前浏览器不支持 showDirectoryPicker，请使用最新版 Chrome / Edge";
@@ -7020,15 +7444,9 @@ async function resolveReadyLocalDirHandle() {
 
 btnJyRunExport.onclick = async () => {
   if (jyExportMode === "render") {
-    persistBatchRenderSettings();
     const projName = jyRenderProjectEl ? jyRenderProjectEl.value : "";
-    const outDir = jyRenderOutputDirEl ? jyRenderOutputDirEl.value.trim() : "";
     if (!projName) {
       alert("请先选择目标剪映草稿工程。");
-      return;
-    }
-    if (!outDir) {
-      alert("请填写输出成片目录。");
       return;
     }
     const chosenTls = jyRenderTimelines
@@ -7038,6 +7456,17 @@ btnJyRunExport.onclick = async () => {
       alert("请至少勾选 1 条时间线后再开始批量导出。");
       return;
     }
+    const curOutDir = jyRenderOutputDirEl ? jyRenderOutputDirEl.value.trim() : "";
+    const chosenOutDir = await openExportDirPrompt({
+      title: "📤 选择批量导出成片路径",
+      summary: `即将把《${projName}》的 ${chosenTls.length} 条时间线扁平直出到以下目录：`,
+      defaultDir: curOutDir || defaultDesktopOutputDir(projName),
+      presets: buildExportDirPresets(projName, curOutDir)
+    });
+    if (!chosenOutDir) return;
+    if (jyRenderOutputDirEl) jyRenderOutputDirEl.value = chosenOutDir;
+    persistBatchRenderSettings();
+    const outDir = chosenOutDir;
     btnJyRunExport.disabled = true;
     jyResultBoxEl.hidden = false;
     jyResultBoxEl.className = "jy-result-box";
@@ -7410,6 +7839,7 @@ btnJyRunExport.onclick = async () => {
 };
 
 btnJyOfflineZip.onclick = async () => {
+  const safeProjName = String(getEffectiveJyProjectName() || currentDramaName || "短剧").replace(/[\\/:*?"<>|]/g, "_");
   if (jyExportMode === "batch") {
     const chosenEps = jyBatchEpisodes
       .filter((item) => item.selected)
@@ -7419,10 +7849,21 @@ btnJyOfflineZip.onclick = async () => {
       alert("请至少勾选 1 个含有效视频片段的分集。");
       return;
     }
+    const pick = await openExportFilePrompt({
+      title: `📦 选择批量导出路径（${chosenEps.length} 集离线交接包）`,
+      summary: "请选择保存 .zip 压缩包的位置，或直接选定一个文件夹展开写入全部 .srt 字幕与工程单：",
+      defaultFileName: `${safeProjName}_批量${chosenEps.length}集_剪映离线交接包.zip`,
+      mimeType: "application/zip",
+      acceptExt: ".zip",
+      allowFolderExtract: true
+    });
+    if (!pick) return;
+
     btnJyOfflineZip.disabled = true;
     jyResultBoxEl.hidden = false;
     jyResultBoxEl.className = "jy-result-box";
-    jyResultBoxEl.textContent = `⏳ 正在测量 ${chosenEps.length} 集视频时长并打包离线交接包...`;
+    jyResultBoxEl.textContent = `⏳ 正在测量 ${chosenEps.length} 集视频时长并生成导出内容...`;
+    revealJyResultBox();
     try {
       const matchedProj = getMatchedJyProject();
       const details = matchedProj && Array.isArray(matchedProj.timelineDetails) ? matchedProj.timelineDetails : [];
@@ -7450,20 +7891,34 @@ btnJyOfflineZip.onclick = async () => {
         asrLang: asrLangSel.value === "auto" ? "es" : asrLangSel.value,
         targetLang: targetLangSel.value || "zh-CN"
       });
-      const a = document.createElement("a");
-      a.href = URL.createObjectURL(bundle.zipBlob);
-      a.download = bundle.fileName;
-      document.body.appendChild(a);
-      a.click();
-      setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 600);
-      jyResultBoxEl.className = "jy-result-box ok";
-      jyResultBoxEl.innerHTML =
-        `<div>📦 <b>批量离线交接包已开始下载</b>：<code>${escHtml(bundle.fileName)}</code></div>` +
-        `<div>• 共打包 <b>${bundle.episodeCount}</b> 集 · 总时长 <b>${bundle.durationSec}s</b>（外语字幕 ${bundle.foreignCount} 条 · 中文字幕 ${bundle.zhCount} 条）</div>`;
-      showOsd(`📦 已导出 ${bundle.episodeCount} 集离线交接包`);
+      if (pick.mode === "file_picker" && pick.fileHandle) {
+        await writeBlobToFileHandle(pick.fileHandle, bundle.zipBlob);
+        jyResultBoxEl.className = "jy-result-box ok";
+        jyResultBoxEl.innerHTML =
+          `<div>📦 <b>批量离线交接包已保存至所选路径</b>：<code>${escHtml(pick.fileName || bundle.fileName)}</code></div>` +
+          `<div>• 共导出 <b>${bundle.episodeCount}</b> 集 · 总时长 <b>${bundle.durationSec}s</b>（外语字幕 ${bundle.foreignCount} 条 · 中文字幕 ${bundle.zhCount} 条）</div>`;
+        showOsd(`📦 已保存 ${bundle.episodeCount} 集至：${pick.fileName || bundle.fileName}`);
+      } else if (pick.mode === "dir_extract" && pick.dirHandle) {
+        const written = await writeEntriesToDirHandle(pick.dirHandle, bundle.files);
+        jyResultBoxEl.className = "jy-result-box ok";
+        jyResultBoxEl.innerHTML =
+          `<div>📁 <b>已批量展开写入所选文件夹</b>：<code>${escHtml(pick.fileName || "所选目录")}</code>（共 <b>${written.length}</b> 个文件，免解压）</div>` +
+          `<div>• 包含 ${bundle.episodeCount} 集 · 总时长 <b>${bundle.durationSec}s</b>（外语字幕 ${bundle.foreignCount} 条 · 中文字幕 ${bundle.zhCount} 条）</div>`;
+        showOsd(`📁 已写入 ${written.length} 个文件至「${pick.fileName}」`);
+      } else {
+        const dlName = pick.fileName || bundle.fileName;
+        triggerClassicBlobDownload(bundle.zipBlob, dlName);
+        jyResultBoxEl.className = "jy-result-box ok";
+        jyResultBoxEl.innerHTML =
+          `<div>📦 <b>批量离线交接包已下载至默认下载目录</b>：<code>${escHtml(dlName)}</code></div>` +
+          `<div>• 共打包 <b>${bundle.episodeCount}</b> 集 · 总时长 <b>${bundle.durationSec}s</b>（外语字幕 ${bundle.foreignCount} 条 · 中文字幕 ${bundle.zhCount} 条）</div>`;
+        showOsd(`📦 已导出 ${bundle.episodeCount} 集离线交接包`);
+      }
+      revealJyResultBox();
     } catch (err) {
       jyResultBoxEl.className = "jy-result-box err";
       jyResultBoxEl.textContent = `⚠️ 生成批量离线包失败：${err.message}`;
+      revealJyResultBox();
     } finally {
       btnJyOfflineZip.disabled = false;
     }
@@ -7475,10 +7930,28 @@ btnJyOfflineZip.onclick = async () => {
     alert("请至少保留 1 个视频片段后再导出。");
     return;
   }
+  const matchedProj = getMatchedJyProject();
+  const selTlId = jyTimelineSelectEl ? jyTimelineSelectEl.value : "__append__";
+  const selTl = matchedProj && selTlId !== "__append__"
+    ? (matchedProj.timelineDetails || []).find((d) => d.id === selTlId)
+    : null;
+  const tlName = (selTl && selTl.name) || jyTimelineNameEl.value.trim() || "EP01";
+  const safeTlPrefix = String(tlName).replace(/[\\/:*?"<>|]/g, "_");
+  const pick = await openExportFilePrompt({
+    title: `📦 选择单集导出路径（${tlName} 离线交接包）`,
+    summary: "请选择保存 .zip 压缩包的位置，或直接选定文件夹写入 .srt 与时间线工程单：",
+    defaultFileName: `${safeProjName}_${safeTlPrefix}_剪映离线交接包.zip`,
+    mimeType: "application/zip",
+    acceptExt: ".zip",
+    allowFolderExtract: true
+  });
+  if (!pick) return;
+
   btnJyOfflineZip.disabled = true;
   jyResultBoxEl.hidden = false;
   jyResultBoxEl.className = "jy-result-box";
   jyResultBoxEl.textContent = "⏳ 正在本地读取各镜头精确时长并重算双语时间轴偏移...";
+  revealJyResultBox();
 
   try {
     const clipsWithDuration = [];
@@ -7486,37 +7959,48 @@ btnJyOfflineZip.onclick = async () => {
       const dur = await measureFileDurationSec(v.file, seg.duration || 5);
       clipsWithDuration.push({ ...payloadClip, durationSec: dur });
     }
-    const matchedProj = getMatchedJyProject();
-    const selTlId = jyTimelineSelectEl ? jyTimelineSelectEl.value : "__append__";
-    const selTl = matchedProj && selTlId !== "__append__"
-      ? (matchedProj.timelineDetails || []).find((d) => d.id === selTlId)
-      : null;
     const bundle = buildOfflineExportBundle({
       dramaName: currentDramaName,
       projectName: getEffectiveJyProjectName(),
-      timelineName: (selTl && selTl.name) || jyTimelineNameEl.value.trim() || "EP01",
+      timelineName: tlName,
       clipsWithDuration,
       subtitleMode: jySubModeEl.value,
       stripTrailingPeriod: jyStripPeriodEl.checked,
       asrLang: asrLangSel.value === "auto" ? "es" : asrLangSel.value,
       targetLang: targetLangSel.value || "zh-CN"
     });
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(bundle.zipBlob);
-    a.download = bundle.fileName;
-    document.body.appendChild(a);
-    a.click();
-    setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 600);
 
-    jyResultBoxEl.className = "jy-result-box ok";
-    jyResultBoxEl.innerHTML =
-      `<div>📦 <b>离线交接包已生成并开始下载</b>：<code>${escHtml(bundle.fileName)}</code></div>` +
-      `<div>• 内含文件：${bundle.fileNames.map((n) => `<code>${escHtml(n)}</code>`).join(" · ")}</div>` +
-      `<div>• 总时长 <b>${bundle.durationSec}s</b>（外语字幕 ${bundle.foreignCount} 条 · 中文字幕 ${bundle.zhCount} 条）</div>`;
-    showOsd(`📦 已导出离线交接包 (${bundle.durationSec}s)`);
+    if (pick.mode === "file_picker" && pick.fileHandle) {
+      await writeBlobToFileHandle(pick.fileHandle, bundle.zipBlob);
+      jyResultBoxEl.className = "jy-result-box ok";
+      jyResultBoxEl.innerHTML =
+        `<div>📦 <b>离线交接包已保存至所选路径</b>：<code>${escHtml(pick.fileName || bundle.fileName)}</code></div>` +
+        `<div>• 内含文件：${bundle.fileNames.map((n) => `<code>${escHtml(n)}</code>`).join(" · ")}</div>` +
+        `<div>• 总时长 <b>${bundle.durationSec}s</b>（外语字幕 ${bundle.foreignCount} 条 · 中文字幕 ${bundle.zhCount} 条）</div>`;
+      showOsd(`📦 已保存至：${pick.fileName || bundle.fileName}`);
+    } else if (pick.mode === "dir_extract" && pick.dirHandle) {
+      const written = await writeEntriesToDirHandle(pick.dirHandle, bundle.files);
+      jyResultBoxEl.className = "jy-result-box ok";
+      jyResultBoxEl.innerHTML =
+        `<div>📁 <b>已直接写入所选文件夹</b>：<code>${escHtml(pick.fileName || "所选目录")}</code>（免解压）</div>` +
+        `<div>• 已写出文件：${written.map((n) => `<code>${escHtml(n)}</code>`).join(" · ")}</div>` +
+        `<div>• 总时长 <b>${bundle.durationSec}s</b>（外语字幕 ${bundle.foreignCount} 条 · 中文字幕 ${bundle.zhCount} 条）</div>`;
+      showOsd(`📁 已写入 ${written.length} 个文件至「${pick.fileName}」`);
+    } else {
+      const dlName = pick.fileName || bundle.fileName;
+      triggerClassicBlobDownload(bundle.zipBlob, dlName);
+      jyResultBoxEl.className = "jy-result-box ok";
+      jyResultBoxEl.innerHTML =
+        `<div>📦 <b>离线交接包已下载至默认下载目录</b>：<code>${escHtml(dlName)}</code></div>` +
+        `<div>• 内含文件：${bundle.fileNames.map((n) => `<code>${escHtml(n)}</code>`).join(" · ")}</div>` +
+        `<div>• 总时长 <b>${bundle.durationSec}s</b>（外语字幕 ${bundle.foreignCount} 条 · 中文字幕 ${bundle.zhCount} 条）</div>`;
+      showOsd(`📦 已导出离线交接包 (${bundle.durationSec}s)`);
+    }
+    revealJyResultBox();
   } catch (err) {
     jyResultBoxEl.className = "jy-result-box err";
     jyResultBoxEl.textContent = `⚠️ 生成离线包失败：${err.message}`;
+    revealJyResultBox();
   } finally {
     btnJyOfflineZip.disabled = false;
   }

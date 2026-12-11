@@ -466,6 +466,19 @@ export async function probeBatchExportUi() {
   return data;
 }
 
+export async function pickDirectoryViaBridge({ title = "选择导出目录", initialDir = "" } = {}) {
+  const resp = await bridgeFetch(`/api/pick-directory`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ title, initialDir })
+  });
+  const data = await resp.json().catch(() => null);
+  if (!resp.ok || !data || !data.ok) {
+    throw new Error((data && data.error) || `打开系统文件夹选择框失败 HTTP ${resp.status}`);
+  }
+  return data;
+}
+
 export async function startBatchExportJob(payload) {
   const resp = await bridgeFetch(`/api/batch-export/start`, {
     method: "POST",
@@ -947,6 +960,7 @@ export function buildOfflineExportBundle({
 
   return {
     zipBlob: createZipBlob(files),
+    files,
     fileName: `${String(projectName || dramaName || "短剧").replace(/[\\/:*?"<>|]/g, "_")}_${safePrefix}_剪映离线交接包.zip`,
     durationSec: Number(data.durationSec.toFixed(2)),
     foreignCount: data.foreignCount,
@@ -1016,6 +1030,7 @@ export function buildOfflineBatchExportBundle({
   const safeProj = String(projectName || dramaName || "短剧").replace(/[\\/:*?"<>|]/g, "_");
   return {
     zipBlob: createZipBlob(files),
+    files,
     fileName: `${safeProj}_批量${episodeSheets.length}集_剪映离线交接包.zip`,
     episodeCount: episodeSheets.length,
     durationSec: Number(totalDurationSec.toFixed(2)),

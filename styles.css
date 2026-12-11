@@ -2658,3 +2658,68 @@ mark.search-mark {
 .battle-pass-card.shake {
   animation: battleShake 0.24s ease;
 }
+
+.export-path-mask {
+  z-index: 120;
+}
+.export-path-card {
+  width: min(560px, 94vw);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.exp-path-desc {
+  font-size: 12.5px;
+  color: var(--muted);
+  line-height: 1.5;
+}
+.exp-path-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.exp-path-row input {
+  flex: 1;
+  min-width: 0;
+}
+.exp-path-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+.exp-chip {
+  font-size: 11.5px;
+  padding: 4px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--text);
+  cursor: pointer;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.exp-chip:hover {
+  border-color: var(--accent);
+  color: var(--accent-text, var(--accent));
+}
+.exp-file-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 10px;
+}
+.exp-file-actions button {
+  justify-content: center;
+  padding: 9px 12px;
+  font-size: 13px;
+}
+.exp-path-footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  padding-top: 6px;
+  border-top: 1px solid var(--border);
+}
