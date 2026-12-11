@@ -1776,6 +1776,9 @@ kbd.sc-kbd {
   background: var(--accent);
   transition: width 0.25s ease;
 }
+.jy-progress-fill.err {
+  background: var(--danger, #ef4444);
+}
 .jy-progress-text {
   font-size: 11.5px;
   color: var(--text);

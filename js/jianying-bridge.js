@@ -538,6 +538,10 @@ async function loadLocalDirHandle() {
   }
 }
 
+export async function getSavedLocalDirHandle() {
+  return await loadLocalDirHandle();
+}
+
 export async function clearLocalJianyingDraftDir() {
   try {
     const db = await openLocalHandleDb();
@@ -657,19 +661,33 @@ export async function scanLocalJianyingDraftDir(dirHandle) {
     }
     projects.sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" }));
   }
+  let writable = false;
+  try {
+    if (typeof dirHandle.queryPermission === "function") {
+      writable = (await dirHandle.queryPermission({ mode: "readwrite" })) === "granted";
+    }
+  } catch (_e) {}
   return {
     ok: true,
     localDirect: true,
+    writable,
     dirName: dirHandle.name,
+    dirHandle,
     existingProjects: projects
   };
 }
 
-export async function pickLocalJianyingDraftDir() {
+export async function pickLocalJianyingDraftDir({ mode = "readwrite" } = {}) {
   if (!supportsLocalDirPicker()) {
     throw new Error("当前浏览器不支持直接读取本地目录（请使用最新版 Chrome / Edge）");
   }
-  const handle = await window.showDirectoryPicker({ id: "jy-draft-root", mode: "read" });
+  let handle;
+  try {
+    handle = await window.showDirectoryPicker({ id: "jy-draft-root", mode });
+  } catch (err) {
+    if (err && err.name === "AbortError") throw err;
+    handle = await window.showDirectoryPicker({ id: "jy-draft-root", mode: "read" });
+  }
   await saveLocalDirHandle(handle);
   return await scanLocalJianyingDraftDir(handle);
 }
@@ -685,7 +703,7 @@ export async function restoreLocalJianyingDraftDir({ requestPermission = false }
       state = await handle.requestPermission({ mode: "read" });
     }
     if (state !== "granted") {
-      return { ok: false, needsPermission: true, dirName: handle.name, existingProjects: [] };
+      return { ok: false, needsPermission: true, dirName: handle.name, dirHandle: handle, existingProjects: [] };
     }
     return await scanLocalJianyingDraftDir(handle);
   } catch (_e) {
@@ -693,27 +711,37 @@ export async function restoreLocalJianyingDraftDir({ requestPermission = false }
   }
 }
 
-export async function measureFileDurationSec(file, fallbackSec = 0) {
-  if (!file) return Math.max(0.5, Number(fallbackSec || 0));
+export async function measureVideoMetadata(file, fallbackSec = 0) {
+  const fb = Math.max(0.5, Number(fallbackSec || 5));
+  if (!file) return { durationSec: fb, width: 1080, height: 1920 };
   return new Promise((resolve) => {
     const url = URL.createObjectURL(file);
     const v = document.createElement("video");
     let done = false;
-    const finish = (val) => {
+    const finish = (durVal, wVal, hVal) => {
       if (done) return;
       done = true;
       clearTimeout(timer);
       v.removeAttribute("src");
       v.load();
       URL.revokeObjectURL(url);
-      resolve(Number.isFinite(val) && val > 0 ? Number(val.toFixed(3)) : Math.max(0.5, Number(fallbackSec || 5)));
+      resolve({
+        durationSec: Number.isFinite(durVal) && durVal > 0 ? Number(durVal.toFixed(3)) : fb,
+        width: Number.isFinite(wVal) && wVal > 0 ? wVal : 1080,
+        height: Number.isFinite(hVal) && hVal > 0 ? hVal : 1920
+      });
     };
-    const timer = setTimeout(() => finish(fallbackSec), 2500);
+    const timer = setTimeout(() => finish(fb, 0, 0), 2500);
     v.preload = "metadata";
-    v.onloadedmetadata = () => finish(v.duration);
-    v.onerror = () => finish(fallbackSec);
+    v.onloadedmetadata = () => finish(v.duration, v.videoWidth, v.videoHeight);
+    v.onerror = () => finish(fb, 0, 0);
     v.src = url;
   });
+}
+
+export async function measureFileDurationSec(file, fallbackSec = 0) {
+  const meta = await measureVideoMetadata(file, fallbackSec);
+  return meta.durationSec;
 }
 
 export function stripTrailingPeriodForExport(text) {
@@ -996,3 +1024,11 @@ export function buildOfflineBatchExportBundle({
     fileNames: files.map((f) => f.name)
   };
 }
+
+export {
+  ensureLocalDirWritePermission,
+  exportBatchLocalDirect,
+  exportEpisodeLocalDirect,
+  listLocalJianyingBackups,
+  restoreLocalJianyingBackup
+} from "./jianying-local-writer.js?v=7.3";
