@@ -3,14 +3,15 @@ import {
   isBattleUnlocked,
   markBattleUnlocked,
   verifyBattlePass
-} from "./battle-auth.js?v=6.2";
-import { sfx } from "./battle-sfx.js?v=6.2";
-import { createBattleNet } from "./battle-net.js?v=6.2";
-import { createBattleSocial } from "./battle-social.js?v=6.2";
-import { SOLO_GAMES } from "./games-solo.js?v=6.2";
-import { MP_GAMES } from "./games-mp.js?v=6.2";
-import { GAMES_3D } from "./games-3d.js?v=6.2";
-import { GAMES_PIXEL } from "./games-pixel.js?v=6.2";
+} from "./battle-auth.js?v=6.3";
+import { sfx } from "./battle-sfx.js?v=6.3";
+import { createBattleNet } from "./battle-net.js?v=6.3";
+import { createBattleSocial } from "./battle-social.js?v=6.3";
+import { SOLO_GAMES } from "./games-solo.js?v=6.3";
+import { MP_GAMES } from "./games-mp.js?v=6.3";
+import { GAMES_3D } from "./games-3d.js?v=6.3";
+import { GAMES_PIXEL } from "./games-pixel.js?v=6.3";
+import { GAMES_DOOM } from "./games-doom.js?v=6.3";
 
 const BEST_KEY_PREFIX = "drama_battle_best_v1_";
 const CHAT_PREFS_KEY = "drama_battle_chat_prefs_v1";
@@ -38,7 +39,10 @@ function saveChatPrefs(next) {
 let chatPrefs = loadChatPrefs();
 
 const GAMES_CATALOG = [
-  // 5 真 3D 立体游戏（置顶首屏展示）
+  // 像素经典 DOOM 1 & DOOM 2（置顶展示）
+  { id: "doom1_px", name: "毁灭战士 1 · 像素版", icon: "🔫", engine: "pixel", cats: ["3d", "pixel", "solo", "mp"], mp: true, maxPlayers: 2, desc: "320×200 原生像素纹理光线投射 FPS！含火星 E1M1~E1M3、散弹枪、爆炸油桶与经典硬汉状态栏！" },
+  { id: "doom2_px", name: "毁灭战士 2 · 像素版", icon: "🔥", engine: "pixel", cats: ["3d", "pixel", "solo", "mp"], mp: true, maxPlayers: 2, desc: "像素地狱篇章！标配双管超级霰弹枪+火箭筒+等离子枪，激战骷髅兵、肥魔与机械魔王 Boss！" },
+  // 5 真 3D 立体游戏
   { id: "doom3d", name: "3D 迷宫射击", icon: "🔫", engine: "3d", cats: ["3d", "solo", "mp"], mp: true, maxPlayers: 2, desc: "真光线投射 3D 第一人称迷宫 FPS，Z-Buffer 立体怪潮 + 雷达，支持联机击杀 PK！" },
   { id: "tunnel3d", name: "3D 赛博极速隧道", icon: "🚀", engine: "3d", cats: ["3d", "solo", "mp"], mp: true, maxPlayers: 2, desc: "3D 透视旋转光环隧道极速穿行，收集蓝色晶体并刷新跨网极速记录！" },
   { id: "stack3d", name: "3D 立体叠叠乐", icon: "🏗️", engine: "3d", cats: ["3d", "solo", "mp"], mp: true, maxPlayers: 2, desc: "等轴测 3D 三面受光彩虹高塔，精准落块触发完美扩宽连击与高度 PK！" },
@@ -64,6 +68,8 @@ const GAMES_CATALOG = [
 ];
 
 const GAME_ROLE_TIPS = {
+  doom1_px: "全神贯注清理火星恶魔潮 · 实时比拼击杀与通关积分！",
+  doom2_px: "双管超级霰弹已上膛！全速推进地狱三关挑战机械魔王 Boss！",
   snake: "房主操控左侧🔵蓝蛇 · 好友操控右侧🔴红蛇，抢吃黄金果！",
   gomoku: "房主执⚫黑子先手 · 好友执⚪白子后手，五连即胜！",
   pong: "房主守左侧🔵蓝拍 · 好友守右侧🔴红拍，7分决胜！",
@@ -797,7 +803,7 @@ async function openGame(gameId) {
 
   net?.updateProfile({ gameId });
 
-  const mountFn = GAMES_3D[gameId] || GAMES_PIXEL[gameId] || MP_GAMES[gameId] || SOLO_GAMES[gameId];
+  const mountFn = GAMES_DOOM[gameId] || GAMES_3D[gameId] || GAMES_PIXEL[gameId] || MP_GAMES[gameId] || SOLO_GAMES[gameId];
   const ctx = {
     sfx,
     net,
