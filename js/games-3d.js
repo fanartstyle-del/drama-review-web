@@ -121,7 +121,7 @@ function mountDoom3D(container, ctx) {
           ctx.sfx.play("win");
         }
       }
-      ctx.setStatus(oppScore !== null ? `波次${wave} · 我 ${score} : ${oppScore} 对手` : `波次 ${wave} · HP ${Math.ceil(hp)} · 得分 ${score}`);
+      ctx.setStatus(oppScore !== null ? `波次${wave} · 我 ${score} : ${oppScore} 对手` : `波次 ${wave} · 生命 ${Math.ceil(hp)} · 得分 ${score}`);
     }
   }
 
@@ -167,7 +167,7 @@ function mountDoom3D(container, ctx) {
           ctx.setStatus(`阵亡！波次 ${wave} · 最终分 ${score}`);
           ctx.reportPkState?.({ score, over: true }, true);
         } else {
-          ctx.setStatus(`波次 ${wave} · HP ${Math.ceil(hp)} · 得分 ${score}`);
+          ctx.setStatus(`波次 ${wave} · 生命 ${Math.ceil(hp)} · 得分 ${score}`);
         }
       }
     }
@@ -297,10 +297,10 @@ function mountDoom3D(container, ctx) {
 
     // HUD
     g.fillStyle = "rgba(9,13,24,0.72)";
-    g.fillRect(10, 10, 210, 28);
+    g.fillRect(10, 10, 224, 28);
     g.fillStyle = hp < 30 ? "#f87171" : "#4ade80";
-    g.font = "bold 13px monospace";
-    g.fillText(`HP ${Math.ceil(hp)} | WAVE ${wave} | ${score}pts`, 18, 29);
+    g.font = "bold 13px sans-serif";
+    g.fillText(`生命 ${Math.ceil(hp)} | 第 ${wave} 波 | ${score} 分`, 18, 29);
 
     if (hurtTimer > 0) {
       g.fillStyle = "rgba(239, 68, 68, 0.28)";

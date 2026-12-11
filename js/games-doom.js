@@ -28,11 +28,11 @@ function mountCrispyDoom(container, ctx, mode, hintText) {
 
   const btnCoop = document.createElement("button");
   btnCoop.type = "button";
-  btnCoop.textContent = "🤝 合作闯关 (Co-op)";
+  btnCoop.textContent = "🤝 合作闯关";
 
   const btnDm = document.createElement("button");
   btnDm.type = "button";
-  btnDm.textContent = "💀 死斗对战 (Deathmatch)";
+  btnDm.textContent = "💀 死斗对战";
 
   const mpNote = document.createElement("span");
   mpNote.style.color = "#64748b";
@@ -74,7 +74,7 @@ function mountCrispyDoom(container, ctx, mode, hintText) {
   iframe.style.border = "1px solid rgba(148, 163, 184, 0.25)";
   iframe.style.borderRadius = "10px";
   iframe.style.background = "#05070c";
-  iframe.src = `./doom-runner.html?mode=${encodeURIComponent(mode)}&v=6.7`;
+  iframe.src = `./doom-runner.html?mode=${encodeURIComponent(mode)}&v=7.1`;
   iframe.addEventListener("load", () => {
     try {
       iframe.focus();
@@ -87,7 +87,7 @@ function mountCrispyDoom(container, ctx, mode, hintText) {
   container.appendChild(wrap);
 
   ctx.setHint(hintText);
-  ctx.setStatus(mode === "doom2" ? "Crispy DOOM 2 · 全视角+磁吸+联机" : "Crispy DOOM 1 · 全视角+磁吸+联机");
+  ctx.setStatus(mode === "doom2" ? "毁灭战士 2 中文版 · 全视角+磁吸+联机" : "毁灭战士 1 中文版 · 全视角+磁吸+联机");
 
   function onWinMessage(ev) {
     if (ev.source !== iframe.contentWindow) return;
@@ -116,7 +116,7 @@ function mountCrispyDoom(container, ctx, mode, hintText) {
       ctx.reportPkState?.({
         score: kills,
         over,
-        statusText: d.inLevel ? `HP ${hp}% · ${doomDm ? "击杀玩家" : "杀怪"} ${kills}` : "同图连接中..."
+        statusText: d.inLevel ? `生命 ${hp}% · ${doomDm ? "击杀玩家" : "杀怪"} ${kills}` : "同图连接中..."
       });
     }
   }
@@ -126,7 +126,7 @@ function mountCrispyDoom(container, ctx, mode, hintText) {
   return {
     reset() {
       activeSeed = "";
-      iframe.src = `./doom-runner.html?mode=${encodeURIComponent(mode)}&v=6.7&r=${Date.now()}`;
+      iframe.src = `./doom-runner.html?mode=${encodeURIComponent(mode)}&v=7.1&r=${Date.now()}`;
     },
     onNetStart(seed, players = [], myIdx = 0) {
       activeSeed = String(seed || Date.now());
@@ -136,10 +136,10 @@ function mountCrispyDoom(container, ctx, mode, hintText) {
       const count = Math.min(4, Math.max(2, (players || []).length || 2));
 
       if (mySlot === 0) {
-        iframe.src = `./doom-runner.html?mode=${encodeURIComponent(mode)}&net=host&players=${count}&dm=${doomDm ? 1 : 0}&seed=${encodeURIComponent(activeSeed)}&v=6.7&r=${Date.now()}`;
+        iframe.src = `./doom-runner.html?mode=${encodeURIComponent(mode)}&net=host&players=${count}&dm=${doomDm ? 1 : 0}&seed=${encodeURIComponent(activeSeed)}&v=7.1&r=${Date.now()}`;
         ctx.setStatus(doomDm ? "💀 同图死斗主机 · 房主开服" : "🤝 同图合作主机 · 房主开服");
       } else {
-        iframe.src = `./doom-runner.html?mode=${encodeURIComponent(mode)}&net=guest&players=${count}&dm=${doomDm ? 1 : 0}&seed=${encodeURIComponent(activeSeed)}&v=6.7&r=${Date.now()}`;
+        iframe.src = `./doom-runner.html?mode=${encodeURIComponent(mode)}&net=guest&players=${count}&dm=${doomDm ? 1 : 0}&seed=${encodeURIComponent(activeSeed)}&v=7.1&r=${Date.now()}`;
         ctx.setStatus(doomDm ? "💀 同图死斗接入中..." : "🤝 同图合作接入中...");
       }
       ctx.setHint(
@@ -195,6 +195,6 @@ export const GAMES_DOOM = {
       container,
       ctx,
       "doom2",
-      "点击画面锁定鼠标：360°+上下自由环视 · 磁吸锁敌 · 建房即可 2 人同图 Freedoom 2 联机（单人支持导入正版 DOOM2.WAD）"
+      "点击画面锁定鼠标：360°+上下自由环视 · 磁吸锁敌 · 建房即可 2 人同图联合闯关/死斗（单人支持导入正版资源包）"
     )
 };

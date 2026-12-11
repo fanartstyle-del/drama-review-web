@@ -366,7 +366,7 @@ function mountVampireVs(container, ctx) {
       </div>
       <div class="vs-timer-box">
         <div class="vs-timer" id="vs-timer">00:00</div>
-        <div class="vs-lv-badge" id="vs-lv-badge">LV 1</div>
+        <div class="vs-lv-badge" id="vs-lv-badge">1级</div>
       </div>
       <div class="vs-stat-col">
         <span class="vs-stat-pill" id="vs-kill-pill">💀 0</span>
@@ -573,8 +573,8 @@ function mountVampireVs(container, ctx) {
     modalLayer.hidden = true;
     updateHud();
     canvas.focus({ preventScroll: true });
-    ctx.setHint("WASD/方向键走位 · Space 幻影冲刺 · 全武器自动攻击 · P/Esc 暂停 · 凑齐满级武器+对应被动开启宝箱进化超武！");
-    ctx.setStatus(isMp ? "双人合作 · LV 1 · 击杀 0" : "LV 1 · 击杀 0");
+    ctx.setHint("WASD/方向键走位 · 空格幻影冲刺 · 全武器自动攻击 · P/Esc 暂停 · 凑齐满级武器+对应被动开启宝箱进化超武！");
+    ctx.setStatus(isMp ? "双人合作 · 1级 · 击杀 0" : "1级 · 击杀 0");
     ctx.onScore(0, "vampire_vs");
     if (isMp && myIdx === 0) sendHostSnapshot(true);
   }
@@ -595,7 +595,7 @@ function mountVampireVs(container, ctx) {
       if (entry) {
         slot.className = "vs-slot" + (entry.evo ? " evo" : "");
         slot.title = entry.title;
-        slot.innerHTML = `<span>${entry.icon}</span><small>${entry.evo ? "MAX" : entry.lv}</small>`;
+        slot.innerHTML = `<span>${entry.icon}</span><small>${entry.evo ? "满" : entry.lv}</small>`;
       } else {
         slot.className = "vs-slot empty" + (isWeapon ? "" : " passive");
       }
@@ -612,7 +612,7 @@ function mountVampireVs(container, ctx) {
     const mm = String(Math.floor(sec / 60)).padStart(2, "0");
     const ss = String(sec % 60).padStart(2, "0");
     timerEl.textContent = `${mm}:${ss}`;
-    lvBadgeEl.textContent = `LV ${level}`;
+    lvBadgeEl.textContent = `${level}级`;
     killPillEl.textContent = `💀 ${kills}`;
     goldPillEl.textContent = `🪙 ${runGold}`;
 
@@ -624,12 +624,12 @@ function mountVampireVs(container, ctx) {
           icon: evo ? def.evoIcon : def.icon,
           lv,
           evo,
-          title: evo ? `${def.evoName}（已进化）` : `${def.name} Lv.${lv}/${def.maxLv}`
+          title: evo ? `${def.evoName}（已进化）` : `${def.name} ${lv}/${def.maxLv}级`
         };
       });
       const pItems = Object.entries(me.passives || {}).map(([id, lv]) => {
         const def = PASSIVES[id];
-        return { icon: def.icon, lv, evo: lv >= def.maxLv, title: `${def.name} Lv.${lv}/${def.maxLv}` };
+        return { icon: def.icon, lv, evo: lv >= def.maxLv, title: `${def.name} ${lv}/${def.maxLv}级` };
       });
       renderSlotStrip(wSlotsEl, wItems, true);
       renderSlotStrip(pSlotsEl, pItems, false);
@@ -689,8 +689,8 @@ function mountVampireVs(container, ctx) {
       <div class="vs-panel vs-start-panel">
         <div class="vs-panel-head">
           <div>
-            <div class="vamp-badge">ROGUELIKE · PIXEL HORDE</div>
-            <h3>🦇 吸血鬼幸存者 · Vampire Survivors</h3>
+            <div class="vamp-badge">肉鸽割草 · 像素尸潮</div>
+            <h3>🦇 吸血鬼幸存者</h3>
           </div>
           <div class="vs-vault-pill">🪙 金库：<b>${meta.gold}</b>${totalKillsTxt}</div>
         </div>
@@ -702,7 +702,7 @@ function mountVampireVs(container, ctx) {
         </div>
         <div class="vs-meta-grid">${metaCards}</div>
         <div class="vs-start-actions">
-          <button type="button" class="vs-play-btn" id="vs-btn-begin">⚔️ 踏入诅咒林地（Enter / 点击开战）</button>
+          <button type="button" class="vs-play-btn" id="vs-btn-begin">⚔️ 踏入诅咒林地（回车 / 点击开战）</button>
         </div>
       </div>
     `;
@@ -776,7 +776,7 @@ function mountVampireVs(container, ctx) {
           lv: nextLv,
           isNew: curLv === 0,
           evoHint: `搭配 ${pairPass.icon}${pairPass.name}${hasPair ? " ✓已持有" : ""}`,
-          desc: curLv === 0 ? def.desc : `升级 Lv.${nextLv}：伤害提升、冷却缩减/数量+1`,
+          desc: curLv === 0 ? def.desc : `升级至 ${nextLv} 级：伤害提升、冷却缩减/数量+1`,
           weight: curLv > 0 ? 3 : 2
         });
       }
@@ -875,8 +875,8 @@ function mountVampireVs(container, ctx) {
       modalLayer.hidden = false;
       modalLayer.innerHTML = `
         <div class="vs-panel vs-lvl-panel">
-          <div class="vamp-badge">LEVEL UP · LV ${activeLevelState.lv}</div>
-          <h3>✅ 已选择强化，等待队友选卡 (${Math.ceil(activeLevelState.timer)}s)</h3>
+          <div class="vamp-badge">升级啦 · ${activeLevelState.lv}级</div>
+          <h3>✅ 已选择强化，等待队友选卡 (${Math.ceil(activeLevelState.timer)}秒)</h3>
         </div>
       `;
       return;
@@ -889,7 +889,7 @@ function mountVampireVs(container, ctx) {
           <span class="vs-upg-icon">${c.icon}</span>
           <div>
             <strong>${escHtml(c.name)}</strong>
-            <span class="vs-upg-tag ${c.isNew ? "new" : ""}">${c.isNew ? "NEW!" : `LV ${c.lv}`}</span>
+            <span class="vs-upg-tag ${c.isNew ? "new" : ""}">${c.isNew ? "新获得" : `${c.lv} 级`}</span>
           </div>
         </div>
         <div class="vs-upg-desc">${escHtml(c.desc)}</div>
@@ -900,8 +900,8 @@ function mountVampireVs(container, ctx) {
     modalLayer.hidden = false;
     modalLayer.innerHTML = `
       <div class="vs-panel vs-lvl-panel">
-        <div class="vamp-badge">🎉 LEVEL UP · 升级至 LV ${activeLevelState.lv}</div>
-        <h3>选择一项强化装备${isMp ? `（${Math.ceil(activeLevelState.timer)}s 后自动选）` : "（按 1 / 2 / 3 快捷键或点击）"}</h3>
+        <div class="vamp-badge">🎉 升级啦 · 升至 ${activeLevelState.lv} 级</div>
+        <h3>选择一项强化装备${isMp ? `（${Math.ceil(activeLevelState.timer)}秒 后自动选）` : "（按 1 / 2 / 3 快捷键或点击）"}</h3>
         <div class="vs-upg-list">${cardsHtml}</div>
       </div>
     `;
@@ -976,11 +976,11 @@ function mountVampireVs(container, ctx) {
         if (pick.kind === "weapon") {
           p.weapons[pick.id]++;
           const def = WEAPONS[pick.id];
-          rewards.push({ evo: false, icon: def.icon, title: `${def.name} → LV ${p.weapons[pick.id]}`, desc: "宝箱强化装备等级 +1" });
+          rewards.push({ evo: false, icon: def.icon, title: `${def.name} → ${p.weapons[pick.id]}级`, desc: "宝箱强化装备等级 +1" });
         } else {
           p.passives[pick.id]++;
           const def = PASSIVES[pick.id];
-          rewards.push({ evo: false, icon: def.icon, title: `${def.name} → LV ${p.passives[pick.id]}`, desc: def.desc });
+          rewards.push({ evo: false, icon: def.icon, title: `${def.name} → ${p.passives[pick.id]}级`, desc: def.desc });
         }
       }
     }
@@ -1024,7 +1024,7 @@ function mountVampireVs(container, ctx) {
             </div>
           `).join("")}
         </div>
-        <button type="button" class="vs-play-btn" id="vs-btn-chest-ok">继续征战 (Space / Enter)</button>
+        <button type="button" class="vs-play-btn" id="vs-btn-chest-ok">继续征战 (空格 / 回车)</button>
       </div>
     `;
 
@@ -1059,7 +1059,7 @@ function mountVampireVs(container, ctx) {
       modalLayer.hidden = false;
       modalLayer.innerHTML = `
         <div class="vs-panel vs-pause-panel">
-          <div class="vamp-badge">PAUSED · 游戏已暂停</div>
+          <div class="vamp-badge">⏸ 游戏已暂停</div>
           <h3>⚔️ 当前装备与伤害统计</h3>
           <div class="vs-dps-list">${dpsRows}</div>
           <div class="vs-start-actions">
@@ -1117,12 +1117,12 @@ function mountVampireVs(container, ctx) {
     modalLayer.hidden = false;
     modalLayer.innerHTML = `
       <div class="vs-panel vs-over-panel">
-        <div class="vamp-badge">${victory ? "🌅 黎明降临 · VICTORY" : "💀 暗夜陨落 · GAME OVER"}</div>
+        <div class="vamp-badge">${victory ? "🌅 黎明降临 · 通关胜利" : "💀 暗夜陨落 · 挑战结束"}</div>
         <h3>${victory ? "恭喜击退猩红死神，迎来黎明！" : "黑潮吞噬了最后的光芒"}</h3>
         <div class="vs-over-stats">
           <div><small>存活时间</small><b>${timeStr}</b></div>
           <div><small>总击杀</small><b>💀 ${kills}</b></div>
-          <div><small>达到等级</small><b>LV ${level}</b></div>
+          <div><small>达到等级</small><b>${level} 级</b></div>
           <div><small>入库金币</small><b>🪙 +${runGold}</b></div>
         </div>
         <div class="vs-dps-list">${dpsRows}</div>
@@ -1232,7 +1232,7 @@ function mountVampireVs(container, ctx) {
       }
     }
     if (def.boss && e.elite) {
-      floats.push({ x: e.x, y: e.y - 20, txt: "👑 BOSS 击破!", col: "#fde047", life: 1.2, vy: -20 });
+      floats.push({ x: e.x, y: e.y - 20, txt: "👑 首领击破!", col: "#fde047", life: 1.2, vy: -20 });
     }
   }
 
@@ -1800,8 +1800,8 @@ function mountVampireVs(container, ctx) {
     if (nowMs - lastStatusSentAt > 300) {
       lastStatusSentAt = nowMs;
       ctx.onScore(totalScore, "vampire_vs");
-      ctx.setStatus(`${isMp ? "双人合作 · " : ""}LV ${level} · ❤${Math.ceil((players[myIdx] || players[0]).hp)} · 💀${kills}`);
-      if (isMp) ctx.reportPkState?.({ score: totalScore, statusText: `LV${level} · ${kills}杀` });
+      ctx.setStatus(`${isMp ? "双人合作 · " : ""}${level}级 · ❤${Math.ceil((players[myIdx] || players[0]).hp)} · 💀${kills}`);
+      if (isMp) ctx.reportPkState?.({ score: totalScore, statusText: `${level}级 · ${kills}杀` });
     }
     updateHud();
 
@@ -2520,8 +2520,8 @@ function mountVampireVs(container, ctx) {
 
         const totalScore = kills * 10 + Math.floor(simTime) * 5;
         ctx.onScore(totalScore, "vampire_vs");
-        ctx.setStatus(`双人合作 · LV ${level} · ❤${Math.ceil((players[myIdx] || players[0]).hp)} · 💀${kills}`);
-        ctx.reportPkState?.({ score: totalScore, statusText: `LV${level} · ${kills}杀` });
+        ctx.setStatus(`双人合作 · ${level}级 · ❤${Math.ceil((players[myIdx] || players[0]).hp)} · 💀${kills}`);
+        ctx.reportPkState?.({ score: totalScore, statusText: `${level}级 · ${kills}杀` });
       } else if (p.type === "vs_over") {
         kills = p.kills ?? kills;
         runGold = p.runGold ?? runGold;

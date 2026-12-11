@@ -7,12 +7,12 @@ import {
 import { sfx } from "./battle-sfx.js?v=6.5";
 import { createBattleNet } from "./battle-net.js?v=6.5";
 import { createBattleSocial } from "./battle-social.js?v=6.5";
-import { SOLO_GAMES } from "./games-solo.js?v=6.5";
-import { MP_GAMES } from "./games-mp.js?v=6.5";
-import { GAMES_3D } from "./games-3d.js?v=6.5";
-import { GAMES_PIXEL } from "./games-pixel.js?v=6.5";
-import { GAMES_DOOM } from "./games-doom.js?v=6.7";
-import { VAMPIRE_GAMES } from "./games-vampire.js?v=7.0";
+import { SOLO_GAMES } from "./games-solo.js?v=7.1";
+import { MP_GAMES } from "./games-mp.js?v=7.1";
+import { GAMES_3D } from "./games-3d.js?v=7.1";
+import { GAMES_PIXEL } from "./games-pixel.js?v=7.1";
+import { GAMES_DOOM } from "./games-doom.js?v=7.1";
+import { VAMPIRE_GAMES } from "./games-vampire.js?v=7.1";
 
 const BEST_KEY_PREFIX = "drama_battle_best_v1_";
 const CHAT_PREFS_KEY = "drama_battle_chat_prefs_v1";
@@ -40,44 +40,44 @@ function saveChatPrefs(next) {
 let chatPrefs = loadChatPrefs();
 
 const GAMES_CATALOG = [
-  // 像素经典 DOOM 1 & DOOM 2（置顶展示）
-  { id: "doom1_px", name: "毁灭战士 1 · 1993 原版", icon: "🔫", engine: "pixel", cats: ["3d", "pixel", "solo", "mp"], mp: true, maxPlayers: 2, desc: "Crispy DOOM 7.2 引擎 + 原版 doom1.wad！支持全方位自由视角、磁吸锁敌，以及 2 人真同图合作闯关 / 死斗 PK 联机！" },
-  { id: "doom2_px", name: "毁灭战士 2 · 1994 原版引擎", icon: "🔥", engine: "pixel", cats: ["3d", "pixel", "solo", "mp"], mp: true, maxPlayers: 2, desc: "Crispy DOOM 7.2 引擎！支持 2 人同图 Freedoom 2 合作 / 死斗联机、全方位自由视角与磁吸准星（单人支持导入 DOOM2.WAD）！" },
-  { id: "vampire_vs", name: "吸血鬼幸存者 · Vampire Survivors", icon: "🦇", engine: "pixel", cats: ["pixel", "solo", "mp"], mp: true, maxPlayers: 2, desc: "纯正像素哥特肉鸽割草！4 职业 + 6 武器 6 超武进化 + Boss 宝箱 + 金库永久强化，支持 2 人真同图合作复活！" },
+  // 像素经典 毁灭战士 1 & 2 与 吸血鬼幸存者（置顶展示）
+  { id: "doom1_px", name: "毁灭战士 1 · 1993 中文版", icon: "🔫", engine: "pixel", cats: ["3d", "pixel", "solo", "mp"], mp: true, maxPlayers: 2, keywords: "doom crispy wad", desc: "经典 1993 怀旧射击全中文战备台 + 底部状态栏汉化！支持全视角、磁吸锁敌，以及 2 人真同图合作/死斗联机！" },
+  { id: "doom2_px", name: "毁灭战士 2 · 32关中文版", icon: "🔥", engine: "pixel", cats: ["3d", "pixel", "solo", "mp"], mp: true, maxPlayers: 2, keywords: "doom2 freedoom wad", desc: "全 32 关中文选关直通 + 状态栏中文覆盖！支持 2 人同图合作 / 死斗联机、全方位自由视角与磁吸准星！" },
+  { id: "vampire_vs", name: "吸血鬼幸存者", icon: "🦇", engine: "pixel", cats: ["pixel", "solo", "mp"], mp: true, maxPlayers: 2, keywords: "vampire survivors", desc: "纯正像素哥特肉鸽割草！4 职业 + 6 武器 6 超武进化 + 首领宝箱 + 金库永久强化，支持 2 人真同图合作复活！" },
   // 5 真 3D 立体游戏
-  { id: "doom3d", name: "3D 迷宫射击", icon: "🔫", engine: "3d", cats: ["3d", "solo", "mp"], mp: true, maxPlayers: 2, desc: "真光线投射 3D 第一人称迷宫 FPS，Z-Buffer 立体怪潮 + 雷达，支持联机击杀 PK！" },
+  { id: "doom3d", name: "3D 迷宫射击", icon: "🔫", engine: "3d", cats: ["3d", "solo", "mp"], mp: true, maxPlayers: 2, keywords: "fps wolf3d", desc: "真光线投射 3D 第一人称迷宫射击，立体怪潮 + 雷达小地图，支持联机击杀对决！" },
   { id: "tunnel3d", name: "3D 赛博极速隧道", icon: "🚀", engine: "3d", cats: ["3d", "solo", "mp"], mp: true, maxPlayers: 2, desc: "3D 透视旋转光环隧道极速穿行，收集蓝色晶体并刷新跨网极速记录！" },
-  { id: "stack3d", name: "3D 立体叠叠乐", icon: "🏗️", engine: "3d", cats: ["3d", "solo", "mp"], mp: true, maxPlayers: 2, desc: "等轴测 3D 三面受光彩虹高塔，精准落块触发完美扩宽连击与高度 PK！" },
-  { id: "racer3d", name: "3D 复古霓虹赛车", icon: "🏎️", engine: "3d", cats: ["3d", "solo", "mp"], mp: true, maxPlayers: 2, desc: "经典 OutRun 伪 3D 弯道竞速，Shift 氮气飙到 320km/h，闪避霓虹车流！" },
+  { id: "stack3d", name: "3D 立体叠叠乐", icon: "🏗️", engine: "3d", cats: ["3d", "solo", "mp"], mp: true, maxPlayers: 2, desc: "等轴测 3D 三面受光彩虹高塔，精准落块触发完美扩宽连击与高度对决！" },
+  { id: "racer3d", name: "3D 复古霓虹赛车", icon: "🏎️", engine: "3d", cats: ["3d", "solo", "mp"], mp: true, maxPlayers: 2, keywords: "outrun racing", desc: "经典街机伪 3D 弯道竞速，按 Shift 氮气冲刺飙到 320 公里/时，闪避霓虹车流！" },
   { id: "voxel3d", name: "3D 霓虹斜坡滚球", icon: "🧊", engine: "3d", cats: ["3d", "solo", "mp"], mp: true, maxPlayers: 2, desc: "透视网格 3D 斜坡极速滚球跑酷，腾空跳跃跨过红柱与绿加速板！" },
   // 5 复古像素热门游戏
-  { id: "dino_px", name: "像素恐龙狂奔 Pro", icon: "🦖", engine: "pixel", cats: ["pixel", "solo", "mp"], mp: true, maxPlayers: 2, desc: "8-bit 像素恐龙支持二段跳与下蹲躲翼龙，昼夜交替极速狂奔 PK！" },
-  { id: "invaders_px", name: "像素太空侵略者", icon: "👾", engine: "pixel", cats: ["pixel", "solo"], mp: false, maxPlayers: 2, desc: "经典点阵外星舰队 + 可打穿掩体 + 三向散弹道具与红色飞碟 UFO！" },
-  { id: "breakout_px", name: "像素炫彩打砖块", icon: "🧱", engine: "pixel", cats: ["pixel", "solo"], mp: false, maxPlayers: 2, desc: "像素砖墙闯关，随机掉落宽板(W)、多球分裂(M)、穿甲火球(F)！" },
-  { id: "tank_px", name: "像素坦克大战 1990", icon: "🚜", engine: "pixel", cats: ["pixel", "mp"], mp: true, maxPlayers: 2, desc: "致敬经典红砖钢板守老鹰基地战场，支持跨网/P2P 双人协同开炮！" },
+  { id: "dino_px", name: "像素恐龙狂奔 加强版", icon: "🦖", engine: "pixel", cats: ["pixel", "solo", "mp"], mp: true, maxPlayers: 2, keywords: "dino pro", desc: "经典 8 位像素恐龙支持二段跳与下蹲躲翼龙，昼夜交替极速狂奔对决！" },
+  { id: "invaders_px", name: "像素太空侵略者", icon: "👾", engine: "pixel", cats: ["pixel", "solo"], mp: false, maxPlayers: 2, desc: "经典点阵外星舰队 + 可打穿掩体 + 三向散弹道具与红色飞碟！" },
+  { id: "breakout_px", name: "像素炫彩打砖块", icon: "🧱", engine: "pixel", cats: ["pixel", "solo"], mp: false, maxPlayers: 2, desc: "像素砖墙闯关，随机掉落宽板、多球分裂、穿甲火球三大神装！" },
+  { id: "tank_px", name: "像素坦克大战 1990", icon: "🚜", engine: "pixel", cats: ["pixel", "mp"], mp: true, maxPlayers: 2, desc: "致敬经典红砖钢板守老鹰基地战场，支持跨网与点对点双人协同开炮！" },
   { id: "survivor_px", name: "像素肉鸽割草", icon: "⚔️", engine: "pixel", cats: ["pixel", "solo", "mp"], mp: true, maxPlayers: 2, desc: "爆爽像素幸存者！自动放飞刀+环绕光刃+落雷，升级三选一割草无双！" },
   // 10 款经典单人/联机游戏
   { id: "suika", name: "合成大西瓜", icon: "🍉", cats: ["solo"], mp: false, maxPlayers: 2, desc: "Q弹水晶果冻质感，支持点击单投或鼠标长按连续投放合成大西瓜，极度解压！" },
   { id: "g2048", name: "2048 经典滑动", icon: "🔢", cats: ["solo", "puzzle"], mp: false, maxPlayers: 2, desc: "滑动方块加倍合成 2048，支持手势触屏与单步撤销。" },
-  { id: "minesweeper", name: "经典扫雷 Pro", icon: "💣", cats: ["solo", "puzzle"], mp: false, maxPlayers: 2, desc: "初/中/高级棋盘切换，首击安全区+插旗模式+快捷扫周围。" },
-  { id: "flappy", name: "像素飞鸟冲刺", icon: "🐦", cats: ["solo", "mp"], mp: true, maxPlayers: 2, desc: "极简霓虹飞鸟穿管挑战，支持虚拟局域网玩家同场计分 PK！" },
-  { id: "tetris", name: "俄罗斯方块对战", icon: "🧱", cats: ["solo", "mp", "puzzle"], mp: true, maxPlayers: 2, desc: "7-Bag + 暂存(Hold) + 阴影落点，联机消2行以上给对手送垃圾行！" },
-  { id: "snake", name: "贪吃蛇大作战", icon: "🐍", cats: ["mp"], mp: true, maxPlayers: 2, desc: "吃黄金果加速冲刺，可离线对抗 AI 蛇，或联机双蛇抢食对决！" },
-  { id: "gomoku", name: "五子棋对决", icon: "⚫", cats: ["mp", "puzzle"], mp: true, maxPlayers: 2, desc: "15×15 经典木纹棋盘，内置攻防评分 AI，也可跨网 1v1 联机对弈。" },
-  { id: "pong", name: "霓虹光速弹球", icon: "🏓", cats: ["mp"], mp: true, maxPlayers: 2, desc: "三档 AI 守门 + 实时双拍光速对轰，7 分定胜负！" },
-  { id: "connect4", name: "超级四子棋", icon: "🔴", cats: ["mp", "puzzle"], mp: true, maxPlayers: 2, desc: "7×6 立体重力四连棋，搭载 Alpha-Beta 策略 AI 与双人联机。" },
+  { id: "minesweeper", name: "经典扫雷 加强版", icon: "💣", cats: ["solo", "puzzle"], mp: false, maxPlayers: 2, keywords: "pro minesweeper", desc: "初/中/高级棋盘切换，首击安全区+插旗模式+快捷扫周围。" },
+  { id: "flappy", name: "像素飞鸟冲刺", icon: "🐦", cats: ["solo", "mp"], mp: true, maxPlayers: 2, desc: "极简霓虹飞鸟穿管挑战，支持虚拟局域网玩家同场计分对决！" },
+  { id: "tetris", name: "俄罗斯方块对战", icon: "🧱", cats: ["solo", "mp", "puzzle"], mp: true, maxPlayers: 2, keywords: "tetris", desc: "经典七块轮转 + 暂存(C) + 阴影落点，联机消 2 行以上直接给对手送垃圾行！" },
+  { id: "snake", name: "贪吃蛇大作战", icon: "🐍", cats: ["mp"], mp: true, maxPlayers: 2, desc: "吃黄金果加速冲刺，可离线对抗智能电脑蛇，或联机双蛇抢食对决！" },
+  { id: "gomoku", name: "五子棋对决", icon: "⚫", cats: ["mp", "puzzle"], mp: true, maxPlayers: 2, desc: "15×15 经典木纹棋盘，内置攻防评分智能AI，也可跨网双人联机对弈。" },
+  { id: "pong", name: "霓虹光速弹球", icon: "🏓", cats: ["mp"], mp: true, maxPlayers: 2, desc: "三档智能守门 + 实时双拍光速对轰，7 分定胜负！" },
+  { id: "connect4", name: "超级四子棋", icon: "🔴", cats: ["mp", "puzzle"], mp: true, maxPlayers: 2, desc: "7×6 立体重力四连棋，搭载高算力棋手策略算法与双人联机。" },
   { id: "reflex", name: "极速反应抢点", icon: "🎯", cats: ["mp"], mp: true, maxPlayers: 2, desc: "10 轮毫秒反应靶心抢点，避开红色陷阱，联机同屏比谁手更快！" }
 ];
 
 const GAME_ROLE_TIPS = {
   doom1_px: "全神贯注清理火星恶魔潮 · 实时比拼击杀与通关积分！",
-  doom2_px: "双管超级霰弹已上膛！全速推进地狱三关挑战机械魔王 Boss！",
+  doom2_px: "双管超级霰弹已上膛！全速推进地狱关卡挑战首领！",
   vampire_vs: "双人真同图合作割草！共享经验条升级，倒地后靠近队友墓碑可原地救援复活！",
   snake: "房主操控左侧🔵蓝蛇 · 好友操控右侧🔴红蛇，抢吃黄金果！",
   gomoku: "房主执⚫黑子先手 · 好友执⚪白子后手，五连即胜！",
   pong: "房主守左侧🔵蓝拍 · 好友守右侧🔴红拍，7分决胜！",
   connect4: "房主执🔴红棋先投 · 好友执🟡黄棋后投，四连取胜！",
-  reflex: "同靶抢点 PK：谁先点中加分并触发下一靶，红靶扣分！",
+  reflex: "同靶抢点对决：谁先点中加分并触发下一靶，红靶扣分！",
   flappy: "同种子管道竞速 · 画面内可见对手粉色幽灵鸟实时位置！",
   tetris: "实时窥屏对手棋盘 · 一次消 2 行以上直接给对方送垃圾行！",
   tank_px: "双人协同守基地：房主💛黄坦 + 好友💙蓝坦，共同迎战敌军！"
@@ -552,7 +552,7 @@ async function runSyncedMatchStart(info) {
   const myIdx = getMyRoleIndex(room);
   const p1 = room?.players?.[0];
   const p2 = room?.players?.[1];
-  const matchupText = p1 && p2 ? `${p1.avatar || ""} ${p1.nick}  VS  ${p2.avatar || ""} ${p2.nick}` : "⚔️ 双人联机实时对决";
+  const matchupText = p1 && p2 ? `${p1.avatar || ""} ${p1.nick}  对战  ${p2.avatar || ""} ${p2.nick}` : "⚔️ 双人联机实时对决";
 
   isMatchCountdown = true;
   resetPkCounters();
@@ -594,7 +594,7 @@ async function runSyncedMatchStart(info) {
 
   countdownTimers.push(setTimeout(() => {
     isMatchCountdown = false;
-    showDigit("GO!", true);
+    showDigit("开战!", true);
     sfx.play("go");
     if (countdownOverlayEl) countdownOverlayEl.classList.add("fade-out");
     syncStageMpOverlays();
@@ -639,7 +639,7 @@ function renderLobby() {
   const kw = (document.getElementById("lobby-game-search")?.value || "").trim().toLowerCase();
   const list = GAMES_CATALOG.filter((g) => {
     if (activeCat !== "all" && !g.cats.includes(activeCat)) return false;
-    if (kw && !g.name.toLowerCase().includes(kw) && !g.desc.toLowerCase().includes(kw) && !g.id.toLowerCase().includes(kw)) return false;
+    if (kw && !g.name.toLowerCase().includes(kw) && !g.desc.toLowerCase().includes(kw) && !g.id.toLowerCase().includes(kw) && !(g.keywords || "").toLowerCase().includes(kw)) return false;
     return true;
   });
   for (const g of list) {

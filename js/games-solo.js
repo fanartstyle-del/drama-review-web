@@ -1145,7 +1145,7 @@ function mountFlappy(container, ctx) {
       g.fillRect(0, 0, W, H);
       g.fillStyle = "#f87171";
       g.font = "bold 28px sans-serif";
-      g.fillText("Game Over!", W / 2, H / 2 - 14);
+      g.fillText("撞到管道啦!", W / 2, H / 2 - 14);
       g.fillStyle = "#fff";
       g.font = "15px sans-serif";
       g.fillText(`得分 ${score} · 点击或按空格重新起飞`, W / 2, H / 2 + 22);

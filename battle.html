@@ -6,13 +6,13 @@
 <meta name="theme-color" content="#090c15">
 <title>⚡ 战斗爽模式 · 跨网虚拟局域网与开源小游戏大厅</title>
 <link rel="icon" type="image/svg+xml" href="./icon.svg">
-<link rel="stylesheet" href="./battle.css?v=7.0">
+<link rel="stylesheet" href="./battle.css?v=7.1">
 </head>
 <body>
 <!-- 阶段一：统一入口口令门禁 -->
 <div id="battle-lock-screen" class="lock-screen" hidden>
   <div class="lock-card">
-    <div class="lock-badge">HIDDEN ARCADE · ACCESS GATE</div>
+    <div class="lock-badge">隐藏游乐场 · 通行门禁</div>
     <h1>⚡ 战斗爽模式</h1>
     <p>请输入统一通行口令以进入隐藏空间（解锁后支持跨网络临时虚拟局域网联机）</p>
     <div class="lock-form">
@@ -29,7 +29,7 @@
 <!-- 阶段二：会员账号登录 / 注册界面 -->
 <div id="battle-auth-screen" class="lock-screen" hidden>
   <div class="lock-card auth-card">
-    <div class="lock-badge">SITE MEMBER · VIRTUAL LAN</div>
+    <div class="lock-badge">本站专属会员 · 虚拟局域网</div>
     <h1>🪪 战斗爽会员中心</h1>
     <p>注册成为本站专属会员，账号同步至本站数据，跨网自动组建临时局域网并可加好友开黑聊天</p>
 
@@ -77,7 +77,7 @@
       <span class="bh-logo">⚡</span>
       <div class="bh-title">
         战斗爽模式
-        <span class="bh-sub-badge">23 款开源小游戏 · DOOM / 吸血鬼幸存者 / 3D / 像素 / 跨网联机</span>
+        <span class="bh-sub-badge">23 款开源小游戏 · 毁灭战士 / 吸血鬼幸存者 / 3D / 像素 / 跨网联机</span>
         <span id="battle-member-pill" class="member-pill">⚡ 会员</span>
       </div>
     </div>
@@ -157,7 +157,7 @@
               <div id="vs-bar-me" class="vs-bar-fill me" style="width:50%"></div>
               <div id="vs-bar-opp" class="vs-bar-fill opp" style="width:50%"></div>
             </div>
-            <span class="vs-badge">VS</span>
+            <span class="vs-badge">对战</span>
           </div>
           <div class="vs-emotes" id="vs-emote-btns">
             <button type="button" class="emote-btn" data-emote="🔥 冲冲冲!">🔥 冲</button>
@@ -192,7 +192,7 @@
             <h3 id="wait-title">等待房主点击开始对局</h3>
             <div class="wait-matchup">
               <div class="wait-slot" id="wait-slot-host">👑 房主</div>
-              <span class="wait-vs">VS</span>
+              <span class="wait-vs">对战</span>
               <div class="wait-slot" id="wait-slot-guest">⏳ 等待好友加入...</div>
             </div>
             <p id="wait-role-tip" class="wait-role-tip">全员就位后房主点击开战，双方将同步进入 3 秒倒计时！</p>
@@ -412,7 +412,7 @@
         </select>
         <button type="button" id="btn-save-profile" class="primary">保存资料</button>
       </div>
-      <label class="b-chk"><input type="checkbox" id="set-sfx-toggle" checked> 开启游戏合成音效（Web Audio 零外链）</label>
+      <label class="b-chk"><input type="checkbox" id="set-sfx-toggle" checked> 开启游戏合成音效（浏览器内置音效，零外链）</label>
     </div>
 
     <div class="b-setting-group">
@@ -428,6 +428,6 @@
 <div id="dm-popup-stack" class="dm-popup-stack"></div>
 <div id="battle-toast" class="battle-toast" hidden></div>
 
-<script type="module" src="./js/battle-hub.js?v=7.0"></script>
+<script type="module" src="./js/battle-hub.js?v=7.1"></script>
 </body>
 </html>

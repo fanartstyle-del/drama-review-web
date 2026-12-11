@@ -164,16 +164,16 @@ function mountDinoPx(container, ctx) {
     g.fillStyle = "#fff";
     g.font = "bold 18px monospace";
     g.textAlign = "right";
-    g.fillText(`${String(sc).padStart(5, "0")} m`, W - 18, 28);
+    g.fillText(`${String(sc).padStart(5, "0")} 米`, W - 18, 28);
     g.textAlign = "left";
 
     if (over) {
       g.fillStyle = "rgba(5,8,15,0.72)";
       g.fillRect(0, 0, W, H);
       g.fillStyle = "#f87171";
-      g.font = "bold 24px monospace";
+      g.font = "bold 24px sans-serif";
       g.textAlign = "center";
-      g.fillText(`GAME OVER · ${sc}m`, W / 2, H / 2 - 8);
+      g.fillText(`游戏结束 · ${sc} 米`, W / 2, H / 2 - 8);
       g.fillStyle = "#38bdf8";
       g.font = "14px sans-serif";
       g.fillText("按空格或点击重新奔跑", W / 2, H / 2 + 22);
@@ -414,9 +414,9 @@ function mountInvadersPx(container, ctx) {
       g.fillStyle = "rgba(5,8,15,0.78)";
       g.fillRect(0, 0, W, H);
       g.fillStyle = "#f87171";
-      g.font = "bold 26px monospace";
+      g.font = "bold 26px sans-serif";
       g.textAlign = "center";
-      g.fillText(`GAME OVER · ${score}pts`, W / 2, H / 2 - 10);
+      g.fillText(`防线沦陷 · ${score} 分`, W / 2, H / 2 - 10);
       g.fillStyle = "#38bdf8";
       g.font = "14px sans-serif";
       g.fillText("按空格或点击重新迎战", W / 2, H / 2 + 22);
@@ -483,7 +483,7 @@ function mountBreakoutPx(container, ctx) {
     balls = [{ x: W / 2, y: H - 56, vx: 3.4, vy: -4.1 }];
     pups = []; sparks = []; level = 1; score = 0; fireTimer = 0; over = false;
     buildLevel(1);
-    ctx.setHint("移动鼠标或 ←/→/A/D 控制挡板，拾取 宽板(W) / 多球(M) / 穿甲火球(F) 道具！");
+    ctx.setHint("移动鼠标或 ←/→/A/D 控制挡板，拾取 宽板(宽) / 多球(多) / 穿甲火球(火) 道具！");
     ctx.setStatus("关卡 1 · 得分 0");
   }
 
@@ -583,9 +583,9 @@ function mountBreakoutPx(container, ctx) {
       g.fillStyle = p.kind === "W" ? "#38bdf8" : p.kind === "M" ? "#4ade80" : "#f97316";
       g.fillRect(Math.floor(p.x - 10), Math.floor(p.y - 8), 20, 14);
       g.fillStyle = "#090d16";
-      g.font = "bold 11px monospace";
+      g.font = "bold 11px sans-serif";
       g.textAlign = "center";
-      g.fillText(p.kind, p.x, p.y + 3);
+      g.fillText(p.kind === "W" ? "宽" : p.kind === "M" ? "多" : "火", p.x, p.y + 4);
     }
     for (const s of sparks) {
       g.globalAlpha = s.life;
@@ -599,9 +599,9 @@ function mountBreakoutPx(container, ctx) {
       g.fillStyle = "rgba(5,8,15,0.75)";
       g.fillRect(0, 0, W, H);
       g.fillStyle = "#fff";
-      g.font = "bold 24px monospace";
+      g.font = "bold 24px sans-serif";
       g.textAlign = "center";
-      g.fillText(`GAME OVER · ${score}pts`, W / 2, H / 2 - 10);
+      g.fillText(`防线沦陷 · ${score} 分`, W / 2, H / 2 - 10);
       g.fillStyle = "#38bdf8";
       g.font = "14px sans-serif";
       g.fillText("点击画布重新开始", W / 2, H / 2 + 22);
@@ -879,9 +879,9 @@ function mountTankPx(container, ctx) {
       g.fillStyle = "rgba(5,8,15,0.78)";
       g.fillRect(0, 0, W, H);
       g.fillStyle = "#f87171";
-      g.font = "bold 26px monospace";
+      g.font = "bold 26px sans-serif";
       g.textAlign = "center";
-      g.fillText(`GAME OVER · ${score}pts`, W / 2, H / 2 - 8);
+      g.fillText(`基地沦陷 · ${score} 分`, W / 2, H / 2 - 8);
       g.fillStyle = "#38bdf8";
       g.font = "14px sans-serif";
       g.fillText("点击重新开始保卫战", W / 2, H / 2 + 22);
@@ -972,12 +972,12 @@ function mountSurvivorPx(container, ctx) {
     frame = 0; over = false; paused = false;
     levelBar.hidden = true;
     ctx.setHint("WASD / 方向键走位风筝怪潮 · 自动放飞刀与环绕光刃，升级三选一割草无双！");
-    ctx.setStatus("LV 1 · 击杀 0");
+    ctx.setStatus("1级 · 击杀 0");
   }
 
   function showLevelUp() {
     paused = true;
-    levelBar.innerHTML = `<div style="font-weight:700;color:#fde047;margin-bottom:6px">🎉 升级至 LV ${player.lv}！选一项强化：</div>`;
+    levelBar.innerHTML = `<div style="font-weight:700;color:#fde047;margin-bottom:6px">🎉 升级至 ${player.lv} 级！选一项强化：</div>`;
     const picks = [...UPGRADES].sort(() => Math.random() - 0.5).slice(0, 3);
     const row = document.createElement("div");
     row.className = "game-chip-row";
@@ -1101,7 +1101,7 @@ function mountSurvivorPx(container, ctx) {
 
     bolts.forEach((b) => b.life--);
     bolts = bolts.filter((b) => b.life > 0);
-    ctx.setStatus(over ? `力竭倒下 · 击杀 ${kills}` : (oppScore !== null ? `LV${player.lv} · 我 ${kills}杀 : ${oppScore}杀` : `LV ${player.lv} · ❤${Math.ceil(player.hp)} · 击杀 ${kills}`));
+    ctx.setStatus(over ? `力竭倒下 · 击杀 ${kills}` : (oppScore !== null ? `${player.lv}级 · 我 ${kills}杀 : ${oppScore}杀` : `${player.lv}级 · ❤${Math.ceil(player.hp)} · 击杀 ${kills}`));
   }
 
   function render() {
@@ -1164,7 +1164,7 @@ function mountSurvivorPx(container, ctx) {
       g.fillStyle = "#f87171";
       g.font = "bold 26px monospace";
       g.textAlign = "center";
-      g.fillText(`割草战绩：${kills} 杀 (LV ${player.lv})`, W / 2, H / 2 - 10);
+      g.fillText(`割草战绩：${kills} 杀 (${player.lv}级)`, W / 2, H / 2 - 10);
       g.fillStyle = "#38bdf8";
       g.font = "14px sans-serif";
       g.fillText("点击画布或按空格再来一局", W / 2, H / 2 + 22);

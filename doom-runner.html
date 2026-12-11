@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Crispy DOOM 7.2 全视角+磁吸准星+同图联机引擎</title>
+<title>毁灭战士 · 全视角与磁吸联机中文引擎</title>
 <style>
   * { box-sizing: border-box; }
   [hidden] { display: none !important; }
@@ -318,16 +318,207 @@
     overflow: hidden;
     text-overflow: ellipsis;
   }
+
+  /* ===== 中文启动菜单 + 底部状态栏像素级汉化覆盖 + Esc 菜单对照卡 ===== */
+  .cn-launcher {
+    position: absolute;
+    inset: 6px;
+    z-index: 14;
+    background: radial-gradient(circle at top, rgba(45, 10, 18, 0.94), rgba(6, 8, 15, 0.97));
+    border: 1px solid rgba(239, 68, 68, 0.45);
+    border-radius: 10px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 14px;
+    overflow-y: auto;
+  }
+  .cn-launch-card {
+    width: min(560px, 100%);
+    background: rgba(15, 23, 42, 0.9);
+    border: 1px solid rgba(248, 113, 113, 0.35);
+    border-radius: 12px;
+    padding: 14px 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    box-shadow: 0 20px 50px rgba(0, 0, 0, 0.78);
+  }
+  .cn-launch-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .cn-launch-head h2 { margin: 0; font-size: 17px; color: #fef2f2; }
+  .cn-launch-badge {
+    font-size: 10.5px;
+    font-weight: 800;
+    padding: 2px 8px;
+    border-radius: 999px;
+    background: rgba(220, 38, 38, 0.22);
+    color: #fca5a5;
+    border: 1px solid rgba(239, 68, 68, 0.42);
+  }
+  .cn-field-row {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    font-size: 12px;
+    color: #cbd5e1;
+  }
+  .cn-field-row select {
+    background: #090d16;
+    color: #f8fafc;
+    border: 1px solid rgba(148, 163, 184, 0.35);
+    border-radius: 8px;
+    padding: 7px 10px;
+    font-size: 12.5px;
+    font-weight: 600;
+  }
+  .cn-skill-grid {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 5px;
+  }
+  .cn-skill-btn {
+    flex-direction: column;
+    align-items: center;
+    padding: 6px 4px;
+    font-size: 11px;
+    text-align: center;
+    background: #0f172a;
+    border: 1px solid rgba(148, 163, 184, 0.25);
+  }
+  .cn-skill-btn small { font-size: 9.5px; color: #94a3b8; font-weight: 400; }
+  .cn-skill-btn.active {
+    background: rgba(220, 38, 38, 0.25);
+    border-color: #facc15;
+    color: #fde047;
+  }
+  .cn-launch-actions {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+    margin-top: 2px;
+  }
+  .cn-go-btn {
+    flex: 1;
+    justify-content: center;
+    padding: 9px 14px;
+    font-size: 13.5px;
+    font-weight: 800;
+    background: linear-gradient(135deg, #dc2626, #b91c1c);
+    border-color: rgba(254, 202, 202, 0.45);
+    color: #fff;
+  }
+  .cn-go-btn:hover { background: linear-gradient(135deg, #ef4444, #dc2626); border-color: #fde047; }
+
+  .cn-level-hud {
+    position: absolute;
+    top: 8px;
+    left: 8px;
+    background: rgba(8, 12, 22, 0.72);
+    border: 1px solid rgba(148, 163, 184, 0.28);
+    border-radius: 6px;
+    padding: 2px 8px;
+    font-size: 11px;
+    font-weight: 700;
+    color: #e2e8f0;
+    white-space: nowrap;
+  }
+  .cn-stbar {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+  }
+  .cn-st-lbl {
+    position: absolute;
+    top: 94.9%;
+    height: 4.5%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: linear-gradient(180deg, #3a3a40, #232328);
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    border-radius: 2px;
+    font-size: clamp(9px, 1.35vw, 11.5px);
+    font-weight: 800;
+    color: #e2e8f0;
+    text-shadow: 0 1px 1px #000;
+    letter-spacing: 1px;
+  }
+  .cn-st-ammo {
+    position: absolute;
+    left: 77.1%;
+    width: 9.2%;
+    height: 3.1%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: rgba(34, 34, 40, 0.94);
+    border-radius: 2px;
+    font-size: clamp(8px, 1.05vw, 10px);
+    font-weight: 700;
+    color: #cbd5e1;
+    text-shadow: 0 1px 1px #000;
+  }
+
+  .cn-glossary {
+    position: absolute;
+    right: 12px;
+    top: 40px;
+    z-index: 16;
+    width: min(350px, 90%);
+    max-height: calc(100% - 54px);
+    overflow-y: auto;
+    background: rgba(10, 15, 28, 0.94);
+    border: 1px solid rgba(56, 189, 248, 0.45);
+    border-radius: 10px;
+    padding: 10px 12px;
+    font-size: 11px;
+    color: #e2e8f0;
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.72);
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+  }
+  .cn-glossary-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-weight: 800;
+    color: #7dd3fc;
+  }
+  .cn-glossary-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 4px 8px;
+  }
+  .cn-glossary-grid div {
+    background: rgba(30, 41, 59, 0.65);
+    padding: 3px 7px;
+    border-radius: 5px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 6px;
+    white-space: nowrap;
+  }
+  .cn-glossary-grid b { color: #fde047; font-size: 10.5px; }
 </style>
 </head>
 <body>
   <div class="runner-bar">
     <div class="bar-left">
       <span id="status-pill" class="status-pill">正在启动引擎...</span>
-      <span id="wad-badge" style="color:#cbd5e1;font-weight:600">DOOM</span>
+      <span id="wad-badge" style="color:#cbd5e1;font-weight:600">毁灭战士</span>
     </div>
     <div class="bar-right">
-      <button type="button" id="btn-warp" class="btn-warp" title="跳过开场菜单直接进入第1关实战">▶ 直进第一关</button>
+      <button type="button" id="btn-warp" class="btn-warp" title="跳过原版英文开场菜单直接进入第1关实战">▶ 直进第一关</button>
+      <button type="button" id="btn-cn-hud" class="btn-active" title="切换中文界面覆盖层（状态栏标签 + 中文选关菜单）">🈳 汉化: 开</button>
+      <button type="button" id="btn-glossary" title="查看原版英文菜单/过关结算中文对照表">📖 菜单对照</button>
       <button type="button" id="btn-aim" class="btn-active" title="切换半条命式准星靠近怪物自动磁吸">🧲 磁吸: 标准</button>
       <button type="button" id="btn-crosshair" class="btn-active" title="切换准星样式：战术 / 红点 / 关">✚ 准星: 战术</button>
       <label class="sens-box" title="调节上下左右视角灵敏度">
@@ -337,7 +528,7 @@
       </label>
       <button type="button" id="btn-yinvert" title="切换垂直俯仰 Y 轴反转">↕ Y轴: 正常</button>
       <label id="upload-label" class="upload-label" title="如果你有正版 DOOM.WAD 或 DOOM2.WAD，可点此导入，永久保存在浏览器中">
-        📂 <span id="upload-text">导入正版 WAD</span>
+        📂 <span id="upload-text">导入正版资源</span>
         <input type="file" id="wad-file-input" accept=".wad,.iwad">
       </label>
       <button type="button" id="btn-clear-wad" hidden>↺ 恢复内置</button>
@@ -370,7 +561,70 @@
         <span id="lock-text">🎯 磁吸锁定</span>
         <span class="lock-hp-bar"><span id="lock-hp-fill" class="lock-hp-fill" style="width:100%"></span></span>
       </div>
-      <div id="pose-hud" class="pose-hud" hidden>YAW 0° | PITCH 0°</div>
+      <div id="pose-hud" class="pose-hud" hidden>水平 0° | 俯仰 0°</div>
+      <div id="cn-level-hud" class="cn-level-hud" hidden>第1关 · 标准实战</div>
+      <div id="cn-stbar" class="cn-stbar" hidden>
+        <div class="cn-st-lbl" style="left:0.6%;width:13.2%">弹药</div>
+        <div class="cn-st-lbl" style="left:14.3%;width:17.5%">生命</div>
+        <div class="cn-st-lbl" style="left:32.6%;width:11.6%">武器</div>
+        <div class="cn-st-lbl" style="left:56.1%;width:17.7%">护甲</div>
+        <div class="cn-st-ammo" style="top:85.2%">子弹</div>
+        <div class="cn-st-ammo" style="top:88.4%">霰弹</div>
+        <div class="cn-st-ammo" style="top:91.6%">火箭</div>
+        <div class="cn-st-ammo" style="top:94.8%">电池</div>
+      </div>
+    </div>
+
+    <div id="cn-launcher" class="cn-launcher" hidden>
+      <div class="cn-launch-card">
+        <div class="cn-launch-head">
+          <h2 id="cn-launch-title">🔥 毁灭战士 · 中文直通战备台</h2>
+          <span class="cn-launch-badge" id="cn-launch-badge">全中文菜单 · 跳过英文</span>
+        </div>
+        <div class="cn-field-row">
+          <label for="cn-map-select">🗺️ 选择战役关卡：</label>
+          <select id="cn-map-select"></select>
+        </div>
+        <div class="cn-field-row">
+          <span>💀 选择游戏难度：</span>
+          <div class="cn-skill-grid" id="cn-skill-grid">
+            <button type="button" class="cn-skill-btn" data-skill="1">新手<small>伤减半</small></button>
+            <button type="button" class="cn-skill-btn" data-skill="2">入门<small>较轻松</small></button>
+            <button type="button" class="cn-skill-btn active" data-skill="3">标准<small>推荐</small></button>
+            <button type="button" class="cn-skill-btn" data-skill="4">暴力<small>硬核</small></button>
+            <button type="button" class="cn-skill-btn" data-skill="5">噩梦<small>地狱</small></button>
+          </div>
+        </div>
+        <div class="cn-launch-actions">
+          <button type="button" id="cn-btn-enter" class="cn-go-btn">⚔️ 立即进入中文实战</button>
+          <button type="button" id="cn-btn-raw">👁 查看原版英文菜单</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="cn-glossary" class="cn-glossary" hidden>
+      <div class="cn-glossary-head">
+        <span>📖 原版英文菜单与结算中文对照</span>
+        <button type="button" id="cn-glossary-close">关闭</button>
+      </div>
+      <div class="cn-glossary-grid">
+        <div><b>NEW GAME</b><span>开始新游戏</span></div>
+        <div><b>OPTIONS</b><span>游戏设置</span></div>
+        <div><b>LOAD GAME</b><span>读取存档</span></div>
+        <div><b>SAVE GAME</b><span>保存进度</span></div>
+        <div><b>QUIT GAME</b><span>退出游戏</span></div>
+        <div><b>PAUSE</b><span>游戏暂停</span></div>
+        <div><b>KILLS</b><span>击杀率</span></div>
+        <div><b>ITEMS</b><span>收集物品</span></div>
+        <div><b>SECRET</b><span>隐藏区域</span></div>
+        <div><b>TIME / PAR</b><span>用时/标准</span></div>
+        <div><b>AMMO / BULL</b><span>弹药/子弹</span></div>
+        <div><b>SHEL / RCKT</b><span>霰弹/火箭</span></div>
+      </div>
+      <div style="color:#94a3b8;font-size:10.5px;line-height:1.4">
+        🔫 武器切换(1~7/滚轮)：1拳/电锯 · 2手枪 · 3霰弹 · 4机枪 · 5火箭 · 6等离子 · 7BFG9000<br>
+        🗝️ 过关提示：看到彩色门框需先找到对应 蓝/红/黄 钥匙卡，按 E 或空格开门。
+      </div>
     </div>
 
     <div id="mp-wait-banner" class="mp-wait-banner" hidden>
@@ -378,7 +632,7 @@
     </div>
 
     <div id="boot-overlay" class="boot-overlay">
-      <strong id="boot-title">正在装载 Crispy DOOM 7.2 全视角引擎...</strong>
+      <strong id="boot-title">正在装载毁灭战士全视角中文引擎...</strong>
       <span id="boot-sub" style="font-size:12px;color:#94a3b8">首次加载正在解压游戏资源</span>
     </div>
     <button type="button" id="focus-banner" class="focus-banner" hidden>
@@ -394,7 +648,9 @@
 <script type="module">
 const params = new URLSearchParams(location.search);
 const mode = params.get("mode") === "doom2" ? "doom2" : "doom1";
-const wantWarp = params.get("warp") === "1";
+const rawWarp = params.get("warp") || "";
+const warpMap = /^\d+$/.test(rawWarp) ? Math.max(1, Math.min(mode === "doom2" ? 32 : 9, Number(rawWarp))) : 0;
+const warpSkill = Math.max(1, Math.min(5, Number(params.get("skill")) || 3));
 const netMode = params.get("net") === "host" ? "host" : params.get("net") === "guest" ? "guest" : "";
 const netPlayersTarget = Math.max(2, Math.min(4, Number(params.get("players")) || 2));
 const isDeathmatch = params.get("dm") === "1";
@@ -407,6 +663,29 @@ const LS_AIM = "doom_aim_assist_v1";
 const LS_CH = "doom_crosshair_mode_v1";
 const LS_SENS = "doom_mouse_sens_v1";
 const LS_YINV = "doom_mouse_yinv_v1";
+const LS_CNHUD = "doom_cn_hud_v1";
+
+const DOOM1_MAPS = [
+  "E1M1 · 机库", "E1M2 · 核电站", "E1M3 · 毒素精炼厂",
+  "E1M4 · 指挥部", "E1M5 · 火卫一实验室", "E1M6 · 中央处理室",
+  "E1M7 · 计算机站", "E1M8 · 火卫一异象", "E1M9 · 秘密军事基地"
+];
+const DOOM2_MAPS = [
+  "第01关 · 水力发电站", "第02关 · 地下通道", "第03关 · 工业区",
+  "第04关 · 仓储基地", "第05关 · 废水处理厂", "第06关 · 反应堆核心",
+  "第07关 · 死亡角斗场", "第08关 · 诡异回廊", "第09关 · 炼钢高炉",
+  "第10关 · 地下补给站", "第11关 · 环形堡垒", "第12关 · 暗黑工厂",
+  "第13关 · 荒废城区", "第14关 · 铁血要塞", "第15关 · 暗黑工业",
+  "第16关 · 幽暗郊区", "第17关 · 熔岩裂谷", "第18关 · 炼狱庭院",
+  "第19关 · 古老城堡", "第20关 · 熔火祭坛", "第21关 · 极乐净土",
+  "第22关 · 暗影圣所", "第23关 · 大屠杀祭台", "第24关 · 深渊裂隙",
+  "第25关 · 鲜血瀑布", "第26关 · 被诅咒的地下室", "第27关 · 魔王殿堂",
+  "第28关 · 灵魂世界", "第29关 · 终焉之城", "第30关 · 地狱终焉核心",
+  "第31关 · 隐藏关：纳粹地堡", "第32关 · 隐藏关：地狱狂欢"
+];
+const SKILL_NAMES = {
+  1: "新手体验", 2: "轻松入门", 3: "标准实战", 4: "极度暴力", 5: "噩梦地狱"
+};
 
 // Crisp 640x400 + mouse look handled cleanly via doom_add_look_delta
 const CONFIG_CFG = [
@@ -442,6 +721,8 @@ const uploadLabel = document.getElementById("upload-label");
 const uploadText = document.getElementById("upload-text");
 const wadInput = document.getElementById("wad-file-input");
 const btnWarp = document.getElementById("btn-warp");
+const btnCnHud = document.getElementById("btn-cn-hud");
+const btnGlossary = document.getElementById("btn-glossary");
 const btnAim = document.getElementById("btn-aim");
 const btnCrosshair = document.getElementById("btn-crosshair");
 const sensRange = document.getElementById("sens-range");
@@ -459,6 +740,16 @@ const lockHud = document.getElementById("lock-hud");
 const lockText = document.getElementById("lock-text");
 const lockHpFill = document.getElementById("lock-hp-fill");
 const poseHud = document.getElementById("pose-hud");
+const cnLevelHud = document.getElementById("cn-level-hud");
+const cnStbar = document.getElementById("cn-stbar");
+const cnLauncher = document.getElementById("cn-launcher");
+const cnLaunchTitle = document.getElementById("cn-launch-title");
+const cnMapSelect = document.getElementById("cn-map-select");
+const cnSkillGrid = document.getElementById("cn-skill-grid");
+const cnBtnEnter = document.getElementById("cn-btn-enter");
+const cnBtnRaw = document.getElementById("cn-btn-raw");
+const cnGlossary = document.getElementById("cn-glossary");
+const cnGlossaryClose = document.getElementById("cn-glossary-close");
 const mpWaitBanner = document.getElementById("mp-wait-banner");
 const bootOverlay = document.getElementById("boot-overlay");
 const bootTitle = document.getElementById("boot-title");
@@ -466,10 +757,10 @@ const bootSub = document.getElementById("boot-sub");
 const focusBanner = document.getElementById("focus-banner");
 const dropMask = document.getElementById("drop-mask");
 
-uploadText.textContent = mode === "doom2" ? "导入本地 DOOM2.WAD" : "导入本地 DOOM.WAD";
+uploadText.textContent = mode === "doom2" ? "导入本地资源包" : "导入正版资源包";
 if (netMode) {
   btnWarp.hidden = true;
-  uploadLabel.title = "联机对局已自动锁定双方一致的内置 WAD，防止校验冲突";
+  uploadLabel.title = "联机对局已自动锁定双方一致的内置资源包，防止校验冲突";
 }
 
 let modRef = null;
@@ -553,6 +844,9 @@ let mouseSens = (() => {
   return Number.isFinite(v) && v >= 0.4 && v <= 2.5 ? v : 1.0;
 })();
 let yInvert = localStorage.getItem(LS_YINV) === "1";
+let cnHudEnabled = localStorage.getItem(LS_CNHUD) !== "0";
+let selectedSkill = warpSkill;
+let rawMenuDismissed = false;
 let currentCenterYPct = 42.0;
 let lastOverlayBox = "";
 let dragLookActive = false;
@@ -604,9 +898,64 @@ function syncSensUi() {
   btnYInvert.className = yInvert ? "btn-active" : "";
 }
 
+function syncCnHudUi() {
+  btnCnHud.textContent = cnHudEnabled ? "🈳 汉化: 开" : "🈳 汉化: 关";
+  btnCnHud.className = cnHudEnabled ? "btn-active" : "";
+}
+
+function initCnLauncher() {
+  cnLaunchTitle.textContent = mode === "doom2" ? "🔥 毁灭战士 2 · 中文战备台" : "🔫 毁灭战士 1 · 中文战备台";
+  const maps = mode === "doom2" ? DOOM2_MAPS : DOOM1_MAPS;
+  cnMapSelect.innerHTML = maps.map((label, idx) => `<option value="${idx + 1}">${label}</option>`).join("");
+  if (warpMap >= 1 && warpMap <= maps.length) cnMapSelect.value = String(warpMap);
+  cnSkillGrid.querySelectorAll("[data-skill]").forEach((btn) => {
+    btn.classList.toggle("active", Number(btn.dataset.skill) === selectedSkill);
+    btn.onclick = () => {
+      selectedSkill = Number(btn.dataset.skill) || 3;
+      cnSkillGrid.querySelectorAll("[data-skill]").forEach((b) => b.classList.toggle("active", Number(b.dataset.skill) === selectedSkill));
+    };
+  });
+}
+
 syncAimBtn();
 syncCrosshairBtn();
 syncSensUi();
+syncCnHudUi();
+initCnLauncher();
+
+btnCnHud.addEventListener("click", () => {
+  cnHudEnabled = !cnHudEnabled;
+  localStorage.setItem(LS_CNHUD, cnHudEnabled ? "1" : "0");
+  syncCnHudUi();
+  if (!cnHudEnabled) {
+    cnLauncher.hidden = true;
+    cnStbar.hidden = true;
+    cnLevelHud.hidden = true;
+  }
+});
+
+btnGlossary.addEventListener("click", () => {
+  cnGlossary.hidden = !cnGlossary.hidden;
+  btnGlossary.className = cnGlossary.hidden ? "" : "btn-active";
+});
+cnGlossaryClose.addEventListener("click", () => {
+  cnGlossary.hidden = true;
+  btnGlossary.className = "";
+  activateControlFocus();
+});
+
+cnBtnEnter.addEventListener("click", () => {
+  const next = new URLSearchParams(location.search);
+  next.set("warp", String(cnMapSelect.value || "1"));
+  next.set("skill", String(selectedSkill || 3));
+  next.set("r", String(Date.now()));
+  location.search = next.toString();
+});
+cnBtnRaw.addEventListener("click", () => {
+  rawMenuDismissed = true;
+  cnLauncher.hidden = true;
+  activateControlFocus();
+});
 
 btnAim.addEventListener("click", () => {
   aimMode = (aimMode + 1) % 3;
@@ -672,7 +1021,7 @@ function releaseHeldVirtualKeys() {
 }
 
 function handleMirrorKey(e, type) {
-  if (!engineRunning || e.__doomMirrored) return;
+  if (!engineRunning || e.__doomMirrored || !cnLauncher.hidden) return;
   const tag = (e.target?.tagName || "").toUpperCase();
   if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
   if (BLOCK_SCROLL_KEYS.has(e.code) || BLOCK_SCROLL_KEYS.has(e.key) || KEY_MIRROR[e.code]) {
@@ -689,6 +1038,12 @@ function handleMirrorKey(e, type) {
   if ((e.code === "Home" || e.code === "KeyC") && type === "keydown") {
     try { modRef?._doom_reset_pitch?.(); } catch {}
     return;
+  }
+  if (e.code === "Escape" && type === "keydown" && cnHudEnabled && modRef?._doom_is_in_level?.() === 1) {
+    setTimeout(() => {
+      cnGlossary.hidden = !cnGlossary.hidden;
+      btnGlossary.className = cnGlossary.hidden ? "" : "btn-active";
+    }, 30);
   }
 
   const map = KEY_MIRROR[e.code];
@@ -736,9 +1091,9 @@ function syncPointerLockStatus() {
   } else {
     releaseHeldVirtualKeys();
     if (netMode) {
-      setStatus(isDeathmatch ? `💀 死斗联机 · ${netPlayersTarget}P` : `🤝 合作联机 · ${netPlayersTarget}P`, "mp");
+      setStatus(isDeathmatch ? `💀 死斗联机 · ${netPlayersTarget}人` : `🤝 合作联机 · ${netPlayersTarget}人`, "mp");
     } else {
-      setStatus("Crispy 7.2 运行中", "ok");
+      setStatus("毁灭战士引擎运行中", "ok");
     }
     btnPointer.textContent = "🎯 锁鼠标";
     btnPointer.className = "";
@@ -917,7 +1272,7 @@ function startHudLoop() {
           const hpPct = Math.max(0, Math.min(100, Math.round((hp * 100) / maxHp)));
           lockHud.hidden = false;
           lockHud.style.top = `calc(${currentCenterYPct.toFixed(2)}% + 26px)`;
-          lockText.textContent = `🎯 锁定 · HP ${hp} · ${meters}m`;
+          lockText.textContent = `🎯 锁定 · 生命 ${hp} · ${meters}米`;
           lockHpFill.style.width = `${hpPct}%`;
         } else {
           lockHud.hidden = true;
@@ -926,11 +1281,28 @@ function startHudLoop() {
         const yaw = ((modRef._doom_get_view_yaw?.() || 0) / 10).toFixed(0);
         const pitch = ((modRef._doom_get_view_pitch?.() || 0) / 10);
         poseHud.hidden = false;
-        poseHud.textContent = `${netMode ? "P" + ((modRef._doom_get_console_player?.() || 0) + 1) + " · " : ""}水平 ${yaw}° | 俯仰 ${pitch >= 0 ? "+" : ""}${pitch.toFixed(1)}°`;
+        poseHud.textContent = `${netMode ? "玩家" + ((modRef._doom_get_console_player?.() || 0) + 1) + " · " : ""}水平 ${yaw}° | 俯仰 ${pitch >= 0 ? "+" : ""}${pitch.toFixed(1)}°`;
+
+        cnLauncher.hidden = true;
+        if (cnHudEnabled) {
+          cnStbar.hidden = false;
+          const maps = mode === "doom2" ? DOOM2_MAPS : DOOM1_MAPS;
+          const mapLabel = maps[(warpMap >= 1 ? warpMap : 1) - 1] || (mode === "doom2" ? "第01关" : "E1M1 机库");
+          const curHp = modRef._doom_get_player_hp?.() || 0;
+          const curKills = modRef._doom_get_player_kills?.() || 0;
+          cnLevelHud.hidden = false;
+          cnLevelHud.textContent = `${mapLabel} · ${SKILL_NAMES[warpSkill] || "标准实战"} · 生命 ${curHp}% · 击杀 ${curKills}`;
+        } else {
+          cnStbar.hidden = true;
+          cnLevelHud.hidden = true;
+        }
       } else {
         crosshairLayer.hidden = true;
         lockHud.hidden = true;
         poseHud.hidden = true;
+        cnStbar.hidden = true;
+        cnLevelHud.hidden = true;
+        cnLauncher.hidden = !(!netMode && cnHudEnabled && !rawMenuDismissed && warpMap === 0);
       }
     }
     requestAnimationFrame(tick);
@@ -1023,6 +1395,8 @@ window.__doomDebug = {
       hp: modRef._doom_get_player_hp?.() || 0,
       peerDist: modRef._doom_get_peer_dist?.() ?? -1,
       aimAssist: aimMode,
+      cnHudEnabled,
+      launcherVisible: !cnLauncher.hidden,
       aimLocked: modRef._doom_get_aim_locked?.() === 1,
       aimDist: modRef._doom_get_aim_dist?.() || 0,
       aimHp: modRef._doom_get_aim_hp?.() || 0,
@@ -1060,16 +1434,16 @@ async function bootDoom() {
       const gzUrl = mode === "doom2" ? "./assets/doom/freedoom2.wad.gz" : "./assets/doom/doom1.wad.gz";
       iwadName = mode === "doom2" ? "freedoom2.wad" : "doom1.wad";
       wadBadge.textContent = netMode
-        ? `${mode === "doom2" ? "DOOM 2" : "DOOM 1"} · 联机模式 (${isDeathmatch ? "死斗 PK" : "合作闯关"})`
-        : (mode === "doom2" ? "DOOM 2 · 全视角+磁吸 (32关)" : "1993 DOOM 1 · 全视角+磁吸");
+        ? `${mode === "doom2" ? "毁灭战士 2" : "毁灭战士 1"} · 联机模式 (${isDeathmatch ? "死斗 PK" : "合作闯关"})`
+        : (mode === "doom2" ? "毁灭战士 2 · 全视角+磁吸 (32关)" : "1993 毁灭战士 1 · 全视角+磁吸");
       bootTitle.textContent = netMode
         ? `正在启动联机引擎 (${netMode === "host" ? "房主开服" : "连接房主"})...`
-        : (mode === "doom2" ? "正在加载 Crispy DOOM 2 全视角引擎..." : "正在加载 1993 DOOM 1 全视角引擎...");
-      bootSub.textContent = "正在下载并解压 WAD 资源，稍后自动进入...";
+        : (mode === "doom2" ? "正在加载毁灭战士 2 中文全视角引擎..." : "正在加载 1993 毁灭战士 1 中文全视角引擎...");
+      bootSub.textContent = "正在下载并解压游戏资源包，稍后自动进入...";
       iwadBytes = await fetchGzWad(gzUrl);
     }
 
-    setStatus("启动 WASM...");
+    setStatus("启动核心引擎...");
     const { default: createDoomModule } = await import("./assets/doom/crispy-doom.js?v=6.7");
     const runtimePath = `/iwads/${iwadName}`;
     const args = [
@@ -1087,9 +1461,9 @@ async function bootDoom() {
       if (isDeathmatch) args.push("-deathmatch", "-altdeath");
     } else if (netMode === "guest") {
       args.push("-connect", "host", "-extratics", "2");
-    } else if (wantWarp) {
-      if (mode === "doom2") args.push("-warp", "1", "-skill", "3");
-      else args.push("-warp", "1", "1", "-skill", "3");
+    } else if (warpMap > 0) {
+      if (mode === "doom2") args.push("-warp", String(warpMap), "-skill", String(warpSkill));
+      else args.push("-warp", "1", String(warpMap), "-skill", String(warpSkill));
     }
 
     const mod = await createDoomModule({
@@ -1176,13 +1550,17 @@ btnClearWad.addEventListener("click", async () => {
 });
 btnWarp.addEventListener("click", () => {
   const next = new URLSearchParams(location.search);
-  next.set("warp", "1");
+  next.set("warp", String(cnMapSelect.value || "1"));
+  next.set("skill", String(selectedSkill || 3));
   next.set("r", String(Date.now()));
   location.search = next.toString();
 });
 btnRestart.addEventListener("click", () => {
   const next = new URLSearchParams(location.search);
-  if (!netMode) next.delete("warp");
+  if (!netMode) {
+    next.delete("warp");
+    next.delete("skill");
+  }
   next.set("r", String(Date.now()));
   location.search = next.toString();
 });
