@@ -1306,6 +1306,16 @@ input:focus, select:focus, textarea:focus {
   text-shadow: 0 1px 2px #000;
   line-height: 1;
 }
+.vs-px-ico {
+  display: inline-block;
+  flex-shrink: 0;
+  background-image: url('./assets/vampire/atlas.png?v=11.2');
+  background-size: 1000% 800%;
+  background-repeat: no-repeat;
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+  vertical-align: middle;
+}
 .vs-timer-box {
   display: flex;
   flex-direction: column;

@@ -333,6 +333,150 @@ function buildSpriteBank() {
   return bank;
 }
 
+// ===== CC0 DCSS Pixel-Art Sprite Atlas Loader & Offscreen Pre-Baker =====
+const PASSIVE_ATLAS_KEYS = {
+  hollow_heart: "pas_heart",
+  empty_tome: "pas_tome",
+  bracer: "pas_bracer",
+  pummarola: "pas_tomato",
+  spellbinder: "pas_spell",
+  duplicator: "pas_dup",
+  candelabrador: "pas_candle",
+  clover: "pas_clover",
+  attractorb: "magnet",
+  spinach: "pas_spinach"
+};
+
+const VS_ATLAS = {
+  state: "idle", // idle | loading | ready | error
+  meta: null,
+  img: null,
+  sprites: Object.create(null),
+  white: Object.create(null),
+  tiles: Object.create(null),
+  vignettes: Object.create(null),
+  waiters: new Set()
+};
+
+function makeOffscreenCanvas(w, h) {
+  const c = document.createElement("canvas");
+  c.width = w;
+  c.height = h;
+  return c;
+}
+
+function bakeAtlasAssets(meta, img) {
+  const frames = meta?.frames || {};
+  for (const [key, f] of Object.entries(frames)) {
+    const c = makeOffscreenCanvas(f.w, f.h);
+    const cg = c.getContext("2d");
+    cg.imageSmoothingEnabled = false;
+    cg.drawImage(img, f.x, f.y, f.w, f.h, 0, 0, f.w, f.h);
+    VS_ATLAS.sprites[key] = c;
+
+    if (key.startsWith("hero_") || key.startsWith("enemy_")) {
+      const wc = makeOffscreenCanvas(f.w, f.h);
+      const wg = wc.getContext("2d");
+      wg.imageSmoothingEnabled = false;
+      wg.drawImage(c, 0, 0);
+      wg.globalCompositeOperation = "source-in";
+      wg.fillStyle = "#ffffff";
+      wg.fillRect(0, 0, f.w, f.h);
+      VS_ATLAS.white[key] = wc;
+    }
+  }
+
+  const bakeTile = (key, tint) => {
+    const src = VS_ATLAS.sprites[key];
+    if (!src) return;
+    const tc = makeOffscreenCanvas(TILE, TILE);
+    const tg = tc.getContext("2d");
+    tg.imageSmoothingEnabled = false;
+    tg.drawImage(src, 0, 0, TILE, TILE);
+    if (tint) {
+      tg.fillStyle = tint;
+      tg.fillRect(0, 0, TILE, TILE);
+    }
+    VS_ATLAS.tiles[key] = tc;
+  };
+  for (let i = 0; i < 4; i++) bakeTile(`tile_forest_${i}`, "rgba(6, 12, 8, 0.44)");
+  for (let i = 0; i < 3; i++) bakeTile(`tile_lib_${i}`, "rgba(18, 8, 16, 0.36)");
+  for (let i = 0; i < 3; i++) bakeTile(`tile_shelf_${i}`, "rgba(12, 6, 20, 0.22)");
+  for (let i = 0; i < 4; i++) bakeTile(`tile_blood_${i}`, "rgba(20, 4, 10, 0.42)");
+}
+
+function getVsVignette(modeId, frozen) {
+  const vKey = `${modeId}_${frozen ? 1 : 0}`;
+  if (VS_ATLAS.vignettes[vKey]) return VS_ATLAS.vignettes[vKey];
+  const c = makeOffscreenCanvas(W, H);
+  const vg = c.getContext("2d");
+  const grad = vg.createRadialGradient(W / 2, H / 2, H * 0.24, W / 2, H / 2, W * 0.72);
+  grad.addColorStop(0, "rgba(0, 0, 0, 0)");
+  grad.addColorStop(
+    1,
+    frozen
+      ? "rgba(8, 51, 68, 0.45)"
+      : modeId === "bloodmoon"
+        ? "rgba(69, 10, 10, 0.48)"
+        : "rgba(5, 3, 12, 0.56)"
+  );
+  vg.fillStyle = grad;
+  vg.fillRect(0, 0, W, H);
+  VS_ATLAS.vignettes[vKey] = c;
+  return c;
+}
+
+function ensureVsAtlas(onReady) {
+  if (VS_ATLAS.state === "ready") {
+    if (onReady) queueMicrotask(onReady);
+    return;
+  }
+  if (onReady) VS_ATLAS.waiters.add(onReady);
+  if (VS_ATLAS.state === "loading") return;
+  VS_ATLAS.state = "loading";
+
+  const metaP = fetch("./assets/vampire/atlas.json?v=11.2").then((r) => {
+    if (!r.ok) throw new Error(`atlas.json ${r.status}`);
+    return r.json();
+  });
+  const imgP = new Promise((resolve, reject) => {
+    const im = new Image();
+    im.onload = () => resolve(im);
+    im.onerror = () => reject(new Error("atlas.png load failed"));
+    im.src = "./assets/vampire/atlas.png?v=11.2";
+  });
+
+  Promise.all([metaP, imgP])
+    .then(([meta, img]) => {
+      VS_ATLAS.meta = meta;
+      VS_ATLAS.img = img;
+      bakeAtlasAssets(meta, img);
+      VS_ATLAS.state = "ready";
+      for (const cb of VS_ATLAS.waiters) {
+        try { cb(); } catch (_e) {}
+      }
+      VS_ATLAS.waiters.clear();
+    })
+    .catch(() => {
+      VS_ATLAS.state = "error";
+      VS_ATLAS.waiters.clear();
+    });
+}
+
+function atlasIconHtml(key, fallback, sizePx = 18) {
+  const f = VS_ATLAS.meta?.frames?.[key];
+  if (VS_ATLAS.state === "ready" && f) {
+    const cols = Math.max(2, VS_ATLAS.meta.cols || 10);
+    const rows = Math.max(2, VS_ATLAS.meta.rows || 8);
+    const col = f.x / (VS_ATLAS.meta.tileSize || 32);
+    const row = f.y / (VS_ATLAS.meta.tileSize || 32);
+    const px = ((col / (cols - 1)) * 100).toFixed(4);
+    const py = ((row / (rows - 1)) * 100).toFixed(4);
+    return `<span class="vs-px-ico" style="width:${sizePx}px;height:${sizePx}px;background-position:${px}% ${py}%" aria-hidden="true"></span>`;
+  }
+  return fallback;
+}
+
 // ===== WebAudio SFX & 8-bit Gothic Baroque BGM Sequencer =====
 let vsAudioCtx = null;
 function ensureAudio(sfxCtrl) {
@@ -380,6 +524,7 @@ function midiHz(m) {
 // ===== Main Game Mount =====
 function mountVampireVs(container, ctx) {
   const sprites = buildSpriteBank();
+  let destroyed = false;
   let meta = loadMeta();
   let chosenCharId = "antonio";
   let chosenMapId = "forest";
@@ -705,7 +850,7 @@ function mountVampireVs(container, ctx) {
       if (entry) {
         slot.className = "vs-slot" + (entry.evo ? " evo" : "");
         slot.title = entry.title;
-        slot.innerHTML = `<span>${entry.icon}</span><small>${entry.evo ? "满" : entry.lv}</small>`;
+        slot.innerHTML = `<span>${atlasIconHtml(entry.atlasKey, entry.icon, 17)}</span><small>${entry.evo ? "满" : entry.lv}</small>`;
       } else {
         slot.className = "vs-slot empty" + (isWeapon ? "" : " passive");
       }
@@ -738,13 +883,18 @@ function mountVampireVs(container, ctx) {
         const evo = !!me.evos?.[id];
         return {
           icon: evo ? def.evoIcon : def.icon,
+          atlasKey: `${evo ? "evo" : "wpn"}_${id}`,
           lv, evo,
           title: evo ? `${def.evoName}（已进化）` : `${def.name} ${lv}/${def.maxLv}级`
         };
       });
       const pItems = Object.entries(me.passives || {}).map(([id, lv]) => {
         const def = PASSIVES[id];
-        return { icon: def.icon, lv, evo: lv >= def.maxLv, title: `${def.name} ${lv}/${def.maxLv}级` };
+        return {
+          icon: def.icon,
+          atlasKey: PASSIVE_ATLAS_KEYS[id] || "",
+          lv, evo: lv >= def.maxLv, title: `${def.name} ${lv}/${def.maxLv}级`
+        };
       });
       renderSlotStrip(wSlotsEl, wItems, true);
       renderSlotStrip(pSlotsEl, pItems, false);
@@ -771,11 +921,12 @@ function mountVampireVs(container, ctx) {
     modalLayer.hidden = false;
     const totalKillsTxt = meta.bestKills ? ` · 最高击杀 ${meta.bestKills}` : "";
 
+    const mapAtlasMap = { forest: "prop_tree_0", library: "tile_shelf_0", bloodmoon: "prop_fountain" };
     const mapBtns = MAPS.map((m) => {
       const active = m.id === chosenMapId ? " active" : "";
       return `
         <button type="button" class="vs-map-btn${active}" data-map="${m.id}">
-          <div class="vs-map-top"><span>${m.icon} <b>${m.name}</b></span><small>${m.tag}</small></div>
+          <div class="vs-map-top"><span>${atlasIconHtml(mapAtlasMap[m.id] || "", m.icon, 16)} <b>${m.name}</b></span><small>${m.tag}</small></div>
           <div class="vs-map-sub">${m.bonusDesc}</div>
         </button>
       `;
@@ -787,15 +938,16 @@ function mountVampireVs(container, ctx) {
       return `
         <button type="button" class="vs-char-card compact${active}" data-char="${c.id}">
           <div class="vs-char-head">
-            <span class="vs-char-icon">${c.icon}</span>
+            <span class="vs-char-icon">${atlasIconHtml(`hero_${c.id}`, c.icon, 26)}</span>
             <div><strong>${c.name}</strong><small>${c.title}</small></div>
           </div>
-          <div class="vs-char-w">${wDef.icon}${wDef.name} → ${wDef.evoIcon}${wDef.evoName}</div>
+          <div class="vs-char-w">${atlasIconHtml(`wpn_${wDef.id}`, wDef.icon, 14)} ${wDef.name} → ${atlasIconHtml(`evo_${wDef.id}`, wDef.evoIcon, 14)} ${wDef.evoName}</div>
           <div class="vs-char-desc">${c.desc}</div>
         </button>
       `;
     }).join("");
 
+    const metaAtlasMap = { might: "pas_spinach", maxHp: "pas_heart", magnet: "magnet", greed: "coin" };
     const metaCards = META_DEFS.map((m) => {
       const lv = meta.upgrades[m.id] || 0;
       const maxed = lv >= m.maxLv;
@@ -803,7 +955,7 @@ function mountVampireVs(container, ctx) {
       const canBuy = !maxed && meta.gold >= cost;
       return `
         <button type="button" class="vs-meta-btn${maxed ? " maxed" : ""}" data-meta="${m.id}" ${!canBuy && !maxed ? "disabled" : ""}>
-          <span>${m.icon} <b>${m.name}</b> (${lv}/${m.maxLv})</span>
+          <span>${atlasIconHtml(metaAtlasMap[m.id] || "", m.icon, 16)} <b>${m.name}</b> (${lv}/${m.maxLv})</span>
           <small>${m.desc} · ${maxed ? "已满级" : `🪙 ${cost}`}</small>
         </button>
       `;
@@ -915,7 +1067,7 @@ function mountVampireVs(container, ctx) {
         const hasPair = !!p.passives[def.passiveReq];
         const pairPass = PASSIVES[def.passiveReq];
         pool.push({
-          kind: "weapon", id: def.id, icon: def.icon, name: def.name, lv: nextLv,
+          kind: "weapon", id: def.id, icon: def.icon, atlasKey: `wpn_${def.id}`, name: def.name, lv: nextLv,
           isNew: curLv === 0,
           evoHint: `搭配 ${pairPass.icon}${pairPass.name}${hasPair ? " ✓已持有" : ""}`,
           desc: curLv === 0 ? def.desc : `升级至 ${nextLv} 级：伤害提高、冷却缩短/投射物增加`,
@@ -931,7 +1083,7 @@ function mountVampireVs(container, ctx) {
         const pairW = WEAPONS[def.forWeapon];
         const hasW = !!p.weapons[def.forWeapon];
         pool.push({
-          kind: "passive", id: def.id, icon: def.icon, name: def.name, lv: nextLv,
+          kind: "passive", id: def.id, icon: def.icon, atlasKey: PASSIVE_ATLAS_KEYS[def.id] || "", name: def.name, lv: nextLv,
           isNew: curLv === 0,
           evoHint: `可进化 ${pairW.icon}${pairW.name}${hasW ? " ✓可凑对" : ""}`,
           desc: def.desc,
@@ -942,8 +1094,8 @@ function mountVampireVs(container, ctx) {
 
     if (pool.length === 0) {
       return [
-        { kind: "bonus_chicken", id: "bonus_chicken", icon: "🍗", name: "香烤整鸡", lv: 1, isNew: false, evoHint: "满槽补给", desc: "立即回复 45 点生命值", weight: 1 },
-        { kind: "bonus_gold", id: "bonus_gold", icon: "🪙", name: "血月钱袋", lv: 1, isNew: false, evoHint: "满槽赏金", desc: "立刻获得 +35 金币收入金库", weight: 1 }
+        { kind: "bonus_chicken", id: "bonus_chicken", icon: "🍗", atlasKey: "chicken", name: "香烤整鸡", lv: 1, isNew: false, evoHint: "满槽补给", desc: "立即回复 45 点生命值", weight: 1 },
+        { kind: "bonus_gold", id: "bonus_gold", icon: "🪙", atlasKey: "coin", name: "血月钱袋", lv: 1, isNew: false, evoHint: "满槽赏金", desc: "立刻获得 +35 金币收入金库", weight: 1 }
       ];
     }
 
@@ -1020,7 +1172,7 @@ function mountVampireVs(container, ctx) {
       <button type="button" class="vs-upg-card" data-upg-idx="${idx}">
         <div class="vs-upg-key">${idx + 1}</div>
         <div class="vs-upg-top">
-          <span class="vs-upg-icon">${c.icon}</span>
+          <span class="vs-upg-icon">${atlasIconHtml(c.atlasKey, c.icon, 26)}</span>
           <div>
             <strong>${escHtml(c.name)}</strong>
             <span class="vs-upg-tag ${c.isNew ? "new" : ""}">${c.isNew ? "新获得" : `${c.lv} 级`}</span>
@@ -1128,7 +1280,7 @@ function mountVampireVs(container, ctx) {
         const def = WEAPONS[wId];
         if (!p.evos[wId] && wLv >= def.maxLv && (p.passives[def.passiveReq] || 0) >= 1) {
           p.evos[wId] = true;
-          rewards.push({ evo: true, icon: def.evoIcon, title: `✨ 超武进化：${def.evoName}`, desc: def.evoDesc });
+          rewards.push({ evo: true, icon: def.evoIcon, atlasKey: `evo_${wId}`, title: `✨ 超武进化：${def.evoName}`, desc: def.evoDesc });
           granted = true;
           break;
         }
@@ -1146,11 +1298,11 @@ function mountVampireVs(container, ctx) {
           if (pick.kind === "weapon") {
             p.weapons[pick.id]++;
             const def = WEAPONS[pick.id];
-            rewards.push({ evo: false, icon: def.icon, title: `${def.name} → ${p.weapons[pick.id]}级`, desc: "宝箱强化装备等级 +1" });
+            rewards.push({ evo: false, icon: def.icon, atlasKey: `wpn_${pick.id}`, title: `${def.name} → ${p.weapons[pick.id]}级`, desc: "宝箱强化装备等级 +1" });
           } else {
             p.passives[pick.id]++;
             const def = PASSIVES[pick.id];
-            rewards.push({ evo: false, icon: def.icon, title: `${def.name} → ${p.passives[pick.id]}级`, desc: def.desc });
+            rewards.push({ evo: false, icon: def.icon, atlasKey: PASSIVE_ATLAS_KEYS[pick.id] || "", title: `${def.name} → ${p.passives[pick.id]}级`, desc: def.desc });
           }
           granted = true;
         }
@@ -1158,7 +1310,7 @@ function mountVampireVs(container, ctx) {
       if (!granted) {
         const gExtra = Math.round(18 * st.greed);
         runGold += gExtra;
-        rewards.push({ evo: false, icon: "💰", title: `圣殿满级赏金 +${gExtra} 金币`, desc: "全装备已满级的额外回馈" });
+        rewards.push({ evo: false, icon: "💰", atlasKey: "coin", title: `圣殿满级赏金 +${gExtra} 金币`, desc: "全装备已满级的额外回馈" });
       }
     }
 
@@ -1214,7 +1366,7 @@ function mountVampireVs(container, ctx) {
       const node = document.createElement("div");
       node.className = "vs-chest-item" + (r.evo ? " evo" : "") + " pending";
       node.innerHTML = `
-        <span class="vs-chest-ic">${r.icon}</span>
+        <span class="vs-chest-ic">${atlasIconHtml(r.atlasKey, r.icon, 24)}</span>
         <div><strong>${escHtml(r.title)}</strong><small>${escHtml(r.desc)}</small></div>
       `;
       listEl.appendChild(node);
@@ -2161,6 +2313,8 @@ function mountVampireVs(container, ctx) {
 
   // ===== Canvas Arena Renderer =====
   function renderArena() {
+    g.imageSmoothingEnabled = false;
+    const useAtlas = VS_ATLAS.state === "ready";
     const mDef = currentMapDef();
     g.fillStyle = mDef.bg;
     g.fillRect(0, 0, W, H);
@@ -2168,8 +2322,8 @@ function mountVampireVs(container, ctx) {
     const anchor = players[myIdx] || players[0] || { x: 0, y: 0 };
     const shakeX = shakeTime > 0 ? (Math.random() - 0.5) * shakeMag * 2 : 0;
     const shakeY = shakeTime > 0 ? (Math.random() - 0.5) * shakeMag * 2 : 0;
-    const camX = anchor.x - W / 2 + shakeX;
-    const camY = anchor.y - H / 2 + shakeY;
+    const camX = Math.round(anchor.x - W / 2 + shakeX);
+    const camY = Math.round(anchor.y - H / 2 + shakeY);
     const toSX = (wx) => Math.floor(wx - camX);
     const toSY = (wy) => Math.floor(wy - camY);
     const animIdx = Math.floor(frame / 10) % 2;
@@ -2183,48 +2337,95 @@ function mountVampireVs(container, ctx) {
         const sx = toSX(tx * TILE), sy = toSY(ty * TILE);
         const hv = hash2d(tx, ty, worldSeed);
         if (mDef.id === "library" && Math.abs(ty * TILE) > LIB_HALF_H - 20) {
-          // Tall ornate oak bookshelf walls above & below corridor
-          g.fillStyle = "#2b160d";
-          g.fillRect(sx, sy, TILE, TILE);
-          g.fillStyle = "#452315";
-          g.fillRect(sx + 2, sy + 2, TILE - 4, TILE - 6);
-          const colors = ["#b91c1c", "#1d4ed8", "#15803d", "#d97706", "#7e22ce"];
-          for (let b = 0; b < 4; b++) {
-            g.fillStyle = colors[(tx * 3 + ty + b) & 3];
-            g.fillRect(sx + 5 + b * 10, sy + 7, 7, 16);
-            g.fillStyle = colors[(tx + ty * 2 + b + 1) % 5];
-            g.fillRect(sx + 5 + b * 10, sy + 27, 7, 15);
+          if (useAtlas && VS_ATLAS.tiles.tile_shelf_0) {
+            const sIdx = Math.abs(tx * 3 + ty) % 3;
+            g.drawImage(VS_ATLAS.tiles[`tile_shelf_${sIdx}`] || VS_ATLAS.tiles.tile_shelf_0, sx, sy);
+          } else {
+            g.fillStyle = "#2b160d";
+            g.fillRect(sx, sy, TILE, TILE);
+            g.fillStyle = "#452315";
+            g.fillRect(sx + 2, sy + 2, TILE - 4, TILE - 6);
+            const colors = ["#b91c1c", "#1d4ed8", "#15803d", "#d97706", "#7e22ce"];
+            for (let b = 0; b < 4; b++) {
+              g.fillStyle = colors[(tx * 3 + ty + b) & 3];
+              g.fillRect(sx + 5 + b * 10, sy + 7, 7, 16);
+              g.fillStyle = colors[(tx + ty * 2 + b + 1) % 5];
+              g.fillRect(sx + 5 + b * 10, sy + 27, 7, 15);
+            }
           }
           continue;
         }
 
-        if (mDef.id === "library" && Math.abs(ty * TILE) < 60) {
-          // Royal crimson carpet runner down the middle
-          g.fillStyle = (tx + ty) % 2 === 0 ? "#4c1120" : "#5b1527";
-          g.fillRect(sx, sy, TILE, TILE);
-          g.fillStyle = "rgba(250, 204, 21, 0.25)";
-          g.fillRect(sx, sy + (ty * TILE < 0 ? 0 : TILE - 3), TILE, 3);
+        if (mDef.id === "library") {
+          const isCarpet = Math.abs(ty * TILE) < 60;
+          if (useAtlas && VS_ATLAS.tiles.tile_lib_0) {
+            const lIdx = hv < 0.34 ? 0 : hv < 0.72 ? 1 : 2;
+            g.drawImage(VS_ATLAS.tiles[`tile_lib_${lIdx}`], sx, sy);
+            if (isCarpet) {
+              g.fillStyle = (tx + ty) % 2 === 0 ? "rgba(127, 29, 29, 0.44)" : "rgba(153, 27, 27, 0.44)";
+              g.fillRect(sx, sy, TILE, TILE);
+              g.fillStyle = "rgba(250, 204, 21, 0.28)";
+              g.fillRect(sx, sy + (ty * TILE < 0 ? 0 : TILE - 3), TILE, 3);
+            } else if (hv > 0.94 && VS_ATLAS.sprites.prop_books) {
+              g.drawImage(VS_ATLAS.sprites.prop_books, sx + 10, sy + 10, 28, 28);
+            }
+          } else if (isCarpet) {
+            g.fillStyle = (tx + ty) % 2 === 0 ? "#4c1120" : "#5b1527";
+            g.fillRect(sx, sy, TILE, TILE);
+            g.fillStyle = "rgba(250, 204, 21, 0.25)";
+            g.fillRect(sx, sy + (ty * TILE < 0 ? 0 : TILE - 3), TILE, 3);
+          } else {
+            g.fillStyle = hv < 0.25 ? mDef.tileA : hv < 0.72 ? mDef.tileB : mDef.tileC;
+            g.fillRect(sx, sy, TILE - 1, TILE - 1);
+            g.fillStyle = "rgba(0,0,0,0.26)";
+            g.fillRect(sx, sy + TILE - 1, TILE, 1);
+            g.fillRect(sx + TILE - 1, sy, 1, TILE);
+          }
+        } else if (mDef.id === "forest") {
+          if (useAtlas && VS_ATLAS.tiles.tile_forest_0) {
+            const fIdx = hv < 0.30 ? 0 : hv < 0.65 ? 1 : hv < 0.88 ? 2 : 3;
+            g.drawImage(VS_ATLAS.tiles[`tile_forest_${fIdx}`], sx, sy);
+            if (hv > 0.945 && VS_ATLAS.sprites.prop_tree_0) {
+              g.drawImage(VS_ATLAS.sprites[hv > 0.972 ? "prop_tree_1" : "prop_tree_0"], sx + 6, sy + 6, 36, 36);
+            } else if (hv < 0.03 && VS_ATLAS.sprites.prop_grave) {
+              g.drawImage(VS_ATLAS.sprites.prop_grave, sx + 9, sy + 9, 30, 30);
+            }
+          } else {
+            g.fillStyle = hv < 0.25 ? mDef.tileA : hv < 0.72 ? mDef.tileB : mDef.tileC;
+            g.fillRect(sx, sy, TILE - 1, TILE - 1);
+            g.fillStyle = "rgba(0,0,0,0.26)";
+            g.fillRect(sx, sy + TILE - 1, TILE, 1);
+            g.fillRect(sx + TILE - 1, sy, 1, TILE);
+            if (hv > 0.89) {
+              g.fillStyle = "#2d4a34";
+              g.fillRect(sx + 10, sy + 14, 10, 5);
+              g.fillRect(sx + 26, sy + 28, 8, 5);
+            } else if (hv < 0.08) {
+              g.fillStyle = "#166534";
+              g.fillRect(sx + 16, sy + 22, 4, 7);
+              g.fillRect(sx + 21, sy + 19, 4, 9);
+            }
+          }
         } else {
-          g.fillStyle = hv < 0.25 ? mDef.tileA : hv < 0.72 ? mDef.tileB : mDef.tileC;
-          g.fillRect(sx, sy, TILE - 1, TILE - 1);
-          g.fillStyle = "rgba(0,0,0,0.26)";
-          g.fillRect(sx, sy + TILE - 1, TILE, 1);
-          g.fillRect(sx + TILE - 1, sy, 1, TILE);
-        }
-
-        if (hv > 0.89 && mDef.id === "forest") {
-          g.fillStyle = "#2d4a34";
-          g.fillRect(sx + 10, sy + 14, 10, 5);
-          g.fillRect(sx + 26, sy + 28, 8, 5);
-        } else if (hv < 0.08 && mDef.id === "forest") {
-          g.fillStyle = "#166534";
-          g.fillRect(sx + 16, sy + 22, 4, 7);
-          g.fillRect(sx + 21, sy + 19, 4, 9);
-        } else if (hv > 0.88 && mDef.id === "bloodmoon") {
-          g.fillStyle = "#450a0a";
-          g.fillRect(sx + 14, sy + 14, 16, 16);
-          g.fillStyle = "#2a1420";
-          g.fillRect(sx + 18, sy + 18, 8, 8);
+          if (useAtlas && VS_ATLAS.tiles.tile_blood_0) {
+            const bIdx = hv < 0.30 ? 0 : hv < 0.65 ? 1 : hv < 0.88 ? 2 : 3;
+            g.drawImage(VS_ATLAS.tiles[`tile_blood_${bIdx}`], sx, sy);
+            if (hv > 0.965 && VS_ATLAS.sprites.prop_fountain) {
+              g.drawImage(VS_ATLAS.sprites.prop_fountain, sx + 6, sy + 6, 36, 36);
+            }
+          } else {
+            g.fillStyle = hv < 0.25 ? mDef.tileA : hv < 0.72 ? mDef.tileB : mDef.tileC;
+            g.fillRect(sx, sy, TILE - 1, TILE - 1);
+            g.fillStyle = "rgba(0,0,0,0.26)";
+            g.fillRect(sx, sy + TILE - 1, TILE, 1);
+            g.fillRect(sx + TILE - 1, sy, 1, TILE);
+            if (hv > 0.88) {
+              g.fillStyle = "#450a0a";
+              g.fillRect(sx + 14, sy + 14, 16, 16);
+              g.fillStyle = "#2a1420";
+              g.fillRect(sx + 18, sy + 18, 8, 8);
+            }
+          }
         }
       }
     }
@@ -2242,9 +2443,18 @@ function mountVampireVs(container, ctx) {
       g.lineWidth = 2;
       g.strokeStyle = z.evo ? "rgba(125, 211, 252, 0.72)" : "rgba(96, 165, 250, 0.55)";
       g.stroke();
-      g.fillStyle = z.evo ? "#bae6fd" : "#93c5fd";
-      g.fillRect(sx - 6 + Math.sin(frame * 0.2 + z.y) * 8, sy - 4, 4, 4);
-      g.fillRect(sx + 5, sy + 4 + Math.cos(frame * 0.2 + z.x) * 6, 4, 4);
+      const wSp = useAtlas ? VS_ATLAS.sprites[z.evo ? "evo_water" : "wpn_water"] : null;
+      if (wSp) {
+        g.globalAlpha = 0.72;
+        const ox = Math.sin(frame * 0.14 + z.y) * (z.r * 0.36);
+        const oy = Math.cos(frame * 0.14 + z.x) * (z.r * 0.28);
+        g.drawImage(wSp, sx + ox - 7, sy + oy - 7, 14, 14);
+        g.drawImage(wSp, sx - ox - 7, sy - oy - 7, 14, 14);
+      } else {
+        g.fillStyle = z.evo ? "#bae6fd" : "#93c5fd";
+        g.fillRect(sx - 6 + Math.sin(frame * 0.2 + z.y) * 8, sy - 4, 4, 4);
+        g.fillRect(sx + 5, sy + 4 + Math.cos(frame * 0.2 + z.x) * 6, 4, 4);
+      }
       g.restore();
     }
 
@@ -2267,19 +2477,44 @@ function mountVampireVs(container, ctx) {
     // 3. Braziers
     for (const b of braziers) {
       const sx = toSX(b.x), sy = toSY(b.y);
-      if (sx < -30 || sx > W + 30 || sy < -30 || sy > H + 30) continue;
-      g.fillStyle = "#44403c"; g.fillRect(sx - 6, sy - 2, 12, 14);
-      g.fillStyle = "#78716c"; g.fillRect(sx - 8, sy - 6, 16, 5);
-      const flick = Math.sin(frame * 0.25 + b.x) * 2;
-      g.fillStyle = "#f97316"; g.fillRect(sx - 5, sy - 14 + flick * 0.4, 10, 8);
-      g.fillStyle = "#fde047"; g.fillRect(sx - 2, sy - 12 + flick * 0.5, 4, 6);
+      if (sx < -34 || sx > W + 34 || sy < -34 || sy > H + 34) continue;
+      if (useAtlas && VS_ATLAS.sprites.brazier_0) {
+        const bf = (Math.floor(frame / 8) + Math.abs(Math.floor(b.x))) & 1;
+        g.fillStyle = "rgba(249, 115, 22, 0.16)";
+        g.beginPath();
+        g.arc(sx, sy - 3, 18, 0, Math.PI * 2);
+        g.fill();
+        g.drawImage(VS_ATLAS.sprites[`brazier_${bf}`], sx - 17, sy - 19, 34, 34);
+      } else {
+        g.fillStyle = "#44403c"; g.fillRect(sx - 6, sy - 2, 12, 14);
+        g.fillStyle = "#78716c"; g.fillRect(sx - 8, sy - 6, 16, 5);
+        const flick = Math.sin(frame * 0.25 + b.x) * 2;
+        g.fillStyle = "#f97316"; g.fillRect(sx - 5, sy - 14 + flick * 0.4, 10, 8);
+        g.fillStyle = "#fde047"; g.fillRect(sx - 2, sy - 12 + flick * 0.5, 4, 6);
+      }
     }
 
     // 4. Pickups
     for (const pk of pickups) {
       const sx = toSX(pk.x), sy = toSY(pk.y);
-      if (sx < -24 || sx > W + 24 || sy < -24 || sy > H + 24) continue;
-      if (pk.kind === "chest") {
+      if (sx < -26 || sx > W + 26 || sy < -26 || sy > H + 26) continue;
+      const pkSp = useAtlas ? VS_ATLAS.sprites[pk.kind] : null;
+      if (pkSp) {
+        if (pk.kind === "chest") {
+          const bob = Math.round(Math.sin(frame * 0.14) * 2);
+          g.fillStyle = "rgba(250, 204, 21, 0.32)";
+          g.beginPath(); g.arc(sx, sy + 2, 20, 0, Math.PI * 2); g.fill();
+          g.drawImage(pkSp, sx - 15, sy - 15 + bob, 30, 30);
+        } else if (pk.kind.startsWith("gem")) {
+          g.drawImage(pkSp, sx - 8, sy - 8, 16, 16);
+        } else if (pk.kind === "coin") {
+          g.drawImage(pkSp, sx - 10, sy - 10, 20, 20);
+        } else if (pk.kind === "rosary") {
+          g.drawImage(pkSp, sx - 12, sy - 12, 24, 24);
+        } else {
+          g.drawImage(pkSp, sx - 11, sy - 11, 22, 22);
+        }
+      } else if (pk.kind === "chest") {
         const sp = sprites.chest;
         const bob = Math.round(Math.sin(frame * 0.14) * 2);
         g.fillStyle = "rgba(250, 204, 21, 0.3)";
@@ -2315,30 +2550,82 @@ function mountVampireVs(container, ctx) {
     }
     g.globalAlpha = 1;
 
-    // 6. Enemies (2-frame animations)
+    // 6. Enemies (Atlas Gothic Sprites + Silhouette Hit Flash / Fallback)
+    const targetP = players[myIdx] || players[0];
     for (const e of enemies) {
       const sx = toSX(e.x), sy = toSY(e.y);
       if (sx < -48 || sx > W + 48 || sy < -48 || sy > H + 48) continue;
-      const eFrame = (animIdx + (e.id & 1)) & 1;
-      const sp = sprites[`enemy_${e.t}_${eFrame}`] || sprites.enemy_0_0;
-      const dw = sp.width, dh = sp.height;
-      g.fillStyle = "rgba(0,0,0,0.45)";
-      g.fillRect(sx - Math.floor(e.r * 0.7), sy + Math.floor(dh * 0.35), Math.floor(e.r * 1.4), 4);
-      if (e.flash > 0) {
-        g.fillStyle = "#ffffff";
-        g.fillRect(sx - Math.floor(dw / 2), sy - Math.floor(dh / 2), dw, dh);
-      } else {
-        g.drawImage(sp, sx - Math.floor(dw / 2), sy - Math.floor(dh / 2));
-        if (freezeTimer > 0) {
-          g.fillStyle = "rgba(103, 232, 249, 0.34)";
-          g.fillRect(sx - Math.floor(dw / 2), sy - Math.floor(dh / 2), dw, dh);
+      const eSp = useAtlas ? VS_ATLAS.sprites[`enemy_${e.t}`] : null;
+      if (eSp) {
+        const sz = e.boss ? clamp(Math.round(e.r * 2.1), 46, 52) : e.elite ? 38 : clamp(Math.round(e.r * 2.7), 30, 34);
+        const half = Math.floor(sz / 2);
+        const flip = targetP && targetP.x < e.x;
+        const phase = simTime * (e.t === 0 || e.t === 6 ? 9.5 : 7) + e.id * 1.37;
+        const hop = Math.abs(Math.sin(phase)) * (e.t === 0 || e.t === 6 ? 3.2 : 1.8);
+        const tilt = Math.sin(phase) * 0.08;
+
+        if (e.boss || e.elite) {
+          const pulse = 1 + Math.sin(simTime * 5 + e.id) * 0.08;
+          g.save();
+          g.beginPath();
+          g.arc(sx, sy, (half + 4) * pulse, 0, Math.PI * 2);
+          g.strokeStyle = e.boss ? "rgba(239, 68, 68, 0.72)" : "rgba(245, 158, 11, 0.65)";
+          g.lineWidth = e.boss ? 2.5 : 1.8;
+          g.stroke();
+          g.restore();
         }
-      }
-      if (e.elite || e.hp < e.mhp) {
-        const bw = e.boss ? 44 : 22;
-        g.fillStyle = "#09090b"; g.fillRect(sx - bw / 2, sy - Math.floor(dh / 2) - 6, bw, 4);
-        g.fillStyle = e.boss ? "#fde047" : "#ef4444";
-        g.fillRect(sx - bw / 2, sy - Math.floor(dh / 2) - 6, Math.max(1, (e.hp / e.mhp) * bw), 4);
+
+        g.fillStyle = "rgba(0,0,0,0.45)";
+        g.fillRect(sx - Math.floor(sz * 0.34), sy + Math.floor(sz * 0.36), Math.floor(sz * 0.68), 4);
+
+        const drawImg = e.flash > 0 ? (VS_ATLAS.white[`enemy_${e.t}`] || eSp) : eSp;
+        g.save();
+        g.translate(sx, sy - hop);
+        if (tilt) g.rotate(tilt);
+        if (flip) g.scale(-1, 1);
+        g.drawImage(drawImg, -half, -half, sz, sz);
+        g.restore();
+
+        if (freezeTimer > 0 && e.flash <= 0) {
+          g.save();
+          g.beginPath();
+          g.arc(sx, sy - hop, half + 1, 0, Math.PI * 2);
+          g.fillStyle = "rgba(103, 232, 249, 0.22)";
+          g.fill();
+          g.lineWidth = 1.6;
+          g.strokeStyle = "rgba(103, 232, 249, 0.78)";
+          g.stroke();
+          g.restore();
+        }
+
+        if (e.elite || e.hp < e.mhp) {
+          const bw = e.boss ? 44 : 24;
+          g.fillStyle = "#09090b"; g.fillRect(sx - bw / 2, sy - half - 7, bw, 4);
+          g.fillStyle = e.boss ? "#fde047" : "#ef4444";
+          g.fillRect(sx - bw / 2, sy - half - 7, Math.max(1, (e.hp / e.mhp) * bw), 4);
+        }
+      } else {
+        const eFrame = (animIdx + (e.id & 1)) & 1;
+        const sp = sprites[`enemy_${e.t}_${eFrame}`] || sprites.enemy_0_0;
+        const dw = sp.width, dh = sp.height;
+        g.fillStyle = "rgba(0,0,0,0.45)";
+        g.fillRect(sx - Math.floor(e.r * 0.7), sy + Math.floor(dh * 0.35), Math.floor(e.r * 1.4), 4);
+        if (e.flash > 0) {
+          g.fillStyle = "#ffffff";
+          g.fillRect(sx - Math.floor(dw / 2), sy - Math.floor(dh / 2), dw, dh);
+        } else {
+          g.drawImage(sp, sx - Math.floor(dw / 2), sy - Math.floor(dh / 2));
+          if (freezeTimer > 0) {
+            g.fillStyle = "rgba(103, 232, 249, 0.34)";
+            g.fillRect(sx - Math.floor(dw / 2), sy - Math.floor(dh / 2), dw, dh);
+          }
+        }
+        if (e.elite || e.hp < e.mhp) {
+          const bw = e.boss ? 44 : 22;
+          g.fillStyle = "#09090b"; g.fillRect(sx - bw / 2, sy - Math.floor(dh / 2) - 6, bw, 4);
+          g.fillStyle = e.boss ? "#fde047" : "#ef4444";
+          g.fillRect(sx - bw / 2, sy - Math.floor(dh / 2) - 6, Math.max(1, (e.hp / e.mhp) * bw), 4);
+        }
       }
     }
 
@@ -2346,9 +2633,13 @@ function mountVampireVs(container, ctx) {
     for (const p of players) {
       const sx = toSX(p.x), sy = toSY(p.y);
       if (!p.alive) {
-        g.fillStyle = "#64748b"; g.fillRect(sx - 10, sy - 14, 20, 24);
-        g.fillStyle = "#94a3b8"; g.fillRect(sx - 2, sy - 10, 4, 14); g.fillRect(sx - 6, sy - 6, 12, 4);
-        if (isMp) { g.fillStyle = "#4ade80"; g.fillRect(sx - 14, sy + 13, (p.reviveProg / 2.5) * 28, 4); }
+        if (useAtlas && VS_ATLAS.sprites.tombstone) {
+          g.drawImage(VS_ATLAS.sprites.tombstone, sx - 16, sy - 16, 32, 32);
+        } else {
+          g.fillStyle = "#64748b"; g.fillRect(sx - 10, sy - 14, 20, 24);
+          g.fillStyle = "#94a3b8"; g.fillRect(sx - 2, sy - 10, 4, 14); g.fillRect(sx - 6, sy - 6, 12, 4);
+        }
+        if (isMp) { g.fillStyle = "#4ade80"; g.fillRect(sx - 14, sy + 16, (p.reviveProg / 2.5) * 28, 4); }
         continue;
       }
 
@@ -2357,74 +2648,141 @@ function mountVampireVs(container, ctx) {
         const count = Math.min(8, (evo ? 4 : 1 + lv) + st.amount);
         const orbitR = (78 + lv * 4) * st.area * (evo ? 1.15 : 1);
         const spinSpd = evo ? 4.5 : 3.0 + lv * 0.22;
+        const bSp = useAtlas ? VS_ATLAS.sprites[evo ? "evo_bible" : "wpn_bible"] : null;
         for (let bi = 0; bi < count; bi++) {
           const ang = simTime * spinSpd + (Math.PI * 2 * bi) / count;
           const bx = toSX(p.x + Math.cos(ang) * orbitR), by = toSY(p.y + Math.sin(ang) * orbitR);
           const tx = toSX(p.x + Math.cos(ang - 0.16) * orbitR), ty = toSY(p.y + Math.sin(ang - 0.16) * orbitR);
-          g.fillStyle = evo ? "rgba(220, 38, 38, 0.3)" : "rgba(59, 130, 246, 0.28)";
-          g.fillRect(tx - 5, ty - 7, 10, 14);
-          g.fillStyle = evo ? "#dc2626" : "#3b82f6"; g.fillRect(bx - 7, by - 9, 14, 18);
-          g.fillStyle = "#fef08a"; g.fillRect(bx - 4, by - 5, 8, 10);
+          if (bSp) {
+            g.save();
+            g.globalAlpha = 0.28;
+            g.drawImage(bSp, tx - 11, ty - 11, 22, 22);
+            g.globalAlpha = 1;
+            g.drawImage(bSp, bx - 11, by - 11, 22, 22);
+            g.restore();
+          } else {
+            g.fillStyle = evo ? "rgba(220, 38, 38, 0.3)" : "rgba(59, 130, 246, 0.28)";
+            g.fillRect(tx - 5, ty - 7, 10, 14);
+            g.fillStyle = evo ? "#dc2626" : "#3b82f6"; g.fillRect(bx - 7, by - 9, 14, 18);
+            g.fillStyle = "#fef08a"; g.fillRect(bx - 4, by - 5, 8, 10);
+          }
         }
       }
 
-      const sp = sprites[`hero_${p.charId}_${animIdx}`] || sprites.hero_antonio_0;
-      g.fillStyle = "rgba(0,0,0,0.5)"; g.fillRect(sx - 10, sy + 10, 20, 5);
+      const moved = p._lx !== undefined && (Math.abs(p.x - p._lx) > 0.05 || Math.abs(p.y - p._ly) > 0.05);
+      p._lx = p.x; p._ly = p.y;
+      const hSp = useAtlas ? VS_ATLAS.sprites[`hero_${p.charId}`] : null;
+      g.fillStyle = "rgba(0,0,0,0.5)"; g.fillRect(sx - 11, sy + 11, 22, 5);
       g.save();
       if (p.invuln > 0 && Math.floor(frame / 3) % 2 === 0) g.globalAlpha = 0.65;
-      if (p.fx < 0) { g.translate(sx, sy); g.scale(-1, 1); g.drawImage(sp, -Math.floor(sp.width / 2), -Math.floor(sp.height / 2)); }
-      else g.drawImage(sp, sx - Math.floor(sp.width / 2), sy - Math.floor(sp.height / 2));
+      if (hSp) {
+        const walkHop = moved ? Math.abs(Math.sin(simTime * 11 + p.slot)) * 2.5 : Math.sin(simTime * 3.5 + p.slot) * 0.6;
+        const walkTilt = moved ? Math.sin(simTime * 11 + p.slot) * 0.07 : 0;
+        g.translate(sx, sy - walkHop);
+        if (walkTilt) g.rotate(walkTilt);
+        if (p.fx < 0) g.scale(-1, 1);
+        g.drawImage(hSp, -17, -17, 34, 34);
+      } else {
+        const sp = sprites[`hero_${p.charId}_${animIdx}`] || sprites.hero_antonio_0;
+        if (p.fx < 0) { g.translate(sx, sy); g.scale(-1, 1); g.drawImage(sp, -Math.floor(sp.width / 2), -Math.floor(sp.height / 2)); }
+        else g.drawImage(sp, sx - Math.floor(sp.width / 2), sy - Math.floor(sp.height / 2));
+      }
       g.restore();
 
-      if (p.hurtFlash > 0) { g.fillStyle = "rgba(239, 68, 68, 0.48)"; g.fillRect(sx - 12, sy - 14, 24, 28); }
+      if (p.hurtFlash > 0) {
+        g.fillStyle = "rgba(239, 68, 68, 0.36)";
+        g.beginPath(); g.arc(sx, sy, 15, 0, Math.PI * 2); g.fill();
+      }
       g.fillStyle = "#09090b"; g.fillRect(sx - 16, sy + 16, 32, 4);
       g.fillStyle = p.slot === myIdx ? "#22c55e" : "#38bdf8";
       g.fillRect(sx - 16, sy + 16, clamp((p.hp / Math.max(1, p.maxHp)) * 32, 0, 32), 4);
       if (isMp) {
         g.font = "bold 10px monospace"; g.textAlign = "center";
         g.fillStyle = p.slot === 0 ? "#fde047" : "#38bdf8";
-        g.fillText(p.slot === 0 ? "P1" : "P2", sx, sy - 18);
+        g.fillText(p.slot === 0 ? "P1" : "P2", sx, sy - 20);
         g.textAlign = "left";
       }
     }
 
-    // 8. Projectiles (10 distinct silhouettes)
+    // 8. Projectiles (10 distinct pixel silhouettes / fallback)
     for (const pr of projectiles) {
       const sx = toSX(pr.x), sy = toSY(pr.y);
-      if (sx < -30 || sx > W + 30 || sy < -30 || sy > H + 30) continue;
+      if (sx < -34 || sx > W + 34 || sy < -34 || sy > H + 34) continue;
       if (pr.kind === 0 || pr.kind === 1) {
-        g.fillStyle = pr.kind === 1 ? "#facc15" : "#38bdf8";
-        g.beginPath(); g.arc(sx, sy, pr.r, 0, Math.PI * 2); g.fill();
-        g.fillStyle = "#fff"; g.fillRect(sx - 2, sy - 2, 4, 4);
+        const wSp = useAtlas ? VS_ATLAS.sprites[pr.kind === 1 ? "evo_wand" : "fx_orb"] : null;
+        if (wSp) {
+          const sz = pr.kind === 1 ? 24 : 20;
+          g.fillStyle = pr.kind === 1 ? "rgba(250, 204, 21, 0.28)" : "rgba(56, 189, 248, 0.28)";
+          g.beginPath(); g.arc(sx, sy, sz * 0.56, 0, Math.PI * 2); g.fill();
+          g.save(); g.translate(sx, sy); g.rotate(frame * 0.2 + pr.x * 0.04);
+          g.drawImage(wSp, -sz / 2, -sz / 2, sz, sz);
+          g.restore();
+        } else {
+          g.fillStyle = pr.kind === 1 ? "#facc15" : "#38bdf8";
+          g.beginPath(); g.arc(sx, sy, pr.r, 0, Math.PI * 2); g.fill();
+          g.fillStyle = "#fff"; g.fillRect(sx - 2, sy - 2, 4, 4);
+        }
       } else if (pr.kind === 2 || pr.kind === 3) {
+        const kSp = useAtlas ? VS_ATLAS.sprites[pr.kind === 3 ? "evo_knife" : "wpn_knife"] : null;
         const ang = Math.atan2(pr.vy, pr.vx);
-        g.save(); g.translate(sx, sy); g.rotate(ang);
-        g.fillStyle = pr.kind === 3 ? "#34d399" : "#e2e8f0"; g.fillRect(-8, -2, 14, 4);
-        g.fillStyle = "#f59e0b"; g.fillRect(-10, -3, 3, 6);
-        g.restore();
+        if (kSp) {
+          g.save(); g.translate(sx, sy); g.rotate(ang + Math.PI * 0.25);
+          g.drawImage(kSp, -11, -11, 22, 22);
+          g.restore();
+        } else {
+          g.save(); g.translate(sx, sy); g.rotate(ang);
+          g.fillStyle = pr.kind === 3 ? "#34d399" : "#e2e8f0"; g.fillRect(-8, -2, 14, 4);
+          g.fillStyle = "#f59e0b"; g.fillRect(-10, -3, 3, 6);
+          g.restore();
+        }
       } else if (pr.kind === 4 || pr.kind === 5) {
-        // Spinning Axe / Death Spiral Scythe
-        g.save(); g.translate(sx, sy); g.rotate(frame * 0.28 + pr.x * 0.05);
-        g.fillStyle = "#78350f"; g.fillRect(-2, -10, 4, 20);
-        g.fillStyle = pr.kind === 5 ? "#a855f7" : "#e2e8f0";
-        g.beginPath(); g.arc(4, -4, pr.kind === 5 ? 11 : 7, -Math.PI * 0.6, Math.PI * 0.6); g.fill();
-        g.restore();
+        const aSp = useAtlas ? VS_ATLAS.sprites[pr.kind === 5 ? "evo_axe" : "wpn_axe"] : null;
+        if (aSp) {
+          const sz = pr.kind === 5 ? 34 : 28;
+          g.save(); g.translate(sx, sy); g.rotate(frame * 0.28 + pr.x * 0.05);
+          g.drawImage(aSp, -sz / 2, -sz / 2, sz, sz);
+          g.restore();
+        } else {
+          g.save(); g.translate(sx, sy); g.rotate(frame * 0.28 + pr.x * 0.05);
+          g.fillStyle = "#78350f"; g.fillRect(-2, -10, 4, 20);
+          g.fillStyle = pr.kind === 5 ? "#a855f7" : "#e2e8f0";
+          g.beginPath(); g.arc(4, -4, pr.kind === 5 ? 11 : 7, -Math.PI * 0.6, Math.PI * 0.6); g.fill();
+          g.restore();
+        }
       } else if (pr.kind === 6 || pr.kind === 7) {
-        // Spinning Cross / Heaven Sword
-        g.save(); g.translate(sx, sy); g.rotate(frame * 0.34);
-        g.fillStyle = pr.kind === 7 ? "#fde047" : "#38bdf8";
-        g.fillRect(-3, -pr.r, 6, pr.r * 2);
-        g.fillRect(-pr.r * 0.75, -3, pr.r * 1.5, 6);
-        g.fillStyle = "#ffffff"; g.fillRect(-2, -2, 4, 4);
-        g.restore();
+        const cSp = useAtlas ? VS_ATLAS.sprites[pr.kind === 7 ? "evo_cross" : "wpn_cross"] : null;
+        if (cSp) {
+          const sz = pr.kind === 7 ? 32 : 26;
+          g.fillStyle = pr.kind === 7 ? "rgba(250, 204, 21, 0.24)" : "rgba(56, 189, 248, 0.2)";
+          g.beginPath(); g.arc(sx, sy, sz * 0.56, 0, Math.PI * 2); g.fill();
+          g.save(); g.translate(sx, sy); g.rotate(frame * 0.34);
+          g.drawImage(cSp, -sz / 2, -sz / 2, sz, sz);
+          g.restore();
+        } else {
+          g.save(); g.translate(sx, sy); g.rotate(frame * 0.34);
+          g.fillStyle = pr.kind === 7 ? "#fde047" : "#38bdf8";
+          g.fillRect(-3, -pr.r, 6, pr.r * 2);
+          g.fillRect(-pr.r * 0.75, -3, pr.r * 1.5, 6);
+          g.fillStyle = "#ffffff"; g.fillRect(-2, -2, 4, 4);
+          g.restore();
+        }
       } else if (pr.kind === 8 || pr.kind === 9) {
-        // Fireball / Hellfire Meteor
-        g.fillStyle = pr.kind === 9 ? "rgba(239, 68, 68, 0.36)" : "rgba(249, 115, 22, 0.35)";
-        g.beginPath(); g.arc(sx, sy, pr.r * 1.35, 0, Math.PI * 2); g.fill();
-        g.fillStyle = pr.kind === 9 ? "#ef4444" : "#f97316";
-        g.beginPath(); g.arc(sx, sy, pr.r, 0, Math.PI * 2); g.fill();
-        g.fillStyle = "#fef08a";
-        g.beginPath(); g.arc(sx, sy, pr.r * 0.45, 0, Math.PI * 2); g.fill();
+        const fSp = useAtlas ? VS_ATLAS.sprites[pr.kind === 9 ? "fx_flame" : "wpn_firewand"] : null;
+        if (fSp) {
+          const sz = pr.kind === 9 ? 32 : 26;
+          g.fillStyle = pr.kind === 9 ? "rgba(239, 68, 68, 0.32)" : "rgba(249, 115, 22, 0.28)";
+          g.beginPath(); g.arc(sx, sy, sz * 0.58, 0, Math.PI * 2); g.fill();
+          g.save(); g.translate(sx, sy); g.rotate(Math.atan2(pr.vy, pr.vx) + Math.PI * 0.25);
+          g.drawImage(fSp, -sz / 2, -sz / 2, sz, sz);
+          g.restore();
+        } else {
+          g.fillStyle = pr.kind === 9 ? "rgba(239, 68, 68, 0.36)" : "rgba(249, 115, 22, 0.35)";
+          g.beginPath(); g.arc(sx, sy, pr.r * 1.35, 0, Math.PI * 2); g.fill();
+          g.fillStyle = pr.kind === 9 ? "#ef4444" : "#f97316";
+          g.beginPath(); g.arc(sx, sy, pr.r, 0, Math.PI * 2); g.fill();
+          g.fillStyle = "#fef08a";
+          g.beginPath(); g.arc(sx, sy, pr.r * 0.45, 0, Math.PI * 2); g.fill();
+        }
       }
     }
 
@@ -2492,12 +2850,8 @@ function mountVampireVs(container, ctx) {
       }
     }
 
-    // 12. Map Atmosphere Vignette
-    const vig = g.createRadialGradient(W / 2, H / 2, H * 0.24, W / 2, H / 2, W * 0.72);
-    vig.addColorStop(0, "rgba(0,0,0,0)");
-    vig.addColorStop(1, freezeTimer > 0 ? "rgba(8, 51, 68, 0.45)" : mDef.id === "bloodmoon" ? "rgba(69, 10, 10, 0.48)" : "rgba(5, 3, 12, 0.56)");
-    g.fillStyle = vig;
-    g.fillRect(0, 0, W, H);
+    // 12. Cached Map Atmosphere Vignette
+    g.drawImage(getVsVignette(mDef.id, freezeTimer > 0), 0, 0);
   }
 
   function loop(ts) {
@@ -2601,6 +2955,12 @@ function mountVampireVs(container, ctx) {
   };
 
   renderStartModal();
+  ensureVsAtlas(() => {
+    if (destroyed) return;
+    if (state === "start") renderStartModal();
+    else if (state === "levelup") renderLevelUpModal();
+    updateHud();
+  });
   ctx.setHint("选择战场与幸存者角色，或切到圣殿页签使用金币升级永久属性，点击开战！");
   ctx.setStatus("准备出战");
   lastTs = performance.now();
@@ -2698,6 +3058,7 @@ function mountVampireVs(container, ctx) {
       }
     },
     destroy() {
+      destroyed = true;
       cancelAnimationFrame(rafId);
       stopBgm();
       clearChestTimers();
