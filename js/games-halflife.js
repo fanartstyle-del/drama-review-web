@@ -30,7 +30,7 @@ function mountHalfLifeMod(container, ctx) {
   iframe.style.border = "1px solid rgba(249, 115, 22, 0.35)";
   iframe.style.borderRadius = "10px";
   iframe.style.background = "#06080c";
-  iframe.src = "./halflife-runner.html?v=8.11";
+  iframe.src = "./halflife-runner.html?v=8.12";
   iframe.addEventListener("load", () => {
     try {
       iframe.focus();
@@ -66,7 +66,7 @@ function mountHalfLifeMod(container, ctx) {
 
   return {
     reset() {
-      iframe.src = `./halflife-runner.html?v=8.11&t=${Date.now()}`;
+      iframe.src = `./halflife-runner.html?v=8.12&t=${Date.now()}`;
     },
     destroy() {
       iframe.src = "about:blank";

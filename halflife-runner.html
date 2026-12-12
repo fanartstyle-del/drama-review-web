@@ -430,8 +430,8 @@
 </div>
 
 <script type="module">
-import { Xash3D } from "./assets/halflife/xash/index.js?v=8.8";
-import { unzipSync, zipSync } from "./assets/halflife/fflate.esm.js?v=8.8";
+import { Xash3D } from "./assets/halflife/xash/index.js?v=8.12";
+import { unzipSync, zipSync } from "./assets/halflife/fflate.esm.js?v=8.12";
 
 const canvas = document.getElementById("xash-canvas");
 const statusPill = document.getElementById("status-pill");
@@ -630,18 +630,35 @@ async function loadStarterAssets() {
     "valve/gfx.wad",
     "valve/blackmesa_cc0.wad",
     "valve/gfx/palette.lmp",
+    "valve/gfx/env/blackbk.tga",
+    "valve/gfx/env/blackdn.tga",
+    "valve/gfx/env/blackft.tga",
+    "valve/gfx/env/blacklf.tga",
+    "valve/gfx/env/blackrt.tga",
+    "valve/gfx/env/blackup.tga",
+    "valve/overviews/mod_sandbox.txt",
+    "valve/overviews/bm_corridor.txt",
     "valve/sprites/hud.txt",
     "valve/sprites/hud_dev.spr",
+    "valve/sprites/muz1.spr",
+    "valve/sprites/laserbeam.spr",
+    "valve/sprites/zerogxplode.spr",
+    "valve/sprites/WXplo1.spr",
+    "valve/sprites/steam1.spr",
+    "valve/sprites/bubble.spr",
+    "valve/sprites/bloodspray.spr",
+    "valve/sprites/blood.spr",
+    "valve/sprites/explode1.spr",
     "valve/maps/mod_sandbox.bsp",
     "valve/maps/bm_corridor.bsp"
   ];
   const [extrasBuf, ...starterBufs] = await Promise.all([
-    fetch("./assets/halflife/xash/extras.pk3?v=8.11").then((r) => {
+    fetch("./assets/halflife/xash/extras.pk3?v=8.12").then((r) => {
       if (!r.ok) throw new Error(`HTTP ${r.status} extras.pk3`);
       return r.arrayBuffer();
     }),
     ...starterPaths.map((p) => {
-      const src = `./assets/halflife/starter_valve/${p.replace(/^valve\//, "")}?v=8.11`;
+      const src = `./assets/halflife/starter_valve/${p.replace(/^valve\//, "")}?v=8.12`;
       return fetch(src).then((r) => {
         if (!r.ok) throw new Error(`HTTP ${r.status} ${src}`);
         return r.arrayBuffer();
@@ -708,7 +725,7 @@ async function startXashEngine({ autoMap = "mod_sandbox", gameDir = activeGameDi
     "-height", String(targetH),
     "+hud_scale", "1.25",
     "+volume", "0.25",
-    "-console"
+    "+developer", "0"
   ];
   if (activeGameDir && activeGameDir !== "valve") {
     args.push("-game", activeGameDir);
@@ -727,21 +744,21 @@ async function startXashEngine({ autoMap = "mod_sandbox", gameDir = activeGameDi
     renderer: selectedRenderer === "webgl2" ? "gles3compat" : "soft",
     arguments: args,
     libraries: {
-      xash: `${base}/xash/xash.wasm?v=8.8`,
-      filesystem: `${base}/xash/filesystem_stdio.wasm?v=8.8`,
-      menu: `${base}/xash/libmenu.wasm?v=8.8`,
-      client: `${base}/hlsdk/client_emscripten_wasm32.wasm?v=8.8`,
-      server: `${base}/hlsdk/hl_emscripten_wasm32.wasm?v=8.8`,
+      xash: `${base}/xash/xash.wasm?v=8.12`,
+      filesystem: `${base}/xash/filesystem_stdio.wasm?v=8.12`,
+      menu: `${base}/xash/libmenu.wasm?v=8.12`,
+      client: `${base}/hlsdk/client_emscripten_wasm32.wasm?v=8.12`,
+      server: `${base}/hlsdk/hl_emscripten_wasm32.wasm?v=8.12`,
       render: {
-        gles3compat: `${base}/xash/libref_webgl2.wasm?v=8.8`,
-        gl4es: `${base}/xash/libref_webgl2.wasm?v=8.8`,
-        soft: `${base}/xash/libref_soft.wasm?v=8.8`
+        gles3compat: `${base}/xash/libref_webgl2.wasm?v=8.12`,
+        gl4es: `${base}/xash/libref_webgl2.wasm?v=8.12`,
+        soft: `${base}/xash/libref_soft.wasm?v=8.12`
       }
     },
     filesMap: {
-      "libvgui_support.wasm": `${base}/xash/libmenu.wasm?v=8.8`,
-      "dlls/bshift_emscripten_wasm32.wasm": `${base}/hlsdk/hl_emscripten_wasm32.wasm?v=8.8`,
-      "dlls/opfor_emscripten_wasm32.wasm": `${base}/hlsdk/hl_emscripten_wasm32.wasm?v=8.8`
+      "libvgui_support.wasm": `${base}/xash/libmenu.wasm?v=8.12`,
+      "dlls/bshift_emscripten_wasm32.wasm": `${base}/hlsdk/hl_emscripten_wasm32.wasm?v=8.12`,
+      "dlls/opfor_emscripten_wasm32.wasm": `${base}/hlsdk/hl_emscripten_wasm32.wasm?v=8.12`
     },
     module: {
       print: (txt) => addLog(txt, "info"),
@@ -835,6 +852,31 @@ async function applyMountedFiles(entries, sourceLabel) {
     bootOverlay.hidden = true;
     addLog(`[Mount] 未在 ${sourceLabel} 中识别到有效游戏资产`, "warn");
     return;
+  }
+  // Prevent starter sandbox loose files (gfx.wad, hud.txt, liblist.gam, etc.) from shadowing user's retail Steam valve/pak0.pak
+  const lowerKeys = Array.from(fileMap.keys()).map((k) => k.toLowerCase());
+  const hasRetailValve = lowerKeys.some(
+    (k) => k === "valve/pak0.pak" || k === "valve/halflife.wad" || k === "valve/liblist.gam"
+  );
+  if (hasRetailValve) {
+    const starterShadowPrefixes = [
+      "valve/liblist.gam",
+      "valve/valve.rc",
+      "valve/autoexec.cfg",
+      "valve/default.cfg",
+      "valve/skill.cfg",
+      "valve/delta.lst",
+      "valve/gfx.wad",
+      "valve/gfx/palette.lmp",
+      "valve/sprites/"
+    ];
+    for (const existingKey of Array.from(vfsFileMap.keys())) {
+      const lk = existingKey.toLowerCase();
+      if (starterShadowPrefixes.some((p) => lk === p || (p.endsWith("/") && lk.startsWith(p)))) {
+        vfsFileMap.delete(existingKey);
+      }
+    }
+    addLog("[Mount] 检测到完整 valve/pak0 资产，已自动清理沙盒占位散文件以防止遮蔽原版贴图与 HUD。", "sys");
   }
   for (const [rel, bytes] of fileMap.entries()) {
     vfsFileMap.set(rel, bytes);
@@ -1120,7 +1162,9 @@ window.__HL_WORKBENCH__ = {
   }),
   exec: (cmd) => runConsoleCmd(cmd),
   getLogs: () => logHistory.slice(-120),
-  injectFile: (name, bytes) => hotInjectFiles([{ name, bytes }])
+  injectFile: (name, bytes) => hotInjectFiles([{ name, bytes }]),
+  mountEntries: (entries, label = "测试目录") => applyMountedFiles(entries, label),
+  hasVfsFile: (rel) => vfsFileMap.has(rel)
 };
 
 // Boot sequence

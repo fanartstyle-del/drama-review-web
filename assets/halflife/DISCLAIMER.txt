@@ -22,8 +22,8 @@ Valve 商业原版游戏文件（如原版 pak0.pak、halflife.wad、原版剧�
 内置仅包含一套 100% 开源零专有版权的测试沙盒（starter_valve/，包含基于 Poly Haven
 CC0 实拍材质与 Freedoom BSD-3-Clause 科幻材质编制的 blackmesa_cc0.wad 贴图库，
 以及演示地图 mod_sandbox.bsp / bm_corridor.bsp），用于验证引擎启动、光照渲染与 Mod 调试。
-通过顶部「挂载本地目录 / 导入本地 .zip」功能，加载您本人合法拥有的 Steam
-正版 Half-Life 客户端文件；所有本地资产均仅在您自己的浏览器内存虚拟文件系统
+如需调试完整半条命关卡或依赖原版资源的 Mod，请用户通过顶部「挂载本地目录 / 导入本地 .zip」
+功能，加载您本人合法拥有的 Steam 正版 Half-Life 客户端文件；所有本地资产均仅在您自己的浏览器内存虚拟文件系统
 （Emscripten FS / IndexedDB）中即时解析运行，绝不上传至任何服务器。
 
 4. 开源组件许可致谢（Open-Source Acknowledgments）

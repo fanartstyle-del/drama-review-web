@@ -189,7 +189,8 @@
     </select>
   </div>
   <div class="bar-group">
-    <button type="button" id="btn-load-mod" class="qk-btn" title="挂载自定义 Quake .pak / .pk3 / .bsp Mod 文件">📂 挂载 Mod</button>
+    <button type="button" id="btn-load-mod" class="qk-btn" title="挂载自定义 Quake .pak / .pk3 / .bsp Mod 文件（写入本地缓存并自动生效）">📂 挂载 Mod</button>
+    <button type="button" id="btn-clear-mod" class="qk-btn" hidden title="清空已挂载的自定义 Mod 缓存">🗑️ 清空 Mod</button>
     <a href="./assets/librequake/LICENSE.txt" target="_blank" rel="noopener" class="qk-btn" style="text-decoration:none;">📜 BSD开源许可</a>
     <button type="button" id="btn-fullscreen" class="qk-btn" title="全屏战斗">⛶ 全屏</button>
   </div>
@@ -278,12 +279,12 @@
   window.Module = {
     canvas,
     files: {
-      "id1/pak0.pk3": "./assets/librequake/id1/pak0.pk3?v=8.9",
+      "id1/pak0.pk3": "./assets/librequake/id1/pak0.pk3?v=8.12",
       "id1/quake.rc": str2ab("exec autoexec.cfg\n"),
       "id1/autoexec.cfg": str2ab(autoexecLines)
     },
     arguments: ["-quake", "-nohome", "+exec", "autoexec.cfg"],
-    locateFile: (path) => `./assets/librequake/${path}?v=8.9`,
+    locateFile: (path) => `./assets/librequake/${path}?v=8.12`,
     print: (txt) => {
       const line = String(txt || "");
       logs.push(line);
@@ -364,23 +365,52 @@
   });
   canvas.addEventListener("click", () => canvas.focus());
 
-  // Custom Mod loader
+  // Custom Mod loader via FTEQW CacheStorage ('user' cache, key '/_/<path>')
   const pickerMod = document.getElementById("picker-mod");
+  const btnClearMod = document.getElementById("btn-clear-mod");
+
+  async function refreshModClearBtn() {
+    try {
+      if (!("caches" in window)) return;
+      const cache = await caches.open("user");
+      const keys = await cache.keys();
+      btnClearMod.hidden = !keys.some((r) => r.url.includes("/_/id1/"));
+    } catch (_e) {}
+  }
+  refreshModClearBtn();
+
+  btnClearMod.addEventListener("click", async () => {
+    try {
+      if ("caches" in window) await caches.delete("user");
+      reloadWith(selectedMap, selectedStyle);
+    } catch (_e) {}
+  });
+
   document.getElementById("btn-load-mod").addEventListener("click", () => pickerMod.click());
   pickerMod.addEventListener("change", async () => {
     const files = Array.from(pickerMod.files || []);
     if (!files.length) return;
     try {
+      if (!("caches" in window)) throw new Error("当前浏览器环境不支持 CacheStorage 持久化挂载");
+      const cache = await caches.open("user");
+      let firstBsp = "";
       for (const f of files) {
         const ab = await f.arrayBuffer();
         const lower = f.name.toLowerCase();
         const target = lower.endsWith(".bsp") ? `id1/maps/${f.name}` : `id1/${f.name}`;
-        window.Module.files[target] = ab;
+        if (lower.endsWith(".bsp") && !firstBsp) {
+          firstBsp = f.name.replace(/\.bsp$/i, "");
+        }
+        await cache.put(
+          new Request(`${window.location.origin}/_/${target}`),
+          new Response(ab, { headers: { "Content-Type": "application/octet-stream" } })
+        );
       }
-      statusPill.textContent = `🧩 已装载 ${files.length} 个 Mod 文件（可切换关卡测试）`;
+      statusPill.textContent = `🧩 已写入 ${files.length} 个 Mod 文件，正在重启引擎生效...`;
       statusPill.className = "status-pill ok";
+      reloadWith(firstBsp || mapSelect.value, styleSelect.value);
     } catch (err) {
-      statusPill.textContent = `❌ Mod 读取失败: ${err.message}`;
+      statusPill.textContent = `❌ Mod 挂载失败: ${err.message}`;
       statusPill.className = "status-pill err";
     }
     pickerMod.value = "";
@@ -399,7 +429,7 @@
 
   // Inject ftewebgl.js strictly AFTER window.Module is ready
   const script = document.createElement("script");
-  script.src = "./assets/librequake/ftewebgl.js?v=8.9";
+  script.src = "./assets/librequake/ftewebgl.js?v=8.12";
   script.async = true;
   script.onerror = () => {
     statusPill.textContent = "❌ 引擎脚本下载失败";

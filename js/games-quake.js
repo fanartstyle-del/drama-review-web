@@ -30,7 +30,7 @@ function mountLibreQuake(container, ctx) {
   iframe.style.border = "1px solid rgba(217, 119, 6, 0.4)";
   iframe.style.borderRadius = "10px";
   iframe.style.background = "#09080c";
-  iframe.src = "./quake-runner.html?v=8.9";
+  iframe.src = "./quake-runner.html?v=8.12";
   iframe.addEventListener("load", () => {
     try {
       iframe.focus();
@@ -47,7 +47,7 @@ function mountLibreQuake(container, ctx) {
 
   return {
     reset() {
-      iframe.src = `./quake-runner.html?v=8.9&t=${Date.now()}`;
+      iframe.src = `./quake-runner.html?v=8.12&t=${Date.now()}`;
     },
     destroy() {
       iframe.src = "about:blank";
