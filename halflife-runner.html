@@ -420,7 +420,7 @@
       <li><strong>版权与商标归属</strong>：<em>Half-Life®</em>、<em>GoldSrc®</em> 及其相关商标与原版商业内容版权均归 <strong>Valve Corporation（维尔福公司）</strong> 所有。</li>
       <li><strong>零专有资产托管承诺</strong>：本站仓库与服务器<strong>未存储、未分发任何 Valve 商业原版文件</strong>（无原版 <code>pak0.pak</code>、<code>halflife.wad</code>、原版剧情关卡或模型贴图）。默认内置的是 100% 原创零版权工业风测试材质包（<code>blackmesa_cc0.wad</code>）与双演示关卡（<code>mod_sandbox.bsp</code> / <code>bm_corridor.bsp</code>）。</li>
       <li><strong>本地资产隐私运行</strong>：通过顶部「📂 挂载本地目录 / 📦 导入 .zip / 🧩 热注入 Mod」加载的您本人合法持有的 Steam 正版客户端或自研 Mod 文件，全部直接读取至您浏览器的 <strong>Emscripten 内存虚拟文件系统 (/rodir/)</strong> 中，绝不上传至任何远端服务器。</li>
-      <li><strong>开源技术栈致谢</strong>：引擎核心基于开源 <strong>Xash3D FWGS</strong>（GPL-3.0 / JS 包装器 MIT），客户端/服务端逻辑库基于 Valve 开源 <strong>Half-Life 1 SDK (hlsdk-portable)</strong>，本地压缩包解析基于 <strong>fflate</strong>（MIT）。</li>
+      <li><strong>开源技术与材质致谢</strong>：引擎基于开源 <strong>Xash3D FWGS</strong>（GPL-3.0 / JS 包装器 MIT），逻辑库基于 <strong>Half-Life 1 SDK (hlsdk-portable)</strong>，解压基于 <strong>fflate</strong>（MIT）；内置实拍工业贴图源自 <strong>Poly Haven</strong>（CC0 Public Domain），科幻端机/防爆门/补给箱贴图源自 <strong>Freedoom</strong>（BSD-3-Clause）。</li>
     </ul>
     <div class="modal-actions">
       <a href="./assets/halflife/DISCLAIMER.txt" target="_blank" rel="noopener" class="hl-btn" style="text-decoration:none;">查看纯文本声明</a>
@@ -636,12 +636,12 @@ async function loadStarterAssets() {
     "valve/maps/bm_corridor.bsp"
   ];
   const [extrasBuf, ...starterBufs] = await Promise.all([
-    fetch("./assets/halflife/xash/extras.pk3?v=8.10").then((r) => {
+    fetch("./assets/halflife/xash/extras.pk3?v=8.11").then((r) => {
       if (!r.ok) throw new Error(`HTTP ${r.status} extras.pk3`);
       return r.arrayBuffer();
     }),
     ...starterPaths.map((p) => {
-      const src = `./assets/halflife/starter_valve/${p.replace(/^valve\//, "")}?v=8.10`;
+      const src = `./assets/halflife/starter_valve/${p.replace(/^valve\//, "")}?v=8.11`;
       return fetch(src).then((r) => {
         if (!r.ok) throw new Error(`HTTP ${r.status} ${src}`);
         return r.arrayBuffer();
