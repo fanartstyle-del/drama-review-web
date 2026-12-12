@@ -46,7 +46,7 @@
 
   defaultControls = bkcore.Utils.isTouchDevice() ? 1 : 0;
 
-  s = [['controlType', ['键盘 (方向键/AD)', '触屏操控', '体感控制器', '游戏手柄'], defaultControls, defaultControls, '操控方式: '], ['quality', ['低画质', '中画质', '高画质', '超高画质'], 2, 2, '画质等级: '], ['hud', ['关闭', '开启'], 1, 1, '仪表盘: '], ['godmode', ['关闭', '开启'], 0, 1, '无敌模式: ']];
+  s = [['controlType', ['键盘 (方向键/AD)', '触屏操控', '体感控制器', '游戏手柄'], defaultControls, defaultControls, '操控方式: '], ['quality', ['低画质', '中画质', '高画质', '超高画质'], 1, 1, '画质等级: '], ['hud', ['关闭', '开启'], 1, 1, '仪表盘: '], ['godmode', ['关闭', '开启'], 0, 1, '无敌模式: ']];
 
   _fn = function(a) {
     var e, f, _ref;

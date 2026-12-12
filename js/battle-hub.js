@@ -7,15 +7,15 @@ import {
 import { sfx } from "./battle-sfx.js?v=8.9";
 import { createBattleNet } from "./battle-net.js?v=8.9";
 import { createBattleSocial } from "./battle-social.js?v=8.9";
-import { SOLO_GAMES } from "./games-solo.js?v=8.9";
+import { SOLO_GAMES } from "./games-solo.js?v=11.1";
 import { MP_GAMES } from "./games-mp.js?v=8.9";
 import { GAMES_3D } from "./games-3d.js?v=8.9";
 import { GAMES_PIXEL } from "./games-pixel.js?v=8.9";
-import { GAMES_DOOM } from "./games-doom.js?v=10.4";
+import { GAMES_DOOM } from "./games-doom.js?v=11.1";
 import { VAMPIRE_GAMES } from "./games-vampire.js?v=8.9";
 import { OPENTTD_GAMES } from "./games-openttd.js?v=8.9";
 import { QUAKE_GAMES } from "./games-quake.js?v=10.2";
-import { GITHUB_TOP10_GAMES } from "./games-github.js?v=11.0";
+import { GITHUB_TOP10_GAMES } from "./games-github.js?v=11.1";
 
 const BEST_KEY_PREFIX = "drama_battle_best_v1_";
 const CHAT_PREFS_KEY = "drama_battle_chat_prefs_v1";
@@ -139,6 +139,8 @@ let pkState = { meScore: 0, meOver: false, oppScore: 0, oppOver: false, oppStatu
 let lastPkSentAt = 0;
 let lastPkSentScore = -1;
 let lastPkSentOver = false;
+let lastPresenceSig = "";
+let lastPresenceData = null;
 
 // Screen DOM
 const lockScreenEl = document.getElementById("battle-lock-screen");
@@ -691,17 +693,29 @@ function renderLobby() {
 }
 
 function renderPresence(pres) {
+  lastPresenceData = pres;
   const users = pres?.users || [];
   const rooms = pres?.rooms || [];
-  const roomsMap = new Map(rooms.map((r) => [r.code, r]));
   const count = pres?.onlineCount || users.length || 1;
+  const inStage = !!(lobbyViewEl && lobbyViewEl.hidden);
+  const sig = [
+    count,
+    inStage ? "S" : "L",
+    socialModalEl?.hidden ? "0" : "1",
+    users.map((u) => `${u.id}:${u.nick}:${u.gameId}:${u.roomId}`).join("|"),
+    rooms.map((r) => `${r.code}:${r.status}:${(r.players || []).length}:${r.maxPlayers}`).join("|")
+  ].join("::");
+  if (sig === lastPresenceSig) return;
+  lastPresenceSig = sig;
+
+  const roomsMap = new Map(rooms.map((r) => [r.code, r]));
   onlineCountEl.textContent = `虚拟局域网在线 ${count} 人`;
   mpUsersCountEl.textContent = String(count);
 
   const me = net?.getMe();
 
-  // Lobby live status strip (shows username, game & room + 1-click join)
-  if (lobbyOnlineListEl) {
+  // Lobby live status strip (skip rebuilding hidden lobby DOM during gameplay)
+  if (lobbyOnlineListEl && !inStage) {
     lobbyOnlineListEl.innerHTML = "";
     for (const u of users) {
       const chip = document.createElement("div");
@@ -726,46 +740,50 @@ function renderPresence(pres) {
   }
 
   // Stage right-hand online players list
-  mpOnlineUsersEl.innerHTML = "";
-  for (const u of users) {
-    const isMe = me && u.id === me.id;
-    const roomObj = u.roomId ? roomsMap.get(u.roomId) : null;
-    const canJoin = !isMe && roomObj && (roomObj.players?.length || 0) < roomObj.maxPlayers;
-    const row = document.createElement("div");
-    row.className = "mp-user-row";
-    row.innerHTML = `
-      <div class="mp-user-meta">
-        <span>${escHtml(u.avatar)} <b>${escHtml(u.nick)}</b>${isMe ? " (我)" : ""}</span>
-        <span class="mp-user-sub">${escHtml(describeUserLoc(u, roomsMap))}</span>
-      </div>
-    `;
-    if (canJoin) {
-      const jb = document.createElement("button");
-      jb.type = "button";
-      jb.className = "mini-join-btn";
-      jb.textContent = "加入";
-      jb.onclick = () => quickJumpToRoom(roomObj.code, roomObj.gameId);
-      row.appendChild(jb);
+  if (!inStage || !stageViewEl?.classList.contains("is-solo-wide")) {
+    mpOnlineUsersEl.innerHTML = "";
+    for (const u of users) {
+      const isMe = me && u.id === me.id;
+      const roomObj = u.roomId ? roomsMap.get(u.roomId) : null;
+      const canJoin = !isMe && roomObj && (roomObj.players?.length || 0) < roomObj.maxPlayers;
+      const row = document.createElement("div");
+      row.className = "mp-user-row";
+      row.innerHTML = `
+        <div class="mp-user-meta">
+          <span>${escHtml(u.avatar)} <b>${escHtml(u.nick)}</b>${isMe ? " (我)" : ""}</span>
+          <span class="mp-user-sub">${escHtml(describeUserLoc(u, roomsMap))}</span>
+        </div>
+      `;
+      if (canJoin) {
+        const jb = document.createElement("button");
+        jb.type = "button";
+        jb.className = "mini-join-btn";
+        jb.textContent = "加入";
+        jb.onclick = () => quickJumpToRoom(roomObj.code, roomObj.gameId);
+        row.appendChild(jb);
+      }
+      mpOnlineUsersEl.appendChild(row);
     }
-    mpOnlineUsersEl.appendChild(row);
   }
 
-  // Lobby open rooms bar
-  const openRooms = rooms.filter((r) => (r.players?.length || 0) < r.maxPlayers);
-  if (openRooms.length > 0) {
-    openRoomsBarEl.hidden = false;
-    openRoomsListEl.innerHTML = "";
-    for (const rm of openRooms) {
-      const g = GAMES_CATALOG.find((x) => x.id === rm.gameId);
-      const chip = document.createElement("button");
-      chip.type = "button";
-      chip.className = "or-chip";
-      chip.textContent = `${g?.icon || "🎮"} ${g?.name || rm.gameId} · 房号 ${rm.code} (${rm.players.length}/${rm.maxPlayers}) 点击空降加入`;
-      chip.onclick = () => quickJumpToRoom(rm.code, rm.gameId);
-      openRoomsListEl.appendChild(chip);
+  // Lobby open rooms bar (skip rebuilding while hidden in gameplay stage)
+  if (!inStage) {
+    const openRooms = rooms.filter((r) => (r.players?.length || 0) < r.maxPlayers);
+    if (openRooms.length > 0) {
+      openRoomsBarEl.hidden = false;
+      openRoomsListEl.innerHTML = "";
+      for (const rm of openRooms) {
+        const g = GAMES_CATALOG.find((x) => x.id === rm.gameId);
+        const chip = document.createElement("button");
+        chip.type = "button";
+        chip.className = "or-chip";
+        chip.textContent = `${g?.icon || "🎮"} ${g?.name || rm.gameId} · 房号 ${rm.code} (${rm.players.length}/${rm.maxPlayers}) 点击空降加入`;
+        chip.onclick = () => quickJumpToRoom(rm.code, rm.gameId);
+        openRoomsListEl.appendChild(chip);
+      }
+    } else {
+      openRoomsBarEl.hidden = true;
     }
-  } else {
-    openRoomsBarEl.hidden = true;
   }
 
   if (!socialModalEl.hidden) renderSocialModal();
@@ -818,6 +836,7 @@ async function openGame(gameId) {
   currentGameId = gameId;
   lobbyViewEl.hidden = true;
   stageViewEl.hidden = false;
+  stageViewEl.classList.toggle("is-solo-wide", !meta.mp);
   btnLobbyBackEl.hidden = false;
   stageTitleEl.textContent = `${meta.icon} ${meta.name}`;
   stageBestEl.textContent = `最高分 ${getBestScore(gameId)}`;
@@ -860,11 +879,14 @@ function backToLobby() {
   destroyActiveGame();
   currentGameId = "";
   stageViewEl.hidden = true;
+  stageViewEl.classList.remove("is-solo-wide");
   lobbyViewEl.hidden = false;
   btnLobbyBackEl.hidden = true;
   if (stageVsBarEl) stageVsBarEl.hidden = true;
   if (waitingOverlayEl) waitingOverlayEl.hidden = true;
   net?.updateProfile({ gameId: "" });
+  lastPresenceSig = "";
+  if (lastPresenceData) renderPresence(lastPresenceData);
   renderLobby();
 }
 
@@ -1451,6 +1473,13 @@ async function startOrRestartRoom() {
 
 btnLobbyBackEl.onclick = backToLobby;
 document.getElementById("btn-stage-lobby").onclick = backToLobby;
+document.getElementById("btn-stage-wide")?.addEventListener("click", () => {
+  const isWide = stageViewEl.classList.toggle("is-solo-wide");
+  if (!isWide) {
+    lastPresenceSig = "";
+    if (lastPresenceData) renderPresence(lastPresenceData);
+  }
+});
 document.getElementById("btn-stage-restart").onclick = () => {
   const room = net?.getRoom();
   const me = net?.getMe();

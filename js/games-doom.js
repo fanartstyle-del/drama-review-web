@@ -74,7 +74,7 @@ function mountCrispyDoom(container, ctx, mode, hintText) {
   iframe.style.border = "1px solid rgba(148, 163, 184, 0.25)";
   iframe.style.borderRadius = "10px";
   iframe.style.background = "#05070c";
-  iframe.src = `./doom-runner.html?mode=${encodeURIComponent(mode)}&v=10.4`;
+  iframe.src = `./doom-runner.html?mode=${encodeURIComponent(mode)}&v=11.1`;
   iframe.addEventListener("load", () => {
     try {
       iframe.focus();
@@ -126,7 +126,7 @@ function mountCrispyDoom(container, ctx, mode, hintText) {
   return {
     reset() {
       activeSeed = "";
-      iframe.src = `./doom-runner.html?mode=${encodeURIComponent(mode)}&v=10.4&r=${Date.now()}`;
+      iframe.src = `./doom-runner.html?mode=${encodeURIComponent(mode)}&v=11.1&r=${Date.now()}`;
     },
     onNetStart(seed, players = [], myIdx = 0) {
       activeSeed = String(seed || Date.now());
@@ -136,10 +136,10 @@ function mountCrispyDoom(container, ctx, mode, hintText) {
       const count = Math.min(4, Math.max(2, (players || []).length || 2));
 
       if (mySlot === 0) {
-        iframe.src = `./doom-runner.html?mode=${encodeURIComponent(mode)}&net=host&players=${count}&dm=${doomDm ? 1 : 0}&seed=${encodeURIComponent(activeSeed)}&v=10.4&r=${Date.now()}`;
+        iframe.src = `./doom-runner.html?mode=${encodeURIComponent(mode)}&net=host&players=${count}&dm=${doomDm ? 1 : 0}&seed=${encodeURIComponent(activeSeed)}&v=11.1&r=${Date.now()}`;
         ctx.setStatus(doomDm ? "💀 同图死斗主机 · 房主开服" : "🤝 同图合作主机 · 房主开服");
       } else {
-        iframe.src = `./doom-runner.html?mode=${encodeURIComponent(mode)}&net=guest&players=${count}&dm=${doomDm ? 1 : 0}&seed=${encodeURIComponent(activeSeed)}&v=10.4&r=${Date.now()}`;
+        iframe.src = `./doom-runner.html?mode=${encodeURIComponent(mode)}&net=guest&players=${count}&dm=${doomDm ? 1 : 0}&seed=${encodeURIComponent(activeSeed)}&v=11.1&r=${Date.now()}`;
         ctx.setStatus(doomDm ? "💀 同图死斗接入中..." : "🤝 同图合作接入中...");
       }
       ctx.setHint(

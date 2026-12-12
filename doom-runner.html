@@ -153,60 +153,63 @@
     position: absolute;
     pointer-events: none;
     overflow: hidden;
+    contain: strict;
     z-index: 6;
   }
   .crosshair-reticle {
     position: absolute;
     left: 50%;
     top: 42%;
-    transform: translate(-50%, -50%);
+    transform: translate3d(-50%, -50%, 0);
     width: 44px;
     height: 44px;
-    transition: transform 0.08s ease-out;
+    will-change: transform;
   }
   .crosshair-reticle svg {
     width: 100%;
     height: 100%;
     overflow: visible;
-    filter: drop-shadow(0 0 2px rgba(0, 0, 0, 0.92));
+    transition: transform 0.08s ease-out;
   }
   .crosshair-reticle .ch-line {
     stroke: #4ade80;
-    stroke-width: 2;
+    stroke-width: 2.2;
     stroke-linecap: round;
     transition: stroke 0.08s ease, transform 0.08s ease;
   }
   .crosshair-reticle .ch-dot {
     fill: #bbf7d0;
+    stroke: rgba(0, 0, 0, 0.85);
+    stroke-width: 1;
     transition: fill 0.08s ease, r 0.08s ease;
   }
   .crosshair-reticle .ch-bracket {
-    stroke: rgba(56, 189, 248, 0.65);
-    stroke-width: 1.8;
+    stroke: rgba(56, 189, 248, 0.85);
+    stroke-width: 2;
     fill: none;
     stroke-linecap: round;
     transition: stroke 0.08s ease, transform 0.08s ease, opacity 0.08s ease;
-    opacity: 0.72;
+    opacity: 0.82;
   }
   .crosshair-reticle.locked .ch-line { stroke: #ff4d4f; }
   .crosshair-reticle.locked .ch-dot { fill: #fff1f2; }
   .crosshair-reticle.locked .ch-bracket {
     stroke: #fb7185;
     opacity: 1;
-    filter: drop-shadow(0 0 5px rgba(244, 63, 94, 0.85));
   }
   .crosshair-reticle.locked .b-tl { transform: translate(3px, 3px); }
   .crosshair-reticle.locked .b-tr { transform: translate(-3px, 3px); }
   .crosshair-reticle.locked .b-bl { transform: translate(3px, -3px); }
   .crosshair-reticle.locked .b-br { transform: translate(-3px, -3px); }
-  .crosshair-reticle.firing {
-    transform: translate(-50%, -50%) scale(1.26);
+  .crosshair-reticle.firing svg {
+    transform: scale(1.26);
   }
   .lock-hud {
     position: absolute;
     left: 50%;
     top: calc(42% + 26px);
-    transform: translateX(-50%);
+    transform: translate3d(-50%, 0, 0);
+    will-change: transform;
     background: rgba(15, 23, 42, 0.86);
     border: 1px solid rgba(251, 113, 133, 0.72);
     border-radius: 999px;
@@ -243,6 +246,7 @@
     font-size: 10.5px;
     color: #94a3b8;
     font-variant-numeric: tabular-nums;
+    contain: layout style;
   }
   .mp-wait-banner {
     position: absolute;
@@ -864,6 +868,7 @@ let jumpMode = (() => {
 let selectedSkill = warpSkill;
 let rawMenuDismissed = false;
 let currentCenterYPct = 42.0;
+let overlayHeightPx = 400;
 let lastOverlayBox = "";
 let dragLookActive = false;
 let dragMoved = false;
@@ -875,6 +880,8 @@ let leftButtonHeld = false;
 let fireAnimTimer = 0;
 let lastWheelTime = 0;
 let heldPitchKeyDir = 0;
+let pendingLookDx = 0;
+let pendingLookDy = 0;
 let lastStatsSentAt = 0;
 
 function syncAimBtn() {
@@ -1070,6 +1077,8 @@ function releaseHeldVirtualKeys() {
     dispatchDoomKey("Control", "ControlRight", 17, "keyup");
   }
   heldPitchKeyDir = 0;
+  pendingLookDx = 0;
+  pendingLookDy = 0;
   dragLookActive = false;
 }
 
@@ -1193,7 +1202,8 @@ canvas.addEventListener("mousedown", (e) => {
 document.addEventListener("mousemove", (e) => {
   if (!engineRunning) return;
   if (document.pointerLockElement === canvas) {
-    pushLookDelta(e.movementX || 0, e.movementY || 0);
+    pendingLookDx += (e.movementX || 0);
+    pendingLookDy += (e.movementY || 0);
     return;
   }
   if (dragLookActive) {
@@ -1204,7 +1214,8 @@ document.addEventListener("mousemove", (e) => {
     if (Math.hypot(e.clientX - dragStartX, e.clientY - dragStartY) > 4) {
       dragMoved = true;
     }
-    pushLookDelta(dx, dy);
+    pendingLookDx += dx;
+    pendingLookDy += dy;
   }
 });
 
@@ -1253,6 +1264,7 @@ function syncOverlayBox() {
   const key = `${Math.round(cRect.left - wRect.left)},${Math.round(cRect.top - wRect.top)},${Math.round(cRect.width)},${Math.round(cRect.height)}`;
   if (key !== lastOverlayBox) {
     lastOverlayBox = key;
+    overlayHeightPx = cRect.height;
     crosshairLayer.style.left = `${cRect.left - wRect.left}px`;
     crosshairLayer.style.top = `${cRect.top - wRect.top}px`;
     crosshairLayer.style.width = `${cRect.width}px`;
@@ -1266,25 +1278,52 @@ window.addEventListener("resize", syncOverlayBox);
 document.addEventListener("fullscreenchange", () => setTimeout(syncOverlayBox, 50));
 
 function startHudLoop() {
+  let lastInLevel = null;
+  let lastDyPx = null;
+  let lastLocked = null;
+  let lastShowCh = null;
+  let lastLockText = "";
+  let lastLockHpPct = -1;
+  let lastLockVisible = null;
+  let lastPoseText = "";
+  let lastPoseUpdatedAt = 0;
+  let lastLevelHudText = "";
+  let lastCnHudShow = null;
+  let lastLauncherHidden = null;
+  let lastMpWaitText = null;
+
   function tick() {
     if (engineRunning && modRef) {
-      syncOverlayBox();
+      if (pendingLookDx !== 0 || pendingLookDy !== 0) {
+        const dx = pendingLookDx;
+        const dy = pendingLookDy;
+        pendingLookDx = 0;
+        pendingLookDy = 0;
+        pushLookDelta(dx, dy);
+      }
 
       if (heldPitchKeyDir !== 0) {
         pushLookDelta(0, heldPitchKeyDir * 5.5);
       }
 
       const inLevel = modRef._doom_is_in_level?.() === 1;
-      const curPlayers = modRef._doom_get_net_players?.() || 0;
+      const curPlayers = netMode ? (modRef._doom_get_net_players?.() || 0) : 1;
 
       if (netMode) {
         if (inLevel) {
-          mpWaitBanner.hidden = true;
+          if (lastMpWaitText !== "") {
+            mpWaitBanner.hidden = true;
+            lastMpWaitText = "";
+          }
         } else {
-          mpWaitBanner.hidden = false;
           const modeTxt = isDeathmatch ? "死斗 PK" : "合作闯关";
           const roleTxt = netMode === "host" ? "房主服务器已启动，等待好友同图加入" : "正在接入房主服务器";
-          mpWaitBanner.textContent = `🌐 ${roleTxt} (${Math.max(1, curPlayers)}/${netPlayersTarget} · ${modeTxt})...`;
+          const nextWait = `🌐 ${roleTxt} (${Math.max(1, curPlayers)}/${netPlayersTarget} · ${modeTxt})...`;
+          if (nextWait !== lastMpWaitText) {
+            mpWaitBanner.hidden = false;
+            mpWaitBanner.textContent = nextWait;
+            lastMpWaitText = nextWait;
+          }
         }
 
         const now = performance.now();
@@ -1302,60 +1341,115 @@ function startHudLoop() {
             }, "*");
           } catch {}
         }
-      } else {
+      } else if (lastMpWaitText !== "") {
         mpWaitBanner.hidden = true;
+        lastMpWaitText = "";
       }
 
       if (inLevel) {
+        if (lastInLevel !== true) {
+          lastInLevel = true;
+          crosshairLayer.hidden = false;
+          cnLauncher.hidden = true;
+          lastLauncherHidden = true;
+          syncOverlayBox();
+        }
+
         const yPct = Number(modRef._doom_get_view_center_y_pct?.() || 42);
         currentCenterYPct = Number.isFinite(yPct) && yPct > 20 && yPct < 80 ? yPct : 42;
+        const dyPx = Math.round((currentCenterYPct - 42) * 0.01 * overlayHeightPx);
         const locked = modRef._doom_get_aim_locked?.() === 1;
         const showCh = crosshairStyle !== "off";
 
-        crosshairLayer.hidden = false;
-        crosshairReticle.hidden = !showCh;
-        crosshairReticle.style.top = `${currentCenterYPct.toFixed(2)}%`;
-        crosshairReticle.classList.toggle("locked", locked);
+        if (showCh !== lastShowCh) {
+          crosshairReticle.hidden = !showCh;
+          lastShowCh = showCh;
+        }
+        if (dyPx !== lastDyPx) {
+          crosshairReticle.style.transform = `translate3d(-50%, calc(-50% + ${dyPx}px), 0)`;
+          lockHud.style.transform = `translate3d(-50%, ${dyPx}px, 0)`;
+          lastDyPx = dyPx;
+        }
+        if (locked !== lastLocked) {
+          crosshairReticle.classList.toggle("locked", locked);
+          lastLocked = locked;
+        }
 
-        if (locked && aimMode > 0 && showCh) {
+        const wantLockHud = !!(locked && aimMode > 0 && showCh);
+        if (wantLockHud) {
           const hp = modRef._doom_get_aim_hp?.() || 0;
           const maxHp = Math.max(1, modRef._doom_get_aim_max_hp?.() || hp || 1);
           const dist = modRef._doom_get_aim_dist?.() || 0;
           const meters = Math.max(1, Math.round(dist / 32));
           const hpPct = Math.max(0, Math.min(100, Math.round((hp * 100) / maxHp)));
-          lockHud.hidden = false;
-          lockHud.style.top = `calc(${currentCenterYPct.toFixed(2)}% + 26px)`;
-          lockText.textContent = `🎯 锁定 · 生命 ${hp} · ${meters}米`;
-          lockHpFill.style.width = `${hpPct}%`;
-        } else {
+          const nextLockText = `🎯 锁定 · 生命 ${hp} · ${meters}米`;
+          if (lastLockVisible !== true) {
+            lockHud.hidden = false;
+            lastLockVisible = true;
+          }
+          if (nextLockText !== lastLockText) {
+            lockText.textContent = nextLockText;
+            lastLockText = nextLockText;
+          }
+          if (hpPct !== lastLockHpPct) {
+            lockHpFill.style.width = `${hpPct}%`;
+            lastLockHpPct = hpPct;
+          }
+        } else if (lastLockVisible !== false) {
           lockHud.hidden = true;
+          lastLockVisible = false;
         }
 
-        const yaw = ((modRef._doom_get_view_yaw?.() || 0) / 10).toFixed(0);
-        const pitch = ((modRef._doom_get_view_pitch?.() || 0) / 10);
-        poseHud.hidden = false;
-        poseHud.textContent = `${netMode ? "玩家" + ((modRef._doom_get_console_player?.() || 0) + 1) + " · " : ""}水平 ${yaw}° | 俯仰 ${pitch >= 0 ? "+" : ""}${pitch.toFixed(1)}°`;
+        const nowPose = performance.now();
+        if (nowPose - lastPoseUpdatedAt >= 260) {
+          lastPoseUpdatedAt = nowPose;
+          const yaw = ((modRef._doom_get_view_yaw?.() || 0) / 10).toFixed(0);
+          const pitch = ((modRef._doom_get_view_pitch?.() || 0) / 10);
+          const nextPoseText = `${netMode ? "玩家" + ((modRef._doom_get_console_player?.() || 0) + 1) + " · " : ""}水平 ${yaw}° | 俯仰 ${pitch >= 0 ? "+" : ""}${pitch.toFixed(1)}°`;
+          if (nextPoseText !== lastPoseText) {
+            poseHud.hidden = false;
+            poseHud.textContent = nextPoseText;
+            lastPoseText = nextPoseText;
+          }
+        }
 
-        cnLauncher.hidden = true;
         if (cnHudEnabled) {
-          cnStbar.hidden = false;
+          if (lastCnHudShow !== true) {
+            cnStbar.hidden = false;
+            cnLevelHud.hidden = false;
+            lastCnHudShow = true;
+          }
           const maps = mode === "doom2" ? DOOM2_MAPS : DOOM1_MAPS;
           const mapLabel = maps[(warpMap >= 1 ? warpMap : 1) - 1] || (mode === "doom2" ? "第01关" : "E1M1 机库");
           const curHp = modRef._doom_get_player_hp?.() || 0;
           const curKills = modRef._doom_get_player_kills?.() || 0;
-          cnLevelHud.hidden = false;
-          cnLevelHud.textContent = `${mapLabel} · ${SKILL_NAMES[warpSkill] || "标准实战"} · 生命 ${curHp}% · 击杀 ${curKills}`;
-        } else {
+          const nextLevelHud = `${mapLabel} · ${SKILL_NAMES[warpSkill] || "标准实战"} · 生命 ${curHp}% · 击杀 ${curKills}`;
+          if (nextLevelHud !== lastLevelHudText) {
+            cnLevelHud.textContent = nextLevelHud;
+            lastLevelHudText = nextLevelHud;
+          }
+        } else if (lastCnHudShow !== false) {
           cnStbar.hidden = true;
           cnLevelHud.hidden = true;
+          lastCnHudShow = false;
         }
       } else {
-        crosshairLayer.hidden = true;
-        lockHud.hidden = true;
-        poseHud.hidden = true;
-        cnStbar.hidden = true;
-        cnLevelHud.hidden = true;
-        cnLauncher.hidden = !(!netMode && cnHudEnabled && !rawMenuDismissed && warpMap === 0);
+        if (lastInLevel !== false) {
+          lastInLevel = false;
+          crosshairLayer.hidden = true;
+          lockHud.hidden = true;
+          poseHud.hidden = true;
+          cnStbar.hidden = true;
+          cnLevelHud.hidden = true;
+          lastLockVisible = false;
+          lastCnHudShow = false;
+          lastPoseText = "";
+        }
+        const wantHidden = !(!netMode && cnHudEnabled && !rawMenuDismissed && warpMap === 0);
+        if (wantHidden !== lastLauncherHidden) {
+          cnLauncher.hidden = wantHidden;
+          lastLauncherHidden = wantHidden;
+        }
       }
     }
     requestAnimationFrame(tick);

@@ -30,8 +30,12 @@
     "Upload":"本地分享","Info":"说明","Reset":"重置","Size":"笔刷",
     "Wind":"风场","About":"关于","Browse Creations":"浏览创意"
   };
+  let rafPending = false;
   function tr(){
-    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, null);
+    rafPending = false;
+    const root = document.getElementById("ui");
+    if(!root) return;
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, null);
     let n;
     while((n = walker.nextNode())){
       const raw = n.nodeValue;
@@ -39,15 +43,21 @@
       const t = raw.trim();
       if(MAP[t]) n.nodeValue = raw.replace(t, MAP[t]);
     }
-    document.querySelectorAll("button, [title]").forEach((el)=>{
+    root.querySelectorAll("button, [title]").forEach((el)=>{
       const tit = (el.getAttribute("title")||"").trim();
       if(MAP[tit]) el.setAttribute("title", MAP[tit]);
     });
   }
-  const obs = new MutationObserver(()=>tr());
+  function scheduleTr(){
+    if(rafPending) return;
+    rafPending = true;
+    setTimeout(tr, 80);
+  }
+  const obs = new MutationObserver(scheduleTr);
   window.addEventListener("DOMContentLoaded", ()=>{
+    const uiEl = document.getElementById("ui") || document.body;
     tr();
-    obs.observe(document.body, {childList:true, subtree:true, characterData:true});
+    obs.observe(uiEl, {childList:true, subtree:true});
   });
 })();
 </script></body></html>

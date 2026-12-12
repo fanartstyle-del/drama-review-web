@@ -147,9 +147,12 @@ function mountSuika(container, ctx) {
     g.translate(x, y);
     g.scale(sx, sy);
 
-    // Subtle jelly outer luminescence
-    g.shadowColor = f.glow;
-    g.shadowBlur = Math.min(16, r * 0.35);
+    // Lightweight translucent outer aura (avoids costly CPU Gaussian shadowBlur)
+    g.beginPath();
+    g.arc(0, 0, r + Math.min(4, r * 0.1), 0, Math.PI * 2);
+    g.strokeStyle = f.glow;
+    g.lineWidth = Math.min(4, r * 0.12);
+    g.stroke();
 
     // Translucent radial jelly body
     const bodyGrad = g.createRadialGradient(-r * 0.32, -r * 0.32, r * 0.12, 0, 0, r);
@@ -162,7 +165,6 @@ function mountSuika(container, ctx) {
     g.fill();
 
     // Inner bright gelatin rim
-    g.shadowBlur = 0;
     g.lineWidth = Math.max(1.5, Math.min(3, r * 0.07));
     g.strokeStyle = "rgba(255, 255, 255, 0.42)";
     g.stroke();

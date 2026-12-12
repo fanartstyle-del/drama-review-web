@@ -138,7 +138,7 @@ function mountGithubGame(container, ctx, cfg) {
   btnFull.textContent = "⛶ 全屏";
 
   const linkNewTab = document.createElement("a");
-  linkNewTab.href = `./assets/gh-games/${cfg.slug}/index.html?v=11.0`;
+  linkNewTab.href = `./assets/gh-games/${cfg.slug}/index.html?v=11.1`;
   linkNewTab.target = "_blank";
   linkNewTab.rel = "noopener noreferrer";
   linkNewTab.style.cssText = btnStyle;
@@ -162,7 +162,7 @@ function mountGithubGame(container, ctx, cfg) {
   iframe.style.border = "1px solid rgba(148, 163, 184, 0.25)";
   iframe.style.borderRadius = "10px";
   iframe.style.background = "#05070c";
-  const baseUrl = `./assets/gh-games/${cfg.slug}/index.html?v=11.0`;
+  const baseUrl = `./assets/gh-games/${cfg.slug}/index.html?v=11.1`;
   iframe.src = baseUrl;
   iframe.addEventListener("load", () => {
     try {
