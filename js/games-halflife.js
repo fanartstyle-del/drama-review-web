@@ -16,8 +16,8 @@ function mountHalfLifeMod(container, ctx) {
   tipBar.style.fontSize = "12px";
   tipBar.style.color = "#9ca3af";
   tipBar.innerHTML = `
-    <span><b style="color:#fb923c">λ 半条命 1 · GoldSrc Mod 开发引擎</b>：</span>
-    <span style="color:#4ade80">黑山风 CC0 贴图库 (12材质) & 双 3D 演示图</span> ·
+    <span><b style="color:#fb923c">λ 半条命 1 · 完整可玩 3D 战役 + Mod 引擎</b>：</span>
+    <span style="color:#4ade80">双关可战怪物/NPC/3D武器/音效/防爆门机关</span> ·
     <span style="color:#38bdf8">纯本地挂载 Steam valve/Mod</span> ·
     <span style="color:#fbbf24">热注入 .bsp/.wad/.mdl & 实时控制台</span>
   `;
@@ -30,7 +30,7 @@ function mountHalfLifeMod(container, ctx) {
   iframe.style.border = "1px solid rgba(249, 115, 22, 0.35)";
   iframe.style.borderRadius = "10px";
   iframe.style.background = "#06080c";
-  iframe.src = "./halflife-runner.html?v=8.12";
+  iframe.src = "./halflife-runner.html?v=9.0";
   iframe.addEventListener("load", () => {
     try {
       iframe.focus();
@@ -61,12 +61,12 @@ function mountHalfLifeMod(container, ctx) {
   container.innerHTML = "";
   container.appendChild(wrap);
 
-  ctx.setHint("支持挂载本地 Steam valve/Mod 目录或 .zip 包、热注入 .bsp 地图与实时控制台调试（仅限个人非商业 Mod 开发，WASD 移动 / 点击锁定视角）");
-  ctx.setStatus("半条命 1 · Xash3D Mod 开发引擎（非商业用途）");
+  ctx.setHint("进图前走拾取防护服(HUD)与武器 · 1/2/3切撬棍/手枪/霰弹枪 · 左键开火 · E按开关门或让保安跟随 · ESC释放鼠标（非商业Mod开发用途）");
+  ctx.setStatus("半条命 1 · Xash3D 完整可玩 3D 版（非商业用途）");
 
   return {
     reset() {
-      iframe.src = `./halflife-runner.html?v=8.12&t=${Date.now()}`;
+      iframe.src = `./halflife-runner.html?v=9.0&t=${Date.now()}`;
     },
     destroy() {
       iframe.src = "about:blank";

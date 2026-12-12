@@ -25,8 +25,8 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 6px;
-    padding: 6px 10px;
+    gap: 5px;
+    padding: 4px 8px;
     background: linear-gradient(180deg, #161b22 0%, #10141a 100%);
     border-bottom: 1px solid rgba(249, 115, 22, 0.35);
     flex-wrap: wrap;
@@ -318,7 +318,7 @@
   .hint-chip {
     position: absolute;
     left: 10px;
-    bottom: 10px;
+    top: 8px;
     padding: 4px 9px;
     border-radius: 6px;
     background: rgba(11, 14, 19, 0.78);
@@ -353,7 +353,7 @@
       <option value="webgl2">WebGL2 加速</option>
       <option value="soft">软件渲染</option>
     </select>
-    <button type="button" id="btn-toggle-console" class="hl-btn active" title="展开/收起中文 Mod 调试控制台">🖥️ 控制台</button>
+    <button type="button" id="btn-toggle-console" class="hl-btn" title="展开/收起中文 Mod 调试控制台">🖥️ 控制台</button>
     <button type="button" id="btn-export-saves" class="hl-btn" title="将虚拟目录中的存档/截图打包下载为 .zip">💾 导出存档</button>
     <button type="button" id="btn-fullscreen" class="hl-btn" title="全屏测试">⛶</button>
     <button type="button" id="btn-disclaimer" class="hl-btn" title="查看非商业 Mod 开发与版权声明">📜 声明</button>
@@ -364,18 +364,18 @@
   <div class="canvas-stage" id="canvas-stage">
     <canvas id="xash-canvas" tabindex="0"></canvas>
     <div id="boot-overlay" class="boot-overlay">
-      <h2>λ 半条命 1 · GoldSrc Mod 开发引擎 (Xash3D FWGS)</h2>
-      <p id="boot-desc">正在加载开源 Xash3D FWGS v1.2.2 WebAssembly 引擎、HL1 SDK 动态库与黑山工业风 CC0 贴图沙盒（含 12 种 WAD3 材质与双 3D 演示关卡）...</p>
+      <h2>λ 半条命 1 · GoldSrc 双关完整 3D 版 (Xash3D FWGS)</h2>
+      <p id="boot-desc">正在高速加载开源 Xash3D WebGL2 引擎、HL1 SDK、3D 武器/怪物/NPC 模型、实战音效与双关黑山设施...</p>
       <div class="progress-track"><div id="boot-progress" class="progress-fill"></div></div>
       <div class="bar-group">
         <button type="button" id="btn-overlay-mount" class="hl-btn accent" hidden>📂 立即挂载本地 Half-Life / Mod 目录</button>
         <button type="button" id="btn-overlay-disclaimer" class="hl-btn">📜 非商业用途声明</button>
       </div>
     </div>
-    <div class="hint-chip" id="stage-hint">点击画面锁定 FPS 视角 · ESC 释放鼠标 · WASD 移动 · Space 跳跃 · ` 开关内置控制台</div>
+    <div class="hint-chip" id="stage-hint">点击锁定视角 · 前走穿防护服/捡武器 · 1/2/3 切枪 · 左键开火 · E 开关门/让保安跟随 · ESC 释放鼠标</div>
   </div>
 
-  <aside class="console-drawer" id="console-drawer">
+  <aside class="console-drawer" id="console-drawer" hidden>
     <div class="console-head">
       <span>🛠️ GoldSrc Mod 调试控制台</span>
       <button type="button" id="btn-clear-log" class="hl-btn" style="padding:2px 6px;font-size:10.5px;">清空</button>
@@ -430,8 +430,8 @@
 </div>
 
 <script type="module">
-import { Xash3D } from "./assets/halflife/xash/index.js?v=8.12";
-import { unzipSync, zipSync } from "./assets/halflife/fflate.esm.js?v=8.12";
+import { Xash3D } from "./assets/halflife/xash/index.js?v=9.0";
+import { unzipSync, zipSync } from "./assets/halflife/fflate.esm.js?v=9.0";
 
 const canvas = document.getElementById("xash-canvas");
 const statusPill = document.getElementById("status-pill");
@@ -619,56 +619,23 @@ function refreshSelectorsFromVfs() {
 }
 
 async function loadStarterAssets() {
-  setProgress(22, "下载开源 Xash3D 界面包 (extras.pk3) 与黑山工业风 CC0 贴图沙盒...");
-  const starterPaths = [
-    "valve/liblist.gam",
-    "valve/valve.rc",
-    "valve/autoexec.cfg",
-    "valve/default.cfg",
-    "valve/skill.cfg",
-    "valve/delta.lst",
-    "valve/gfx.wad",
-    "valve/blackmesa_cc0.wad",
-    "valve/gfx/palette.lmp",
-    "valve/gfx/env/blackbk.tga",
-    "valve/gfx/env/blackdn.tga",
-    "valve/gfx/env/blackft.tga",
-    "valve/gfx/env/blacklf.tga",
-    "valve/gfx/env/blackrt.tga",
-    "valve/gfx/env/blackup.tga",
-    "valve/overviews/mod_sandbox.txt",
-    "valve/overviews/bm_corridor.txt",
-    "valve/sprites/hud.txt",
-    "valve/sprites/hud_dev.spr",
-    "valve/sprites/muz1.spr",
-    "valve/sprites/laserbeam.spr",
-    "valve/sprites/zerogxplode.spr",
-    "valve/sprites/WXplo1.spr",
-    "valve/sprites/steam1.spr",
-    "valve/sprites/bubble.spr",
-    "valve/sprites/bloodspray.spr",
-    "valve/sprites/blood.spr",
-    "valve/sprites/explode1.spr",
-    "valve/maps/mod_sandbox.bsp",
-    "valve/maps/bm_corridor.bsp"
-  ];
-  const [extrasBuf, ...starterBufs] = await Promise.all([
-    fetch("./assets/halflife/xash/extras.pk3?v=8.12").then((r) => {
+  setProgress(24, "下载开源 Xash3D 界面包与完整可玩开源资产包 (starter_valve.zip, ~1.1 MB)...");
+  const [extrasBuf, starterZipBuf] = await Promise.all([
+    fetch("./assets/halflife/xash/extras.pk3?v=9.0").then((r) => {
       if (!r.ok) throw new Error(`HTTP ${r.status} extras.pk3`);
       return r.arrayBuffer();
     }),
-    ...starterPaths.map((p) => {
-      const src = `./assets/halflife/starter_valve/${p.replace(/^valve\//, "")}?v=8.12`;
-      return fetch(src).then((r) => {
-        if (!r.ok) throw new Error(`HTTP ${r.status} ${src}`);
-        return r.arrayBuffer();
-      });
+    fetch("./assets/halflife/starter_valve.zip?v=9.0").then((r) => {
+      if (!r.ok) throw new Error(`HTTP ${r.status} starter_valve.zip`);
+      return r.arrayBuffer();
     })
   ]);
   extrasPk3Bytes = new Uint8Array(extrasBuf);
-  starterPaths.forEach((p, idx) => {
-    vfsFileMap.set(p, new Uint8Array(starterBufs[idx]));
-  });
+  const unpacked = unzipSync(new Uint8Array(starterZipBuf));
+  for (const [relPath, bytes] of Object.entries(unpacked)) {
+    if (!relPath || relPath.endsWith("/")) continue;
+    vfsFileMap.set(normalizeRelPath(relPath), bytes);
+  }
   refreshSelectorsFromVfs();
 }
 
@@ -714,8 +681,8 @@ async function startXashEngine({ autoMap = "mod_sandbox", gameDir = activeGameDi
 
   const selectedRenderer = rendererSelect.value === "soft" ? "soft" : "webgl2";
   const stageEl = document.getElementById("canvas-stage");
-  const targetW = Math.max(800, Math.floor(stageEl?.clientWidth || 960));
-  const targetH = Math.max(540, Math.floor(stageEl?.clientHeight || 640));
+  const targetW = Math.max(640, Math.floor(stageEl?.clientWidth || 960));
+  const targetH = Math.max(360, Math.floor(stageEl?.clientHeight || 640));
   canvas.width = targetW;
   canvas.height = targetH;
 
@@ -723,9 +690,10 @@ async function startXashEngine({ autoMap = "mod_sandbox", gameDir = activeGameDi
     "-windowed",
     "-width", String(targetW),
     "-height", String(targetH),
-    "+hud_scale", "1.25",
+    "+hud_scale", "1",
     "+volume", "0.25",
-    "+developer", "0"
+    "+developer", "0",
+    "+sv_cheats", "1"
   ];
   if (activeGameDir && activeGameDir !== "valve") {
     args.push("-game", activeGameDir);
@@ -744,21 +712,21 @@ async function startXashEngine({ autoMap = "mod_sandbox", gameDir = activeGameDi
     renderer: selectedRenderer === "webgl2" ? "gles3compat" : "soft",
     arguments: args,
     libraries: {
-      xash: `${base}/xash/xash.wasm?v=8.12`,
-      filesystem: `${base}/xash/filesystem_stdio.wasm?v=8.12`,
-      menu: `${base}/xash/libmenu.wasm?v=8.12`,
-      client: `${base}/hlsdk/client_emscripten_wasm32.wasm?v=8.12`,
-      server: `${base}/hlsdk/hl_emscripten_wasm32.wasm?v=8.12`,
+      xash: `${base}/xash/xash.wasm?v=9.0`,
+      filesystem: `${base}/xash/filesystem_stdio.wasm?v=9.0`,
+      menu: `${base}/xash/libmenu.wasm?v=9.0`,
+      client: `${base}/hlsdk/client_emscripten_wasm32.wasm?v=9.0`,
+      server: `${base}/hlsdk/hl_emscripten_wasm32.wasm?v=9.0`,
       render: {
-        gles3compat: `${base}/xash/libref_webgl2.wasm?v=8.12`,
-        gl4es: `${base}/xash/libref_webgl2.wasm?v=8.12`,
-        soft: `${base}/xash/libref_soft.wasm?v=8.12`
+        gles3compat: `${base}/xash/libref_webgl2.wasm?v=9.0`,
+        gl4es: `${base}/xash/libref_webgl2.wasm?v=9.0`,
+        soft: `${base}/xash/libref_soft.wasm?v=9.0`
       }
     },
     filesMap: {
-      "libvgui_support.wasm": `${base}/xash/libmenu.wasm?v=8.12`,
-      "dlls/bshift_emscripten_wasm32.wasm": `${base}/hlsdk/hl_emscripten_wasm32.wasm?v=8.12`,
-      "dlls/opfor_emscripten_wasm32.wasm": `${base}/hlsdk/hl_emscripten_wasm32.wasm?v=8.12`
+      "libvgui_support.wasm": `${base}/xash/libmenu.wasm?v=9.0`,
+      "dlls/bshift_emscripten_wasm32.wasm": `${base}/hlsdk/hl_emscripten_wasm32.wasm?v=9.0`,
+      "dlls/opfor_emscripten_wasm32.wasm": `${base}/hlsdk/hl_emscripten_wasm32.wasm?v=9.0`
     },
     module: {
       print: (txt) => addLog(txt, "info"),
@@ -867,8 +835,11 @@ async function applyMountedFiles(entries, sourceLabel) {
       "valve/skill.cfg",
       "valve/delta.lst",
       "valve/gfx.wad",
-      "valve/gfx/palette.lmp",
-      "valve/sprites/"
+      "valve/gfx/",
+      "valve/sprites/",
+      "valve/models/",
+      "valve/sound/",
+      "valve/overviews/"
     ];
     for (const existingKey of Array.from(vfsFileMap.keys())) {
       const lk = existingKey.toLowerCase();
@@ -1173,7 +1144,7 @@ window.__HL_WORKBENCH__ = {
     const savedHandle = await loadLastDirHandle();
     if (savedHandle) btnRestoreDir.hidden = false;
     await loadStarterAssets();
-    await startXashEngine({ autoMap: "mod_sandbox", gameDir: "valve", label: "黑山风 CC0 贴图沙盒" });
+    await startXashEngine({ autoMap: "mod_sandbox", gameDir: "valve", label: "黑山双关完整 3D 版" });
   } catch (err) {
     engineState = "error";
     setStatus("❌ 启动失败", "err");
