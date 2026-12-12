@@ -11,7 +11,7 @@ import { SOLO_GAMES } from "./games-solo.js?v=8.9";
 import { MP_GAMES } from "./games-mp.js?v=8.9";
 import { GAMES_3D } from "./games-3d.js?v=8.9";
 import { GAMES_PIXEL } from "./games-pixel.js?v=8.9";
-import { GAMES_DOOM } from "./games-doom.js?v=8.9";
+import { GAMES_DOOM } from "./games-doom.js?v=10.4";
 import { VAMPIRE_GAMES } from "./games-vampire.js?v=8.9";
 import { OPENTTD_GAMES } from "./games-openttd.js?v=8.9";
 import { QUAKE_GAMES } from "./games-quake.js?v=10.2";
@@ -43,8 +43,8 @@ let chatPrefs = loadChatPrefs();
 
 const GAMES_CATALOG = [
   // 像素经典 毁灭战士 1 & 2 与 吸血鬼幸存者（置顶展示）
-  { id: "doom1_px", name: "毁灭战士 1 · 1993 中文版", icon: "🔫", engine: "pixel", cats: ["3d", "pixel", "solo", "mp"], mp: true, maxPlayers: 2, keywords: "doom crispy wad", desc: "经典 1993 怀旧射击全中文战备台 + 底部状态栏汉化！支持全视角、磁吸锁敌，以及 2 人真同图合作/死斗联机！" },
-  { id: "doom2_px", name: "毁灭战士 2 · 32关中文版", icon: "🔥", engine: "pixel", cats: ["3d", "pixel", "solo", "mp"], mp: true, maxPlayers: 2, keywords: "doom2 freedoom wad", desc: "全 32 关中文选关直通 + 状态栏中文覆盖！支持 2 人同图合作 / 死斗联机、全方位自由视角与磁吸准星！" },
+  { id: "doom1_px", name: "毁灭战士 1 · 1993 中文版", icon: "🔫", engine: "pixel", cats: ["3d", "pixel", "solo", "mp"], mp: true, maxPlayers: 2, keywords: "doom crispy wad jump 跳跃", desc: "经典 1993 怀旧射击全中文战备台 + 底部状态栏汉化！支持雷神式空格跳跃、全视角、磁吸锁敌，以及 2 人真同图合作/死斗联机！" },
+  { id: "doom2_px", name: "毁灭战士 2 · 32关中文版", icon: "🔥", engine: "pixel", cats: ["3d", "pixel", "solo", "mp"], mp: true, maxPlayers: 2, keywords: "doom2 freedoom wad jump 跳跃", desc: "全 32 关中文选关直通 + 状态栏中文覆盖！支持雷神式空格跳跃、2 人同图合作 / 死斗联机、全方位自由视角与磁吸准星！" },
   { id: "vampire_vs", name: "吸血鬼幸存者", icon: "🦇", engine: "pixel", cats: ["pixel", "solo", "mp"], mp: true, maxPlayers: 2, keywords: "vampire survivors", desc: "三大经典地图 + 6 职业 + 10 武器 10 超武进化 + 五连光柱宝箱抽奖 + 哥特配乐 + 双人同图合作复活！" },
   { id: "openttd_hd", name: "运输大亨豪华版 · 汉化高清版", icon: "🚂", engine: "pixel", cats: ["pixel", "solo", "puzzle"], mp: false, maxPlayers: 1, keywords: "openttd transport tycoon deluxe 运输大亨 模拟经营 铁路 高清 汉化", desc: "经典开源模拟经营神作 OpenTTD 网页原生版！内置官方简体中文 + 文泉驿高清矢量中文字体 + OpenGFX2 重制高清图形 + 150% HiDPI 高清界面缩放与原版爵士配乐，支持本地永久存档！" },
   { id: "librequake", name: "雷神之锤 1 · LibreQuake 完整3D版", icon: "🪓", engine: "3d", cats: ["3d", "solo"], mp: false, maxPlayers: 1, keywords: "quake librequake fteqw fps 3d 雷神之锤 射击 半条命前身 开源", desc: "半条命 GoldSrc 引擎亲生前身！基于 FTEQW WebGL 引擎 + 100% 开源 LibreQuake 完整资产包，内置全套高清贴图、8 大武器、3D 怪物、动态光影与 10 张完整战役关卡，点开即玩！" },

@@ -520,6 +520,7 @@
       <button type="button" id="btn-cn-hud" class="btn-active" title="切换中文界面覆盖层（状态栏标签 + 中文选关菜单）">🈳 汉化: 开</button>
       <button type="button" id="btn-glossary" title="查看原版英文菜单/过关结算中文对照表">📖 菜单对照</button>
       <button type="button" id="btn-aim" class="btn-active" title="切换半条命式准星靠近怪物自动磁吸">🧲 磁吸: 标准</button>
+      <button type="button" id="btn-jump" class="btn-active" title="像雷神之锤一样按空格跳跃！切换：高跳(雷神手感) / 低跳 / 关">🦘 跳跃: 高跳</button>
       <button type="button" id="btn-crosshair" class="btn-active" title="切换准星样式：战术 / 红点 / 关">✚ 准星: 战术</button>
       <label class="sens-box" title="调节上下左右视角灵敏度">
         灵敏度
@@ -623,7 +624,7 @@
       </div>
       <div style="color:#94a3b8;font-size:10.5px;line-height:1.4">
         🔫 武器切换(1~7/滚轮)：1拳/电锯 · 2手枪 · 3霰弹 · 4机枪 · 5火箭 · 6等离子 · 7BFG9000<br>
-        🗝️ 过关提示：看到彩色门框需先找到对应 蓝/红/黄 钥匙卡，按 E 或空格开门。
+        🗝️ 过关与操作：看到彩色门框需先找到对应 蓝/红/黄 钥匙卡，按 E 或鼠标右键开门；按 空格键 跳跃（类雷神之锤手感）。
       </div>
     </div>
 
@@ -636,13 +637,13 @@
       <span id="boot-sub" style="font-size:12px;color:#94a3b8">首次加载正在解压游戏资源</span>
     </div>
     <button type="button" id="focus-banner" class="focus-banner" hidden>
-      🎯 点画面锁鼠标全方位自由环视（移动鼠标上下左右瞄准 · 靠近怪物自动磁吸）
+      🎯 点画面锁鼠标全方位自由环视（WASD移动 · 空格跳跃 · E/右键开门 · 靠近怪物自动磁吸）
     </button>
     <div id="drop-mask" class="drop-mask" hidden>松手即可导入本地 .WAD 文件并立刻启动！</div>
   </div>
 
   <div id="runner-foot" class="runner-foot">
-    点击画面即锁鼠标 360°+上下自由视角（未锁也可按住右键/拖拽）· 靠近怪物自动磁吸锁敌 · 左键/F开火 · WASD移动 · 滚轮/1~7切枪 · E/空格开门 · Home视角回正
+    点击画面即锁鼠标 360°+上下自由视角（未锁也可按住右键/拖拽）· 空格跳跃(类雷神之锤) · 靠近怪物自动磁吸锁敌 · 左键/F开火 · WASD移动 · 滚轮/1~7切枪 · E/右键开门 · Home视角回正
   </div>
 
 <script type="module">
@@ -664,6 +665,7 @@ const LS_CH = "doom_crosshair_mode_v1";
 const LS_SENS = "doom_mouse_sens_v1";
 const LS_YINV = "doom_mouse_yinv_v1";
 const LS_CNHUD = "doom_cn_hud_v1";
+const LS_JUMP = "doom_jump_mode_v1";
 
 const DOOM1_MAPS = [
   "E1M1 · 机库", "E1M2 · 核电站", "E1M3 · 毒素精炼厂",
@@ -697,23 +699,30 @@ const CONFIG_CFG = [
   "mouse_sensitivity 24",
   "mouse_sensitivity_x2 20",
   "mouse_sensitivity_y 22",
-  "mouse_y_invert 0"
+  "mouse_y_invert 0",
+  "key_use 18",
+  "key_jump 57"
 ].join("\n");
 
-const EXTRA_CFG = [
-  "force_software_renderer 1",
-  "smooth_pixel_scaling 0",
-  "novert 1",
-  "crispy_freelook 2",
-  "crispy_mouselook 1",
-  "crispy_freeaim 2",
-  "crispy_hires 1",
-  "crispy_uncapped 1",
-  "crispy_crosshair 0",
-  "crispy_smoothscaling 0",
-  "key_prevweapon 26",
-  "key_nextweapon 27"
-].join("\n");
+function buildExtraCfg(jumpVal) {
+  const effectiveJump = netMode ? 0 : jumpVal;
+  return [
+    "force_software_renderer 1",
+    "smooth_pixel_scaling 0",
+    "novert 1",
+    "crispy_freelook 2",
+    "crispy_mouselook 1",
+    "crispy_freeaim 2",
+    "crispy_hires 1",
+    "crispy_uncapped 1",
+    "crispy_crosshair 0",
+    "crispy_smoothscaling 0",
+    `crispy_jump ${effectiveJump}`,
+    `crispy_overunder ${effectiveJump > 0 ? 1 : 0}`,
+    "key_prevweapon 26",
+    "key_nextweapon 27"
+  ].join("\n");
+}
 
 const statusPill = document.getElementById("status-pill");
 const wadBadge = document.getElementById("wad-badge");
@@ -724,6 +733,7 @@ const btnWarp = document.getElementById("btn-warp");
 const btnCnHud = document.getElementById("btn-cn-hud");
 const btnGlossary = document.getElementById("btn-glossary");
 const btnAim = document.getElementById("btn-aim");
+const btnJump = document.getElementById("btn-jump");
 const btnCrosshair = document.getElementById("btn-crosshair");
 const sensRange = document.getElementById("sens-range");
 const sensVal = document.getElementById("sens-val");
@@ -845,6 +855,12 @@ let mouseSens = (() => {
 })();
 let yInvert = localStorage.getItem(LS_YINV) === "1";
 let cnHudEnabled = localStorage.getItem(LS_CNHUD) !== "0";
+let jumpMode = (() => {
+  const raw = localStorage.getItem(LS_JUMP);
+  if (raw === null) return 2;
+  const v = Number(raw);
+  return Number.isFinite(v) && v >= 0 && v <= 2 ? v : 2;
+})();
 let selectedSkill = warpSkill;
 let rawMenuDismissed = false;
 let currentCenterYPct = 42.0;
@@ -873,6 +889,27 @@ function syncAimBtn() {
     btnAim.className = "";
   }
   try { modRef?._doom_set_aim_assist?.(aimMode); } catch {}
+}
+
+function syncJumpBtn() {
+  if (netMode) {
+    btnJump.textContent = "🦘 跳跃: 联机关闭";
+    btnJump.className = "";
+    btnJump.disabled = true;
+    btnJump.title = "联机模式遵循原版同步协议，单人模式支持雷神式空格跳跃";
+    return;
+  }
+  btnJump.disabled = false;
+  if (jumpMode === 2) {
+    btnJump.textContent = "🦘 跳跃: 高跳";
+    btnJump.className = "btn-active";
+  } else if (jumpMode === 1) {
+    btnJump.textContent = "🦘 跳跃: 低跳";
+    btnJump.className = "btn-active";
+  } else {
+    btnJump.textContent = "🦘 跳跃: 关";
+    btnJump.className = "";
+  }
 }
 
 function syncCrosshairBtn() {
@@ -918,6 +955,7 @@ function initCnLauncher() {
 }
 
 syncAimBtn();
+syncJumpBtn();
 syncCrosshairBtn();
 syncSensUi();
 syncCnHudUi();
@@ -963,6 +1001,22 @@ btnAim.addEventListener("click", () => {
   syncAimBtn();
 });
 
+btnJump.addEventListener("click", () => {
+  if (netMode) return;
+  jumpMode = jumpMode === 2 ? 1 : jumpMode === 1 ? 0 : 2;
+  localStorage.setItem(LS_JUMP, String(jumpMode));
+  syncJumpBtn();
+  if (engineRunning) {
+    const next = new URLSearchParams(location.search);
+    if (!next.has("warp") && modRef?._doom_is_in_level?.() === 1) {
+      next.set("warp", String(cnMapSelect.value || "1"));
+      next.set("skill", String(selectedSkill || 3));
+    }
+    next.set("r", String(Date.now()));
+    location.search = next.toString();
+  }
+});
+
 btnCrosshair.addEventListener("click", () => {
   crosshairStyle = crosshairStyle === "std" ? "dot" : crosshairStyle === "dot" ? "off" : "std";
   localStorage.setItem(LS_CH, crosshairStyle);
@@ -986,11 +1040,10 @@ const KEY_MIRROR = {
   KeyS: { key: "ArrowDown", code: "ArrowDown", keyCode: 40 },
   KeyA: { key: ",", code: "Comma", keyCode: 188 },
   KeyD: { key: ".", code: "Period", keyCode: 190 },
-  KeyE: { key: " ", code: "Space", keyCode: 32 },
   KeyF: { key: "Control", code: "ControlRight", keyCode: 17 },
   KeyJ: { key: "Control", code: "ControlRight", keyCode: 17 }
 };
-const BLOCK_SCROLL_KEYS = new Set(["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", " ", "Tab", "PageUp", "PageDown", "Home"]);
+const BLOCK_SCROLL_KEYS = new Set(["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", " ", "Space", "Tab", "PageUp", "PageDown", "Home"]);
 
 function dispatchDoomKey(key, code, keyCode, type) {
   const syn = new KeyboardEvent(type, {
@@ -1125,8 +1178,8 @@ canvas.addEventListener("mousedown", (e) => {
       triggerFireRecoil();
     } else if (e.button === 2) {
       e.preventDefault();
-      dispatchDoomKey(" ", "Space", 32, "keydown");
-      setTimeout(() => dispatchDoomKey(" ", "Space", 32, "keyup"), 60);
+      dispatchDoomKey("e", "KeyE", 69, "keydown");
+      setTimeout(() => dispatchDoomKey("e", "KeyE", 69, "keyup"), 60);
     }
     return;
   }
@@ -1395,6 +1448,7 @@ window.__doomDebug = {
       hp: modRef._doom_get_player_hp?.() || 0,
       peerDist: modRef._doom_get_peer_dist?.() ?? -1,
       aimAssist: aimMode,
+      jumpMode: netMode ? 0 : jumpMode,
       cnHudEnabled,
       launcherVisible: !cnLauncher.hidden,
       aimLocked: modRef._doom_get_aim_locked?.() === 1,
@@ -1483,7 +1537,7 @@ async function bootDoom() {
           ensureDir(m.FS, "/iwads");
           ensureDir(m.FS, "/savegames");
           m.FS.writeFile("/config/default.cfg", CONFIG_CFG + "\n");
-          m.FS.writeFile("/config/crispy-doom.cfg", EXTRA_CFG + "\n");
+          m.FS.writeFile("/config/crispy-doom.cfg", buildExtraCfg(jumpMode) + "\n");
           m.FS.writeFile(runtimePath, iwadBytes);
         }
       ],
