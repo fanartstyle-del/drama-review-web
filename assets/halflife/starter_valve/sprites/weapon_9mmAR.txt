@@ -1,0 +1,9 @@
+8
+weapon      320 hud_dev 226 2 28 28
+weapon_s    320 hud_dev 226 2 28 28
+ammo        320 hud_dev 226 2 28 28
+weapon      640 hud_dev 226 2 28 28
+weapon_s    640 hud_dev 226 2 28 28
+ammo        640 hud_dev 226 2 28 28
+crosshair   320 crosshair_hl 0 0 32 32
+crosshair   640 crosshair_hl 0 0 32 32

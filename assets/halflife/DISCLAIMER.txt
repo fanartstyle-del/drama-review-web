@@ -19,9 +19,10 @@ Valve Corporation（维尔福公司）所有。
 Valve 商业原版游戏文件（如原版 pak0.pak、halflife.wad、原版剧情地图、
 原版人物模型、材质或音频）。
 
-内置仅包含一套 100% 开源零专有版权的测试沙盒（starter_valve/，包含基于 Poly Haven
-CC0 实拍材质与 Freedoom BSD-3-Clause 科幻材质编制的 blackmesa_cc0.wad 贴图库，
-以及演示地图 mod_sandbox.bsp / bm_corridor.bsp），用于验证引擎启动、光照渲染与 Mod 调试。
+内置仅包含一套 100% 开源零专有版权的黑山 C 区双章战役包（starter_valve/，包含基于 LibreQuake BSD-3-Clause
+科幻工业贴图与雕塑 3D 模型、原创黑山标识材质编制的 blackmesa_cc0.wad 贴图库，以及使用开源
+ericw-tools 编译的两张多房间立体关卡 c1a0_sector_c.bsp / c1a1_test_lab.bsp），用于验证引擎启动、
+鼠标视角、射击战斗、无线电光影与 Mod 调试。
 如需调试完整半条命关卡或依赖原版资源的 Mod，请用户通过顶部「挂载本地目录 / 导入本地 .zip」
 功能，加载您本人合法拥有的 Steam 正版 Half-Life 客户端文件；所有本地资产均仅在您自己的浏览器内存虚拟文件系统
 （Emscripten FS / IndexedDB）中即时解析运行，绝不上传至任何服务器。
@@ -34,8 +35,10 @@ CC0 实拍材质与 Freedoom BSD-3-Clause 科幻材质编制的 blackmesa_cc0.wa
   https://github.com/FWGS/hlsdk-portable (Half-Life 1 SDK License)
 - fflate (101arrowz):
   https://github.com/101arrowz/fflate (MIT License)
-- Poly Haven Industrial / Concrete / Metal Textures:
-  https://polyhaven.com/textures (CC0 Public Domain)
-- Freedoom Sci-Fi Doors / Consoles / Crates / Lights:
-  https://github.com/freedoom/freedoom (BSD-3-Clause License)
+- LibreQuake Techbase Textures & Sculpted 3D Models:
+  https://github.com/MissLavender-LQ/LibreQuake (BSD-3-Clause License)
+- ericw-tools BSP/VIS/LIGHT Level Compiler:
+  https://github.com/ericwa/ericw-tools (GPL-2.0+ License)
+- Poly Haven & Freedoom Reference Standards:
+  https://polyhaven.com/textures (CC0) / https://github.com/freedoom/freedoom (BSD-3-Clause)
 ========================================================================

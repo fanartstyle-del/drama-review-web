@@ -1,0 +1,7 @@
+// overview for c1a1_test_lab
+global
+{
+	ZOOM	1.00
+	ORIGIN	0	0	0
+	ROTATED	0
+}

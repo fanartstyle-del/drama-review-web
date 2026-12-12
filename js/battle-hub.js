@@ -14,8 +14,8 @@ import { GAMES_PIXEL } from "./games-pixel.js?v=8.9";
 import { GAMES_DOOM } from "./games-doom.js?v=8.9";
 import { VAMPIRE_GAMES } from "./games-vampire.js?v=8.9";
 import { OPENTTD_GAMES } from "./games-openttd.js?v=8.9";
-import { HALFLIFE_GAMES } from "./games-halflife.js?v=9.0";
-import { QUAKE_GAMES } from "./games-quake.js?v=9.0";
+import { HALFLIFE_GAMES } from "./games-halflife.js?v=10.0";
+import { QUAKE_GAMES } from "./games-quake.js?v=10.0";
 
 const BEST_KEY_PREFIX = "drama_battle_best_v1_";
 const CHAT_PREFS_KEY = "drama_battle_chat_prefs_v1";
@@ -48,7 +48,7 @@ const GAMES_CATALOG = [
   { id: "doom2_px", name: "毁灭战士 2 · 32关中文版", icon: "🔥", engine: "pixel", cats: ["3d", "pixel", "solo", "mp"], mp: true, maxPlayers: 2, keywords: "doom2 freedoom wad", desc: "全 32 关中文选关直通 + 状态栏中文覆盖！支持 2 人同图合作 / 死斗联机、全方位自由视角与磁吸准星！" },
   { id: "vampire_vs", name: "吸血鬼幸存者", icon: "🦇", engine: "pixel", cats: ["pixel", "solo", "mp"], mp: true, maxPlayers: 2, keywords: "vampire survivors", desc: "三大经典地图 + 6 职业 + 10 武器 10 超武进化 + 五连光柱宝箱抽奖 + 哥特配乐 + 双人同图合作复活！" },
   { id: "openttd_hd", name: "运输大亨豪华版 · 汉化高清版", icon: "🚂", engine: "pixel", cats: ["pixel", "solo", "puzzle"], mp: false, maxPlayers: 1, keywords: "openttd transport tycoon deluxe 运输大亨 模拟经营 铁路 高清 汉化", desc: "经典开源模拟经营神作 OpenTTD 网页原生版！内置官方简体中文 + 文泉驿高清矢量中文字体 + OpenGFX2 重制高清图形 + 150% HiDPI 高清界面缩放与原版爵士配乐，支持本地永久存档！" },
-  { id: "halflife_mod", name: "半条命 1 · 完整 3D 战役 & Mod 引擎", icon: "λ", engine: "3d", cats: ["3d", "solo"], mp: false, maxPlayers: 1, keywords: "half-life hl1 valve goldsrc xash3d mod 半条命 半衰期 模组 开发 引擎", desc: "基于开源 Xash3D FWGS + HL1 SDK！已内置 HEV 防护服、撬棍/手枪/霰弹枪 3D 武器、Headcrab/Zombie 战斗怪物、巴尼保安与科学家 NPC、实战音效与可开关防爆门双关黑山战役，同时支持挂载 Steam 原版 valve 与热注入 Mod。" },
+  { id: "halflife_mod", name: "半条命 1 · 黑山 C 区完整战役 & Mod 引擎", icon: "λ", engine: "3d", cats: ["3d", "solo"], mp: false, maxPlayers: 1, keywords: "half-life hl1 valve goldsrc xash3d mod 半条命 半衰期 模组 开发 引擎", desc: "基于 Xash3D FWGS + HL1 SDK！点击画面即锁鼠标视角与左键射击，开局满配 1-4 撬棍/手枪/霰弹/MP5，含玻璃保安亭、墙充血/护甲机、楼梯夹层与八角反质谱仪核心双章战役，支持挂载 Steam 原版 valve 与热注入 Mod。" },
   { id: "librequake", name: "雷神之锤 1 · LibreQuake 完整3D版", icon: "🪓", engine: "3d", cats: ["3d", "solo"], mp: false, maxPlayers: 1, keywords: "quake librequake fteqw fps 3d 雷神之锤 射击 半条命前身 开源", desc: "半条命 GoldSrc 引擎亲生前身！基于 FTEQW WebGL 引擎 + 100% 开源 LibreQuake 完整资产包，内置全套高清贴图、8 大武器、3D 怪物、动态光影与 10 张完整战役关卡，点开即玩！" },
   // 真 3D 立体游戏
   { id: "tunnel3d", name: "3D 赛博极速隧道", icon: "🚀", engine: "3d", cats: ["3d", "solo", "mp"], mp: true, maxPlayers: 2, desc: "3D 透视旋转光环隧道极速穿行，收集蓝色晶体并刷新跨网极速记录！" },
