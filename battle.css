@@ -982,6 +982,11 @@ input:focus, select:focus, textarea:focus {
   color: #e9d5ff;
   border: 1px solid rgba(192, 132, 252, 0.45);
 }
+.gc-tag.is-gh {
+  background: rgba(250, 204, 21, 0.16);
+  color: #fde047;
+  border: 1px solid rgba(250, 204, 21, 0.45);
+}
 
 .surv-levelup-bar {
   position: absolute;

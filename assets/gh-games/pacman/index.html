@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8"/>
+  <meta name="viewport" content="width=device-width,initial-scale=1.0,maximum-scale=1.0,user-scalable=0"/>
+  <title>吃豆人 · Pac-Man 经典街机中文版</title>
+  <link rel="shortcut icon" href="favicon.png">
+  <style>
+    *{box-sizing:border-box}
+    html,body{margin:0;padding:0;width:100%;height:100%;background:#070b14;color:#e2e8f0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;overflow:hidden;display:flex;flex-direction:column;align-items:center;justify-content:center}
+    .pac-wrap{width:100%;height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:8px;gap:6px}
+    #canvas{max-width:100%;max-height:calc(100vh - 54px);width:auto;height:auto;aspect-ratio:3/2;background:#000;border:1px solid rgba(56,189,248,0.3);border-radius:10px;display:block;outline:none}
+    .pac-tip{font-size:12px;color:#94a3b8;text-align:center}
+    .pac-tip b{color:#fde047}
+  </style>
+</head>
+<body>
+  <div class="pac-wrap">
+    <canvas id="canvas" width="960" height="640" tabindex="0">当前浏览器不支持 Canvas 画布</canvas>
+    <div class="pac-tip">🟡 经典吃豆人：<b>方向键 / WASD</b> 控制移动，吃光豆子过关，吃大力丸反杀幽灵 · 按 <b>空格键</b> 暂停/继续</div>
+  </div>
+  <script src="./static/script/game.js"></script>
+  <script src="./static/script/index.js"></script>
+</body>
+</html>

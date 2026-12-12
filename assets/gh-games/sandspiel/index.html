@@ -1,0 +1,53 @@
+<!doctype html><html><meta http-equiv="cache-control" content="max-age=3600"/><meta http-equiv="cache-control" content="stale-while-revalidate=864000"/><meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no"/><meta name="Description" content="Sandspiel is a falling sand game that provides a relaxing and creative place to play with elements like sand, water, plant, and fire. Enjoy on your phone, tablet or computer, and share your creations with your friends!"/><meta name="mobile-web-app-capable" content="yes"/><meta name="apple-mobile-web-app-capable" content="yes"/><meta name="apple-itunes-app" content="app-id=6757886943"/><meta name="msapplication-starturl" content="/"/><link rel="apple-touch-icon" sizes="180x180" href="./assets/apple-touch-icon.png"/><link rel="icon" type="image/png" sizes="32x32" href="./assets/favicon-32x32.png"/><link rel="icon" type="image/png" sizes="16x16" href="./assets/favicon-16x16.png"/><link rel="manifest" href="./assets/site.webmanifest"/><link rel="mask-icon" href="./assets/safari-pinned-tab.svg" color="#ccbcbc"/><meta name="msapplication-TileColor" content="#da532c"/><meta name="theme-color" content="#ccbcbc"/><head><meta charset="utf-8"/><title>落沙创世 · Sandspiel 物理沙盒中文版</title><link rel="manifest" href="./manifest.json"/><link rel="stylesheet" href="./styles.css"/><script defer="defer" src="./main.3f730eb35aa6e8e4fb65.js"></script></head><body><style>.adslot_1 {
+        display: block;
+        z-index: 99;
+        position: absolute;
+        /* width: 320px; */
+        height: 100%;
+        pointer-events: none;
+        /* background-color: rebeccapurple; */
+      }
+      .adslot_1 * {
+        pointer-events: all;
+      }
+      /*   @media screen and (max-width: 1000px) {
+        .adslot_1 {
+          display: none !important;
+        }
+      } */</style><ins class="adsbygoogle adslot_1" style="display: block" data-ad-client="ca-pub-9933377295988485" data-ad-slot="2593942396" data-ad-format="vertical" data-full-width-responsive="false"></ins><div id="background"><div id="ui"></div><div id="fps"></div><canvas id="sand-canvas"></canvas><canvas id="fluid-canvas"></canvas></div><style>
+  a[href*="orb.farm"], a[href*="studio.sandspiel.club"], img[src*="App_Store_Badge"], img[src*="tab.png"], .promo, .links { display: none !important; }
+</style>
+<script>
+(function(){
+  const MAP = {
+    "Empty":"橡皮擦","Wall":"墙壁","Stone":"石头","Sand":"沙子","Water":"水流","Gas":"瓦斯气",
+    "Cloner":"复制器","Mite":"白蚁","Wood":"木头","Plant":"植物","Fungus":"真菌",
+    "Seed":"种子","Fire":"火焰","Gunpowder":"火药","Lava":"岩浆","Oil":"石油",
+    "Acid":"强酸","Ice":"冰块","Virus":"病毒","Spout":"水龙头","Bird":"小鸟",
+    "Rocket":"火箭","Dynamite":"炸药","Nitro":"硝化甘油","Dust":"粉尘",
+    "Sandspiel":"落沙创世","See also:":"更多:","Sandspiel Studio":"工坊",
+    "Pause":"暂停","Play":"继续","Clear":"清空","Undo":"撤回","Browse":"作品库",
+    "Upload":"本地分享","Info":"说明","Reset":"重置","Size":"笔刷",
+    "Wind":"风场","About":"关于","Browse Creations":"浏览创意"
+  };
+  function tr(){
+    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, null);
+    let n;
+    while((n = walker.nextNode())){
+      const raw = n.nodeValue;
+      if(!raw) continue;
+      const t = raw.trim();
+      if(MAP[t]) n.nodeValue = raw.replace(t, MAP[t]);
+    }
+    document.querySelectorAll("button, [title]").forEach((el)=>{
+      const tit = (el.getAttribute("title")||"").trim();
+      if(MAP[tit]) el.setAttribute("title", MAP[tit]);
+    });
+  }
+  const obs = new MutationObserver(()=>tr());
+  window.addEventListener("DOMContentLoaded", ()=>{
+    tr();
+    obs.observe(document.body, {childList:true, subtree:true, characterData:true});
+  });
+})();
+</script></body></html>

@@ -15,6 +15,7 @@ import { GAMES_DOOM } from "./games-doom.js?v=10.4";
 import { VAMPIRE_GAMES } from "./games-vampire.js?v=8.9";
 import { OPENTTD_GAMES } from "./games-openttd.js?v=8.9";
 import { QUAKE_GAMES } from "./games-quake.js?v=10.2";
+import { GITHUB_TOP10_GAMES } from "./games-github.js?v=11.0";
 
 const BEST_KEY_PREFIX = "drama_battle_best_v1_";
 const CHAT_PREFS_KEY = "drama_battle_chat_prefs_v1";
@@ -48,6 +49,17 @@ const GAMES_CATALOG = [
   { id: "vampire_vs", name: "吸血鬼幸存者", icon: "🦇", engine: "pixel", cats: ["pixel", "solo", "mp"], mp: true, maxPlayers: 2, keywords: "vampire survivors", desc: "三大经典地图 + 6 职业 + 10 武器 10 超武进化 + 五连光柱宝箱抽奖 + 哥特配乐 + 双人同图合作复活！" },
   { id: "openttd_hd", name: "运输大亨豪华版 · 汉化高清版", icon: "🚂", engine: "pixel", cats: ["pixel", "solo", "puzzle"], mp: false, maxPlayers: 1, keywords: "openttd transport tycoon deluxe 运输大亨 模拟经营 铁路 高清 汉化", desc: "经典开源模拟经营神作 OpenTTD 网页原生版！内置官方简体中文 + 文泉驿高清矢量中文字体 + OpenGFX2 重制高清图形 + 150% HiDPI 高清界面缩放与原版爵士配乐，支持本地永久存档！" },
   { id: "librequake", name: "雷神之锤 1 · LibreQuake 完整3D版", icon: "🪓", engine: "3d", cats: ["3d", "solo"], mp: false, maxPlayers: 1, keywords: "quake librequake fteqw fps 3d 雷神之锤 射击 半条命前身 开源", desc: "半条命 GoldSrc 引擎亲生前身！基于 FTEQW WebGL 引擎 + 100% 开源 LibreQuake 完整资产包，内置全套高清贴图、8 大武器、3D 怪物、动态光影与 10 张完整战役关卡，点开即玩！" },
+  // GitHub 开源热度 Top 10 精选（已去重 & 简体中文汉化）
+  { id: "gh_adarkroom", name: "小黑屋 · 文字生存冒险", icon: "🕯️", githubStars: "8.4k", cats: ["github", "solo", "puzzle"], mp: false, maxPlayers: 1, keywords: "a dark room adarkroom 小黑屋 文字 生存 冒险 github", desc: "GitHub 8.4k Star 传奇神作！从点燃一根微弱火柴开始，收集木柴、建立村庄、探索荒野直到打造星际飞船，官方简体中文全剧情完整离线版！" },
+  { id: "gh_flexboxfroggy", name: "青蛙过河 · CSS 布局解谜", icon: "🐸", githubStars: "7.4k", cats: ["github", "solo", "puzzle"], mp: false, maxPlayers: 1, keywords: "flexbox froggy css 解谜 编程 青蛙过河 github", desc: "GitHub 7.4k Star 最火前端编程解谜！用一行行 Flexbox 代码帮小青蛙跳回各自颜色的荷叶，24 个趣味关卡，已默认启用简体中文！" },
+  { id: "gh_serversurvival", name: "服务器生存战 · 云架构塔防", icon: "🖥️", githubStars: "6.5k", cats: ["github", "solo", "puzzle"], mp: false, maxPlayers: 1, keywords: "server survival cloud 云架构 塔防 服务器生存战 github", desc: "GitHub 6.5k Star 硬核云架构塔防！搭建 WAF、负载均衡、Redis 缓存与集群节点，扛住真实流量洪峰与 DDoS 攻击，内置简体中文全战役！" },
+  { id: "gh_trust", name: "信任的进化 · 博弈论互动", icon: "🤝", githubStars: "6.4k", cats: ["github", "solo", "puzzle"], mp: false, maxPlayers: 1, keywords: "evolution of trust ncase 信任的进化 博弈论 囚徒困境 github", desc: "GitHub 6.4k Star 高分神作！通过「合作/欺骗」的互动实验揭示囚徒困境与重复博弈背后的心理学，内置官方简体中文全剧情与音效！" },
+  { id: "gh_untrusted", name: "代码逃生 · 黑客地牢", icon: "💻", engine: "pixel", githubStars: "4.7k", cats: ["github", "pixel", "solo", "puzzle"], mp: false, maxPlayers: 1, keywords: "untrusted 代码逃生 黑客 地牢 javascript roguelike github", desc: "GitHub 4.7k Star 烧脑黑客Roguelike！主角 @ 被困在迷宫中，必须直接改写关卡 JavaScript 源码修改地图/激光/规则才能逃生（UI已汉化）！" },
+  { id: "gh_sandspiel", name: "落沙创世 · 物理化学沙盒", icon: "⏳", engine: "pixel", githubStars: "3.2k", cats: ["github", "pixel", "solo"], mp: false, maxPlayers: 1, keywords: "sandspiel 落沙 物理沙盒 化学 元素 wasm github", desc: "GitHub 3.2k Star Rust+WASM 粒子沙盒！20 种元素自由碰撞交互（沙/水/火/岩浆/炸药/强酸/植物/病毒/白蚁），已做离线与全元素汉化！" },
+  { id: "gh_hextris", name: "六边形消除 · 极速街机", icon: "🛑", githubStars: "2.5k", cats: ["github", "solo", "puzzle"], mp: false, maxPlayers: 1, keywords: "hextris 六边形消除 俄罗斯方块 街机 github", desc: "GitHub 2.5k Star 极速六边形消除！按方向键旋转中心六边形接住六面彩块，三连同色即消，连击倍率极高，已全部汉化去广告！" },
+  { id: "gh_yulegeyu", name: "鱼了个鱼 · 开源羊了个羊", icon: "🐟", githubStars: "1.8k", cats: ["github", "solo", "puzzle"], mp: false, maxPlayers: 1, keywords: "yulegeyu 鱼了个鱼 羊了个羊 三消 消除 github", desc: "GitHub 1.8k Star 纯前端开源堆叠三消！支持 4 档难度、多种预设主题与辅助道具，原汁原味简体中文开箱即玩！" },
+  { id: "gh_hexgl", name: "HexGL · 3D 反重力飞船", icon: "🛸", engine: "3d", githubStars: "1.8k", cats: ["github", "3d", "solo"], mp: false, maxPlayers: 1, keywords: "hexgl 3d webgl 赛车 反重力 飞船 竞速 github", desc: "GitHub 1.8k Star 经典 WebGL 3D 反重力极速飞船竞速！霓虹未来赛道 + 加速带 + 高画质光影，菜单与操控界面已全部汉化！" },
+  { id: "gh_pacman", name: "经典吃豆人 · Pac-Man", icon: "🟡", engine: "pixel", githubStars: "1.6k", cats: ["github", "pixel", "solo"], mp: false, maxPlayers: 1, keywords: "pacman 吃豆人 街机 迷宫 像素 github", desc: "GitHub 1.6k Star 高分移植吃豆人！多关卡迷宫 + 4 只智能协同追击幽灵算法 + 吃大力丸反杀，纯粹简体中文离线畅玩！" },
   // 真 3D 立体游戏
   { id: "tunnel3d", name: "3D 赛博极速隧道", icon: "🚀", engine: "3d", cats: ["3d", "solo", "mp"], mp: true, maxPlayers: 2, desc: "3D 透视旋转光环隧道极速穿行，收集蓝色晶体并刷新跨网极速记录！" },
   { id: "stack3d", name: "3D 立体叠叠乐", icon: "🏗️", engine: "3d", cats: ["3d", "solo", "mp"], mp: true, maxPlayers: 2, desc: "等轴测 3D 三面受光彩虹高塔，精准落块触发完美扩宽连击与高度对决！" },
@@ -656,10 +668,12 @@ function renderLobby() {
       : g.engine === "pixel"
         ? `<span class="gc-tag is-px">👾 像素风</span>`
         : "";
+    const ghTag = g.githubStars ? `<span class="gc-tag is-gh">⭐ ${escHtml(g.githubStars)}</span>` : "";
     card.innerHTML = `
       <div class="gc-top">
         <span class="gc-icon">${g.icon}</span>
         <div class="gc-tags">
+          ${ghTag}
           ${engineTag}
           ${g.mp ? `<span class="gc-tag mp">⚔️ 联机/PK</span>` : `<span class="gc-tag">🔥 单人</span>`}
         </div>
@@ -810,7 +824,7 @@ async function openGame(gameId) {
 
   net?.updateProfile({ gameId });
 
-  const mountFn = QUAKE_GAMES[gameId] || OPENTTD_GAMES[gameId] || VAMPIRE_GAMES[gameId] || GAMES_DOOM[gameId] || GAMES_3D[gameId] || GAMES_PIXEL[gameId] || MP_GAMES[gameId] || SOLO_GAMES[gameId];
+  const mountFn = GITHUB_TOP10_GAMES[gameId] || QUAKE_GAMES[gameId] || OPENTTD_GAMES[gameId] || VAMPIRE_GAMES[gameId] || GAMES_DOOM[gameId] || GAMES_3D[gameId] || GAMES_PIXEL[gameId] || MP_GAMES[gameId] || SOLO_GAMES[gameId];
   const ctx = {
     sfx,
     net,
