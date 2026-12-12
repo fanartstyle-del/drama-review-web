@@ -339,6 +339,7 @@
     <button type="button" id="btn-restore-dir" class="hl-btn" hidden title="一键恢复上次授权的本地游戏/Mod目录">🔄 恢复上次目录</button>
     <button type="button" id="btn-import-zip" class="hl-btn" title="导入本地 valve.zip 或自定义 Mod 压缩包">📦 导入 .zip</button>
     <button type="button" id="btn-inject-files" class="hl-btn" title="向当前运行的 Mod 目录热注入 .bsp / .wad / .mdl / .cfg 文件">🧩 热注入 Mod</button>
+    <a href="./assets/halflife/starter_valve/blackmesa_cc0.wad" download="blackmesa_cc0.wad" class="hl-btn" style="text-decoration:none;" title="下载内置 12 种黑山工业风 CC0 零版权 WAD3 贴图库用于 Hammer/TrenchBroom 制图">🎨 下载 CC0 贴图库</a>
   </div>
   <div class="bar-group">
     <select id="mod-dir-select" class="hl-select" title="切换 -game 模组目录">
@@ -364,7 +365,7 @@
     <canvas id="xash-canvas" tabindex="0"></canvas>
     <div id="boot-overlay" class="boot-overlay">
       <h2>λ 半条命 1 · GoldSrc Mod 开发引擎 (Xash3D FWGS)</h2>
-      <p id="boot-desc">正在加载开源 Xash3D FWGS v1.2.2 WebAssembly 引擎、HL1 SDK 动态库与零版权 Mod 沙盒测试图...</p>
+      <p id="boot-desc">正在加载开源 Xash3D FWGS v1.2.2 WebAssembly 引擎、HL1 SDK 动态库与黑山工业风 CC0 贴图沙盒（含 12 种 WAD3 材质与双 3D 演示关卡）...</p>
       <div class="progress-track"><div id="boot-progress" class="progress-fill"></div></div>
       <div class="bar-group">
         <button type="button" id="btn-overlay-mount" class="hl-btn accent" hidden>📂 立即挂载本地 Half-Life / Mod 目录</button>
@@ -417,7 +418,7 @@
     <ul>
       <li><strong>非商业用途限定</strong>：本「半条命 1 · GoldSrc Mod 开发引擎 (Xash3D FWGS)」页面仅提供给作者与开发者用于<strong>个人非商业 Mod 制作、关卡沙盒预览、实体脚本调试与 WebAssembly 引擎研究</strong>，严禁任何形式的商业销售、付费引流或营利性运营。</li>
       <li><strong>版权与商标归属</strong>：<em>Half-Life®</em>、<em>GoldSrc®</em> 及其相关商标与原版商业内容版权均归 <strong>Valve Corporation（维尔福公司）</strong> 所有。</li>
-      <li><strong>零专有资产托管承诺</strong>：本站仓库与服务器<strong>未存储、未分发任何 Valve 商业原版文件</strong>（无原版 <code>pak0.pak</code>、<code>halflife.wad</code>、原版剧情关卡或模型贴图）。默认启动的是 100% 原创零版权最小测试沙盒（<code>mod_sandbox.bsp</code>）。</li>
+      <li><strong>零专有资产托管承诺</strong>：本站仓库与服务器<strong>未存储、未分发任何 Valve 商业原版文件</strong>（无原版 <code>pak0.pak</code>、<code>halflife.wad</code>、原版剧情关卡或模型贴图）。默认内置的是 100% 原创零版权工业风测试材质包（<code>blackmesa_cc0.wad</code>）与双演示关卡（<code>mod_sandbox.bsp</code> / <code>bm_corridor.bsp</code>）。</li>
       <li><strong>本地资产隐私运行</strong>：通过顶部「📂 挂载本地目录 / 📦 导入 .zip / 🧩 热注入 Mod」加载的您本人合法持有的 Steam 正版客户端或自研 Mod 文件，全部直接读取至您浏览器的 <strong>Emscripten 内存虚拟文件系统 (/rodir/)</strong> 中，绝不上传至任何远端服务器。</li>
       <li><strong>开源技术栈致谢</strong>：引擎核心基于开源 <strong>Xash3D FWGS</strong>（GPL-3.0 / JS 包装器 MIT），客户端/服务端逻辑库基于 Valve 开源 <strong>Half-Life 1 SDK (hlsdk-portable)</strong>，本地压缩包解析基于 <strong>fflate</strong>（MIT）。</li>
     </ul>
@@ -618,7 +619,7 @@ function refreshSelectorsFromVfs() {
 }
 
 async function loadStarterAssets() {
-  setProgress(22, "下载开源 Xash3D 界面包 (extras.pk3) 与最小 Mod 沙盒...");
+  setProgress(22, "下载开源 Xash3D 界面包 (extras.pk3) 与黑山工业风 CC0 贴图沙盒...");
   const starterPaths = [
     "valve/liblist.gam",
     "valve/valve.rc",
@@ -627,18 +628,20 @@ async function loadStarterAssets() {
     "valve/skill.cfg",
     "valve/delta.lst",
     "valve/gfx.wad",
+    "valve/blackmesa_cc0.wad",
     "valve/gfx/palette.lmp",
     "valve/sprites/hud.txt",
     "valve/sprites/hud_dev.spr",
-    "valve/maps/mod_sandbox.bsp"
+    "valve/maps/mod_sandbox.bsp",
+    "valve/maps/bm_corridor.bsp"
   ];
   const [extrasBuf, ...starterBufs] = await Promise.all([
-    fetch("./assets/halflife/xash/extras.pk3?v=8.8").then((r) => {
+    fetch("./assets/halflife/xash/extras.pk3?v=8.10").then((r) => {
       if (!r.ok) throw new Error(`HTTP ${r.status} extras.pk3`);
       return r.arrayBuffer();
     }),
     ...starterPaths.map((p) => {
-      const src = `./assets/halflife/starter_valve/${p.replace(/^valve\//, "")}?v=8.8`;
+      const src = `./assets/halflife/starter_valve/${p.replace(/^valve\//, "")}?v=8.10`;
       return fetch(src).then((r) => {
         if (!r.ok) throw new Error(`HTTP ${r.status} ${src}`);
         return r.arrayBuffer();
@@ -1126,7 +1129,7 @@ window.__HL_WORKBENCH__ = {
     const savedHandle = await loadLastDirHandle();
     if (savedHandle) btnRestoreDir.hidden = false;
     await loadStarterAssets();
-    await startXashEngine({ autoMap: "mod_sandbox", gameDir: "valve", label: "零版权 Mod 沙盒" });
+    await startXashEngine({ autoMap: "mod_sandbox", gameDir: "valve", label: "黑山风 CC0 贴图沙盒" });
   } catch (err) {
     engineState = "error";
     setStatus("❌ 启动失败", "err");

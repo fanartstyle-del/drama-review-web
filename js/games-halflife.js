@@ -17,8 +17,8 @@ function mountHalfLifeMod(container, ctx) {
   tipBar.style.color = "#9ca3af";
   tipBar.innerHTML = `
     <span><b style="color:#fb923c">λ 半条命 1 · GoldSrc Mod 开发引擎</b>：</span>
-    <span style="color:#4ade80">Xash3D FWGS + HL1 SDK</span> ·
-    <span style="color:#38bdf8">纯本地挂载 valve/Mod 目录与 .zip</span> ·
+    <span style="color:#4ade80">黑山风 CC0 贴图库 (12材质) & 双 3D 演示图</span> ·
+    <span style="color:#38bdf8">纯本地挂载 Steam valve/Mod</span> ·
     <span style="color:#fbbf24">热注入 .bsp/.wad/.mdl & 实时控制台</span>
   `;
 
@@ -30,7 +30,7 @@ function mountHalfLifeMod(container, ctx) {
   iframe.style.border = "1px solid rgba(249, 115, 22, 0.35)";
   iframe.style.borderRadius = "10px";
   iframe.style.background = "#06080c";
-  iframe.src = "./halflife-runner.html?v=8.8";
+  iframe.src = "./halflife-runner.html?v=8.10";
   iframe.addEventListener("load", () => {
     try {
       iframe.focus();
@@ -66,7 +66,7 @@ function mountHalfLifeMod(container, ctx) {
 
   return {
     reset() {
-      iframe.src = `./halflife-runner.html?v=8.8&t=${Date.now()}`;
+      iframe.src = `./halflife-runner.html?v=8.10&t=${Date.now()}`;
     },
     destroy() {
       iframe.src = "about:blank";
