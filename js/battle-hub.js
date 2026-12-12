@@ -14,8 +14,8 @@ import { GAMES_PIXEL } from "./games-pixel.js?v=8.9";
 import { GAMES_DOOM } from "./games-doom.js?v=8.9";
 import { VAMPIRE_GAMES } from "./games-vampire.js?v=8.9";
 import { OPENTTD_GAMES } from "./games-openttd.js?v=8.9";
-import { HALFLIFE_GAMES } from "./games-halflife.js?v=10.1";
-import { QUAKE_GAMES } from "./games-quake.js?v=10.1";
+import { HALFLIFE_GAMES } from "./games-halflife.js?v=10.2";
+import { QUAKE_GAMES } from "./games-quake.js?v=10.2";
 
 const BEST_KEY_PREFIX = "drama_battle_best_v1_";
 const CHAT_PREFS_KEY = "drama_battle_chat_prefs_v1";

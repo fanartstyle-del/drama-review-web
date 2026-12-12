@@ -431,8 +431,8 @@
 </div>
 
 <script type="module">
-import { Xash3D } from "./assets/halflife/xash/index.js?v=10.1";
-import { unzipSync, zipSync } from "./assets/halflife/fflate.esm.js?v=10.1";
+import { Xash3D } from "./assets/halflife/xash/index.js?v=10.2";
+import { unzipSync, zipSync } from "./assets/halflife/fflate.esm.js?v=10.2";
 
 const canvas = document.getElementById("canvas");
 const statusPill = document.getElementById("status-pill");
@@ -622,11 +622,11 @@ function refreshSelectorsFromVfs() {
 async function loadStarterAssets() {
   setProgress(24, "下载开源 Xash3D 界面包与黑山 C 区双章开源资产包 (starter_valve.zip)...");
   const [extrasBuf, starterZipBuf] = await Promise.all([
-    fetch("./assets/halflife/xash/extras.pk3?v=10.1").then((r) => {
+    fetch("./assets/halflife/xash/extras.pk3?v=10.2").then((r) => {
       if (!r.ok) throw new Error(`HTTP ${r.status} extras.pk3`);
       return r.arrayBuffer();
     }),
-    fetch("./assets/halflife/starter_valve.zip?v=10.1").then((r) => {
+    fetch("./assets/halflife/starter_valve.zip?v=10.2").then((r) => {
       if (!r.ok) throw new Error(`HTTP ${r.status} starter_valve.zip`);
       return r.arrayBuffer();
     })
@@ -716,21 +716,21 @@ async function startXashEngine({ autoMap = "mod_sandbox", gameDir = activeGameDi
     renderer: selectedRenderer === "webgl2" ? "gles3compat" : "soft",
     arguments: args,
     libraries: {
-      xash: `${base}/xash/xash.wasm?v=10.1`,
-      filesystem: `${base}/xash/filesystem_stdio.wasm?v=10.1`,
-      menu: `${base}/xash/libmenu.wasm?v=10.1`,
-      client: `${base}/hlsdk/client_emscripten_wasm32.wasm?v=10.1`,
-      server: `${base}/hlsdk/hl_emscripten_wasm32.wasm?v=10.1`,
+      xash: `${base}/xash/xash.wasm?v=10.2`,
+      filesystem: `${base}/xash/filesystem_stdio.wasm?v=10.2`,
+      menu: `${base}/xash/libmenu.wasm?v=10.2`,
+      client: `${base}/hlsdk/client_emscripten_wasm32.wasm?v=10.2`,
+      server: `${base}/hlsdk/hl_emscripten_wasm32.wasm?v=10.2`,
       render: {
-        gles3compat: `${base}/xash/libref_webgl2.wasm?v=10.1`,
-        gl4es: `${base}/xash/libref_webgl2.wasm?v=10.1`,
-        soft: `${base}/xash/libref_soft.wasm?v=10.1`
+        gles3compat: `${base}/xash/libref_webgl2.wasm?v=10.2`,
+        gl4es: `${base}/xash/libref_webgl2.wasm?v=10.2`,
+        soft: `${base}/xash/libref_soft.wasm?v=10.2`
       }
     },
     filesMap: {
-      "libvgui_support.wasm": `${base}/xash/libmenu.wasm?v=10.1`,
-      "dlls/bshift_emscripten_wasm32.wasm": `${base}/hlsdk/hl_emscripten_wasm32.wasm?v=10.1`,
-      "dlls/opfor_emscripten_wasm32.wasm": `${base}/hlsdk/hl_emscripten_wasm32.wasm?v=10.1`
+      "libvgui_support.wasm": `${base}/xash/libmenu.wasm?v=10.2`,
+      "dlls/bshift_emscripten_wasm32.wasm": `${base}/hlsdk/hl_emscripten_wasm32.wasm?v=10.2`,
+      "dlls/opfor_emscripten_wasm32.wasm": `${base}/hlsdk/hl_emscripten_wasm32.wasm?v=10.2`
     },
     module: {
       elementPointerLock: true,
