@@ -431,8 +431,8 @@
 </div>
 
 <script type="module">
-import { Xash3D } from "./assets/halflife/xash/index.js?v=10.0";
-import { unzipSync, zipSync } from "./assets/halflife/fflate.esm.js?v=10.0";
+import { Xash3D } from "./assets/halflife/xash/index.js?v=10.1";
+import { unzipSync, zipSync } from "./assets/halflife/fflate.esm.js?v=10.1";
 
 const canvas = document.getElementById("canvas");
 const statusPill = document.getElementById("status-pill");
@@ -622,11 +622,11 @@ function refreshSelectorsFromVfs() {
 async function loadStarterAssets() {
   setProgress(24, "下载开源 Xash3D 界面包与黑山 C 区双章开源资产包 (starter_valve.zip)...");
   const [extrasBuf, starterZipBuf] = await Promise.all([
-    fetch("./assets/halflife/xash/extras.pk3?v=10.0").then((r) => {
+    fetch("./assets/halflife/xash/extras.pk3?v=10.1").then((r) => {
       if (!r.ok) throw new Error(`HTTP ${r.status} extras.pk3`);
       return r.arrayBuffer();
     }),
-    fetch("./assets/halflife/starter_valve.zip?v=10.0").then((r) => {
+    fetch("./assets/halflife/starter_valve.zip?v=10.1").then((r) => {
       if (!r.ok) throw new Error(`HTTP ${r.status} starter_valve.zip`);
       return r.arrayBuffer();
     })
@@ -692,6 +692,8 @@ async function startXashEngine({ autoMap = "mod_sandbox", gameDir = activeGameDi
     "-width", String(targetW),
     "-height", String(targetH),
     "+hud_scale", "1",
+    "+hud_fastswitch", "1",
+    "+hud_drawhistory_time", "0",
     "+volume", "0.25",
     "+developer", "0",
     "+scr_conspeed", "9999",
@@ -714,21 +716,21 @@ async function startXashEngine({ autoMap = "mod_sandbox", gameDir = activeGameDi
     renderer: selectedRenderer === "webgl2" ? "gles3compat" : "soft",
     arguments: args,
     libraries: {
-      xash: `${base}/xash/xash.wasm?v=10.0`,
-      filesystem: `${base}/xash/filesystem_stdio.wasm?v=10.0`,
-      menu: `${base}/xash/libmenu.wasm?v=10.0`,
-      client: `${base}/hlsdk/client_emscripten_wasm32.wasm?v=10.0`,
-      server: `${base}/hlsdk/hl_emscripten_wasm32.wasm?v=10.0`,
+      xash: `${base}/xash/xash.wasm?v=10.1`,
+      filesystem: `${base}/xash/filesystem_stdio.wasm?v=10.1`,
+      menu: `${base}/xash/libmenu.wasm?v=10.1`,
+      client: `${base}/hlsdk/client_emscripten_wasm32.wasm?v=10.1`,
+      server: `${base}/hlsdk/hl_emscripten_wasm32.wasm?v=10.1`,
       render: {
-        gles3compat: `${base}/xash/libref_webgl2.wasm?v=10.0`,
-        gl4es: `${base}/xash/libref_webgl2.wasm?v=10.0`,
-        soft: `${base}/xash/libref_soft.wasm?v=10.0`
+        gles3compat: `${base}/xash/libref_webgl2.wasm?v=10.1`,
+        gl4es: `${base}/xash/libref_webgl2.wasm?v=10.1`,
+        soft: `${base}/xash/libref_soft.wasm?v=10.1`
       }
     },
     filesMap: {
-      "libvgui_support.wasm": `${base}/xash/libmenu.wasm?v=10.0`,
-      "dlls/bshift_emscripten_wasm32.wasm": `${base}/hlsdk/hl_emscripten_wasm32.wasm?v=10.0`,
-      "dlls/opfor_emscripten_wasm32.wasm": `${base}/hlsdk/hl_emscripten_wasm32.wasm?v=10.0`
+      "libvgui_support.wasm": `${base}/xash/libmenu.wasm?v=10.1`,
+      "dlls/bshift_emscripten_wasm32.wasm": `${base}/hlsdk/hl_emscripten_wasm32.wasm?v=10.1`,
+      "dlls/opfor_emscripten_wasm32.wasm": `${base}/hlsdk/hl_emscripten_wasm32.wasm?v=10.1`
     },
     module: {
       elementPointerLock: true,
@@ -1117,6 +1119,17 @@ function updatePointerHint() {
   }
 }
 document.addEventListener("pointerlockchange", updatePointerHint);
+
+// Intercept ESC so browser Pointer Lock releases cleanly without opening Xash3D's English Resume/Quit menu
+window.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") {
+    if (disclaimerModal && !disclaimerModal.hidden) {
+      closeDisclaimer();
+    }
+    e.preventDefault();
+    e.stopImmediatePropagation();
+  }
+}, true);
 
 canvas.addEventListener("click", () => {
   canvas.focus();
