@@ -1,0 +1,412 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>雷神之锤 1 · LibreQuake 完整 3D 开源版 (FTEQW WebGL)</title>
+<link rel="icon" type="image/svg+xml" href="./icon.svg">
+<style>
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  html, body {
+    margin: 0;
+    padding: 0;
+    width: 100%;
+    height: 100%;
+    background: #09080c;
+    color: #e7e5e4;
+    font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", "Segoe UI", sans-serif;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    user-select: none;
+  }
+  .qk-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    padding: 6px 10px;
+    background: linear-gradient(180deg, #1a1612 0%, #110f0d 100%);
+    border-bottom: 1px solid rgba(217, 119, 6, 0.42);
+    flex-wrap: wrap;
+    font-size: 12px;
+    z-index: 6;
+  }
+  .bar-group {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+  .qk-badge {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 24px;
+    height: 24px;
+    border-radius: 6px;
+    background: rgba(217, 119, 6, 0.2);
+    border: 1px solid rgba(217, 119, 6, 0.55);
+    color: #fbbf24;
+    font-size: 14px;
+  }
+  .status-pill {
+    padding: 3px 10px;
+    border-radius: 999px;
+    font-weight: 700;
+    font-size: 11.5px;
+    background: rgba(217, 119, 6, 0.16);
+    color: #fcd34d;
+    border: 1px solid rgba(217, 119, 6, 0.4);
+    white-space: nowrap;
+  }
+  .status-pill.ok {
+    background: rgba(34, 197, 94, 0.16);
+    color: #4ade80;
+    border-color: rgba(34, 197, 94, 0.4);
+  }
+  .status-pill.err {
+    background: rgba(239, 68, 68, 0.16);
+    color: #fca5a5;
+    border-color: rgba(239, 68, 68, 0.45);
+  }
+  .qk-btn, .qk-select {
+    background: #1f1b18;
+    color: #f5f5f4;
+    border: 1px solid rgba(168, 162, 158, 0.28);
+    border-radius: 6px;
+    padding: 4px 8px;
+    font-size: 11.5px;
+    font-weight: 600;
+    cursor: pointer;
+    outline: none;
+  }
+  .qk-btn:hover, .qk-select:hover {
+    border-color: rgba(245, 158, 11, 0.72);
+    background: #2b241e;
+  }
+  .qk-btn.accent {
+    background: rgba(217, 119, 6, 0.22);
+    border-color: rgba(245, 158, 11, 0.65);
+    color: #fde68a;
+  }
+  .qk-btn.accent:hover {
+    background: rgba(217, 119, 6, 0.35);
+  }
+  .stage-wrap {
+    position: relative;
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: #050507;
+    overflow: hidden;
+  }
+  #canvas {
+    width: 100%;
+    height: 100%;
+    display: block;
+    outline: none;
+    background: #050507;
+  }
+  .boot-overlay {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    background: rgba(10, 9, 13, 0.92);
+    z-index: 4;
+    padding: 20px;
+    text-align: center;
+  }
+  .boot-overlay h2 {
+    margin: 0;
+    font-size: 19px;
+    color: #f59e0b;
+  }
+  .boot-overlay p {
+    margin: 0;
+    font-size: 12.5px;
+    color: #a8a29e;
+    max-width: 520px;
+    line-height: 1.55;
+  }
+  .progress-track {
+    width: min(360px, 85%);
+    height: 8px;
+    border-radius: 999px;
+    background: #1c1917;
+    overflow: hidden;
+    border: 1px solid rgba(217, 119, 6, 0.38);
+  }
+  .progress-fill {
+    height: 100%;
+    width: 8%;
+    background: linear-gradient(90deg, #b45309, #f59e0b);
+    transition: width 0.2s ease;
+  }
+  .hint-chip {
+    position: absolute;
+    left: 10px;
+    bottom: 10px;
+    padding: 4px 9px;
+    border-radius: 6px;
+    background: rgba(12, 10, 9, 0.78);
+    border: 1px solid rgba(168, 162, 158, 0.22);
+    font-size: 11px;
+    color: #a8a29e;
+    pointer-events: none;
+    z-index: 3;
+  }
+</style>
+</head>
+<body>
+<header class="qk-bar">
+  <div class="bar-group">
+    <span class="qk-badge">🪓</span>
+    <span id="status-pill" class="status-pill">⏳ 正在加载 FTEQW 引擎与 LibreQuake 完整资产...</span>
+    <select id="map-select" class="qk-select" title="选择 3D 战役关卡">
+      <option value="start">大厅 · 难度选择传送门 (start)</option>
+      <option value="lq_e0m1">第 1 关 · 暗影前哨 (lq_e0m1)</option>
+      <option value="lq_e0m2">第 2 关 · 幽暗地窖 (lq_e0m2)</option>
+      <option value="lq_e0m3">第 3 关 · 铁锈熔炉 (lq_e0m3)</option>
+      <option value="lq_e0m4">第 4 关 · 迷雾深渊 (lq_e0m4)</option>
+      <option value="lq_e0m5">第 5 关 · 石碑圣殿 (lq_e0m5)</option>
+      <option value="lq_e0m6">第 6 关 · 虚空回廊 (lq_e0m6)</option>
+      <option value="lq_e0m7">第 7 关 · 末日尖塔 (lq_e0m7)</option>
+      <option value="lq_e0m8">第 8 关 · 终极审判 (lq_e0m8)</option>
+      <option value="dev">武器与怪物测试场 (dev)</option>
+    </select>
+    <button type="button" id="btn-switch-map" class="qk-btn accent">▶ 立即切关</button>
+    <select id="style-select" class="qk-select" title="画面渲染风格">
+      <option value="modern">现代动态光影</option>
+      <option value="retro">经典复古像素</option>
+    </select>
+  </div>
+  <div class="bar-group">
+    <button type="button" id="btn-load-mod" class="qk-btn" title="挂载自定义 Quake .pak / .pk3 / .bsp Mod 文件">📂 挂载 Mod</button>
+    <a href="./assets/librequake/LICENSE.txt" target="_blank" rel="noopener" class="qk-btn" style="text-decoration:none;">📜 BSD开源许可</a>
+    <button type="button" id="btn-fullscreen" class="qk-btn" title="全屏战斗">⛶ 全屏</button>
+  </div>
+</header>
+
+<div class="stage-wrap" id="stage-wrap">
+  <canvas id="canvas" tabindex="0" oncontextmenu="event.preventDefault()"></canvas>
+  <div id="boot-overlay" class="boot-overlay">
+    <h2>🪓 雷神之锤 1 · LibreQuake 完整 3D 开源版</h2>
+    <p id="boot-desc">正在下载 LibreQuake 完整 3D 资源包（27 MB，包含全套贴图、8 大武器、3D 怪物、音效与 10 张完整战役地图）...</p>
+    <div class="progress-track"><div id="boot-progress" class="progress-fill"></div></div>
+  </div>
+  <div class="hint-chip">点击画面锁定 360° FPS 视角 · WASD 移动 · Space 跳跃 · 鼠标左键开火 · 1~8 切武器 · `~` 控制台 · ESC 释放鼠标</div>
+</div>
+
+<input type="file" id="picker-mod" accept=".pak,.pk3,.bsp,.cfg" multiple hidden>
+
+<script>
+(() => {
+  const params = new URLSearchParams(window.location.search);
+  const selectedMap = params.get("map") || "lq_e0m1";
+  const selectedStyle = params.get("style") === "retro" ? "retro" : "modern";
+
+  const statusPill = document.getElementById("status-pill");
+  const bootOverlay = document.getElementById("boot-overlay");
+  const bootDesc = document.getElementById("boot-desc");
+  const bootProgress = document.getElementById("boot-progress");
+  const mapSelect = document.getElementById("map-select");
+  const styleSelect = document.getElementById("style-select");
+  const canvas = document.getElementById("canvas");
+
+  if (Array.from(mapSelect.options).some((o) => o.value === selectedMap)) {
+    mapSelect.value = selectedMap;
+  }
+  styleSelect.value = selectedStyle;
+
+  function str2ab(str) {
+    const buf = new ArrayBuffer(str.length);
+    const view = new Uint8Array(buf);
+    for (let i = 0; i < str.length; i++) view[i] = str.charCodeAt(i) & 0xff;
+    return buf;
+  }
+
+  const stageWrap = document.getElementById("stage-wrap");
+  const initW = Math.max(800, Math.floor(stageWrap.clientWidth || 1020));
+  const initH = Math.max(520, Math.floor(stageWrap.clientHeight || 600));
+  canvas.width = initW;
+  canvas.height = initH;
+
+  const autoexecLines = [
+    'bind "w" "+forward"',
+    'bind "s" "+back"',
+    'bind "a" "+moveleft"',
+    'bind "d" "+moveright"',
+    'bind "SPACE" "+jump"',
+    'bind "CTRL" "+movedown"',
+    'bind "MOUSE1" "+attack"',
+    'bind "MWHEELDOWN" "impulse 12"',
+    'bind "MWHEELUP" "impulse 10"',
+    'bind "1" "impulse 1"',
+    'bind "2" "impulse 2"',
+    'bind "3" "impulse 3"',
+    'bind "4" "impulse 4"',
+    'bind "5" "impulse 5"',
+    'bind "6" "impulse 6"',
+    'bind "7" "impulse 7"',
+    'bind "8" "impulse 8"',
+    'bind "`" "toggleconsole"',
+    'bind "~" "toggleconsole"',
+    "+mlook",
+    "crosshair 1",
+    "fov 95",
+    "sensitivity 4",
+    "cl_bob 0.01",
+    "v_kickroll 0",
+    "v_kickpitch 0",
+    "volume 0.35",
+    selectedStyle === "retro" ? "exec style_fte_retro.cfg" : "exec style_fte_modern.cfg",
+    `map ${selectedMap}`
+  ].join("\n") + "\n";
+
+  const logs = [];
+  let engineReady = false;
+  let totalDeps = 0;
+
+  window.Module = {
+    canvas,
+    files: {
+      "id1/pak0.pk3": "./assets/librequake/id1/pak0.pk3?v=8.9",
+      "id1/quake.rc": str2ab("exec autoexec.cfg\n"),
+      "id1/autoexec.cfg": str2ab(autoexecLines)
+    },
+    arguments: ["-quake", "-nohome", "+exec", "autoexec.cfg"],
+    locateFile: (path) => `./assets/librequake/${path}?v=8.9`,
+    print: (txt) => {
+      const line = String(txt || "");
+      logs.push(line);
+      if (logs.length > 300) logs.shift();
+      if (/Client \S+ connected|Loading level|GL_BuildLightmaps|Executing autoexec/i.test(line)) {
+        bootOverlay.hidden = true;
+        engineReady = true;
+        statusPill.textContent = `✅ 运行中 · LibreQuake (${selectedMap})`;
+        statusPill.className = "status-pill ok";
+      }
+    },
+    printErr: (txt) => {
+      const line = String(txt || "");
+      logs.push(`[err] ${line}`);
+      if (logs.length > 300) logs.shift();
+    },
+    setStatus: (text) => {
+      const s = String(text || "");
+      const m = s.match(/([^(]+)\((\d+(?:\.\d+)?)\/(\d+)\)/);
+      if (m) {
+        const done = parseFloat(m[2]);
+        const tot = Math.max(1, parseFloat(m[3]));
+        const pct = Math.min(95, Math.round((done / tot) * 100));
+        bootProgress.style.width = `${Math.max(8, pct)}%`;
+        bootDesc.textContent = `正在读取开源 3D 资产包与引擎 (${pct}%)...`;
+        statusPill.textContent = `⏳ 加载资源 (${pct}%)`;
+      } else if (/Running/i.test(s)) {
+        bootProgress.style.width = "100%";
+        bootOverlay.hidden = true;
+        engineReady = true;
+        statusPill.textContent = `✅ 运行中 · LibreQuake (${selectedMap})`;
+        statusPill.className = "status-pill ok";
+      } else if (s) {
+        statusPill.textContent = `⏳ ${s}`;
+      }
+    },
+    monitorRunDependencies: (left) => {
+      totalDeps = Math.max(totalDeps, left);
+      if (left > 0) {
+        const done = totalDeps - left;
+        const pct = totalDeps > 0 ? Math.round((done / totalDeps) * 90) : 15;
+        bootProgress.style.width = `${Math.max(12, pct)}%`;
+        statusPill.textContent = `⏳ 下载 LibreQuake 资源 (${done}/${totalDeps})`;
+      } else {
+        bootProgress.style.width = "96%";
+        bootDesc.textContent = "资源就绪，正在初始化 WebGL 3D 场景与着色器...";
+      }
+    },
+    postRun: [
+      () => {
+        if (window.Module && window.Module.sched !== undefined) {
+          engineReady = true;
+          bootOverlay.hidden = true;
+          statusPill.textContent = `✅ 运行中 · LibreQuake (${selectedMap})`;
+          statusPill.className = "status-pill ok";
+        }
+      }
+    ]
+  };
+
+  function reloadWith(nextMap, nextStyle) {
+    const u = new URL(window.location.href);
+    u.searchParams.set("map", nextMap);
+    u.searchParams.set("style", nextStyle);
+    window.location.href = u.toString();
+  }
+
+  document.getElementById("btn-switch-map").addEventListener("click", () => {
+    reloadWith(mapSelect.value, styleSelect.value);
+  });
+  styleSelect.addEventListener("change", () => {
+    reloadWith(mapSelect.value, styleSelect.value);
+  });
+  document.getElementById("btn-fullscreen").addEventListener("click", () => {
+    const el = document.documentElement;
+    if (!document.fullscreenElement) el.requestFullscreen?.().catch(() => {});
+    else document.exitFullscreen?.().catch(() => {});
+  });
+  canvas.addEventListener("click", () => canvas.focus());
+
+  // Custom Mod loader
+  const pickerMod = document.getElementById("picker-mod");
+  document.getElementById("btn-load-mod").addEventListener("click", () => pickerMod.click());
+  pickerMod.addEventListener("change", async () => {
+    const files = Array.from(pickerMod.files || []);
+    if (!files.length) return;
+    try {
+      for (const f of files) {
+        const ab = await f.arrayBuffer();
+        const lower = f.name.toLowerCase();
+        const target = lower.endsWith(".bsp") ? `id1/maps/${f.name}` : `id1/${f.name}`;
+        window.Module.files[target] = ab;
+      }
+      statusPill.textContent = `🧩 已装载 ${files.length} 个 Mod 文件（可切换关卡测试）`;
+      statusPill.className = "status-pill ok";
+    } catch (err) {
+      statusPill.textContent = `❌ Mod 读取失败: ${err.message}`;
+      statusPill.className = "status-pill err";
+    }
+    pickerMod.value = "";
+  });
+
+  window.__QUAKE_RUNNER__ = {
+    getState: () => ({
+      ready: engineReady,
+      map: selectedMap,
+      style: selectedStyle,
+      canvasSize: { w: canvas.width, h: canvas.height, cw: canvas.clientWidth, ch: canvas.clientHeight },
+      logCount: logs.length
+    }),
+    getLogs: () => logs.slice(-80)
+  };
+
+  // Inject ftewebgl.js strictly AFTER window.Module is ready
+  const script = document.createElement("script");
+  script.src = "./assets/librequake/ftewebgl.js?v=8.9";
+  script.async = true;
+  script.onerror = () => {
+    statusPill.textContent = "❌ 引擎脚本下载失败";
+    statusPill.className = "status-pill err";
+  };
+  document.body.appendChild(script);
+})();
+</script>
+</body>
+</html>
