@@ -1,0 +1,36 @@
+========================================================================
+非商业 Mod 开发与版权声明 / Non-Commercial Mod Dev & Copyright Notice
+========================================================================
+
+1. 非商业与学习研究声明（Non-Commercial Mod Development Purpose）
+------------------------------------------------------------------------
+本页面提供的「半条命 1 · Mod 开发引擎 (Xash3D)」工作台仅用于个人非商业性质的
+GoldSrc / Half-Life® Mod（模组）开发、关卡调试、实体测试与 WebAssembly 引擎
+移植技术学习研究，严禁用于任何商业盈利、付费分发或商业运营用途。
+
+2. 版权与商标归属（Valve Corporation Intellectual Property）
+------------------------------------------------------------------------
+"Half-Life®"、"GoldSrc®" 及相关商标、游戏品牌与原版商业资产的版权均归
+Valve Corporation（维尔福公司）所有。
+
+3. 零专有商业资产承诺（Zero Valve Proprietary Assets Hosted）
+------------------------------------------------------------------------
+本网站仓库（含网页前端及静态资源目录）**未包含、未托管亦未分发**任何
+Valve 商业原版游戏文件（如原版 pak0.pak、halflife.wad、原版剧情地图、
+原版人物模型、材质或音频）。
+
+内置仅包含一套 100% 原创、零版权的最小化测试沙盒（starter_valve/），用于
+验证引擎启动与基础渲染。如需调试完整半条命关卡或依赖原版资源的 Mod，请用户
+通过顶部「挂载本地目录 / 导入本地 .zip」功能，加载您本人合法拥有的 Steam
+正版 Half-Life 客户端文件；所有本地资产均仅在您自己的浏览器内存虚拟文件系统
+（Emscripten FS / IndexedDB）中即时解析运行，绝不上传至任何服务器。
+
+4. 开源组件许可致谢（Open-Source Acknowledgments）
+------------------------------------------------------------------------
+- Xash3D FWGS Engine (Flying With Gauss / Velaron):
+  https://github.com/FWGS/xash3d-fwgs (GPL-3.0 / JS Wrapper MIT)
+- Half-Life 1 SDK (hlsdk-portable, Valve Software / FWGS):
+  https://github.com/FWGS/hlsdk-portable (Half-Life 1 SDK License)
+- fflate (101arrowz):
+  https://github.com/101arrowz/fflate (MIT License)
+========================================================================

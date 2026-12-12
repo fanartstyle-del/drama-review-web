@@ -1,0 +1,5 @@
+// Xash3D FWGS Non-Commercial Mod Dev Sandbox Startup
+stuffcmds
+exec default.cfg
+exec autoexec.cfg
+exec skill.cfg
