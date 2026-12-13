@@ -144,7 +144,7 @@ export function createBattleNet(opts = {}) {
   };
   const emitStart = (info) => opts.onStart?.(info);
   const emitAction = (msg) => opts.onAction?.(msg);
-  const emitChat = (msg) => opts.onChat?.(msg);
+  const emitNotice = (txt) => opts.onSystemNotice?.(txt);
 
   function myPlayerBrief() {
     return { id: myUser.id, username, nick, avatar };
@@ -243,7 +243,7 @@ export function createBattleNet(opts = {}) {
     else vlanRooms.set(nextRoom.code, { ...nextRoom, updatedAt: Date.now() });
     rebuildVlanPresence();
     if (reasonText) {
-      emitChat({ fromId: "SYS", fromNick: "系统", avatar: "👋", text: reasonText, ts: Date.now() });
+      emitNotice(reasonText);
     }
   }
 
@@ -387,8 +387,6 @@ export function createBattleNet(opts = {}) {
           }
           sendStartAck(currentRoom?.code || msg.code, lastStartSeed);
           emitStart(msg);
-        } else if (msg._rtc === "chat") {
-          emitChat(msg.msg);
         } else if (msg._rtc === "leave_req" && msg.userId && currentRoom && (!msg.code || msg.code === currentRoom.code)) {
           removePlayerFromCurrentRoom(msg.userId, `👋 ${msg.nick || "对手"} 已离开房间`);
         }
@@ -706,13 +704,6 @@ export function createBattleNet(opts = {}) {
       return;
     }
 
-    if (topic === `${VLAN_ROOT}/lobby_chat` && data && !retained) {
-      if (data.sig === BATTLE_SITE_SIG && data.fromId !== myUser.id) {
-        if (!data.roomId || currentRoom?.code === data.roomId) emitChat(data);
-      }
-      return;
-    }
-
     if (currentRoom && topic === `${VLAN_ROOT}/room/${currentRoom.code}/rtc` && data) {
       if (data.sig === BATTLE_SITE_SIG) handleAutoRtcSignal(data);
       return;
@@ -791,7 +782,6 @@ export function createBattleNet(opts = {}) {
           const allSubs = [
             `${VLAN_ROOT}/presence/+`,
             `${VLAN_ROOT}/rooms/+`,
-            `${VLAN_ROOT}/lobby_chat`,
             `${VLAN_ROOT}/ping/${myUser.id}`,
             ...Array.from(extraTopics)
           ];
@@ -861,7 +851,6 @@ export function createBattleNet(opts = {}) {
     sse.addEventListener("room_state", (e) => { try { emitRoom(JSON.parse(e.data)); } catch (_err) {} });
     sse.addEventListener("room_start", (e) => { try { emitStart(JSON.parse(e.data)); } catch (_err) {} });
     sse.addEventListener("room_action", (e) => { try { emitAction(JSON.parse(e.data)); } catch (_err) {} });
-    sse.addEventListener("chat", (e) => { try { emitChat(JSON.parse(e.data)); } catch (_err) {} });
     hbTimer = setInterval(() => {
       if (!token) return;
       fetchJson("/api/battle/heartbeat", { method: "POST", body: JSON.stringify({ token, nick, avatar, gameId }) }).catch(() => {});
@@ -913,8 +902,6 @@ export function createBattleNet(opts = {}) {
           currentRoom.status = "playing"; emitRoom(currentRoom); emitStart(msg.payload);
         } else if (msg.type === "room_action" && currentRoom && msg.payload?.code === currentRoom.code) {
           emitAction({ code: currentRoom.code, fromId: msg.fromId, fromNick: msg.fromNick, payload: msg.payload.payload || {} });
-        } else if (msg.type === "chat") {
-          if (!msg.payload?.roomId || currentRoom?.code === msg.payload.roomId) emitChat(msg.payload);
         }
       };
       bcPost("hello", { gameId, roomId: "" });
@@ -935,7 +922,7 @@ export function createBattleNet(opts = {}) {
     };
     channel.onclose = () => {
       p2pConnected = false;
-      emitChat({ fromId: "SYS", fromNick: "系统", avatar: "🔗", text: "P2P 直连已断开", ts: Date.now() });
+      emitNotice("🔗 P2P 直连已断开");
     };
     channel.onmessage = (ev) => {
       try {
@@ -954,8 +941,6 @@ export function createBattleNet(opts = {}) {
           emitStart(msg.payload);
         } else if (msg.type === "room_action") {
           emitAction(msg.payload);
-        } else if (msg.type === "chat") {
-          emitChat(msg.payload);
         }
       } catch (_e) {}
     };
@@ -1379,29 +1364,7 @@ export function createBattleNet(opts = {}) {
       }
     },
 
-    async sendChat(text) {
-      const clean = String(text || "").trim().slice(0, 120);
-      if (!clean) return;
-      const msg = {
-        sig: BATTLE_SITE_SIG, id: Date.now() + "-" + Math.random().toString(36).slice(2, 6),
-        fromId: myUser.id, fromNick: nick, username, avatar, roomId: currentRoom?.code || "", text: clean, ts: Date.now()
-      };
-      if (mode === "vlan") {
-        emitChat(msg);
-        if (currentRoom && autoP2POpen && autoDc?.readyState === "open") {
-          try { autoDc.send(JSON.stringify({ sig: BATTLE_SITE_SIG, _rtc: "chat", msg })); return; } catch (_e) {}
-        }
-        mqtt?.publish(`${VLAN_ROOT}/lobby_chat`, msg, false);
-        return;
-      }
-      if (mode === "site-server" && token) {
-        await fetchJson("/api/battle/chat", { method: "POST", body: JSON.stringify({ token, text: clean }) });
-        return;
-      }
-      emitChat(msg);
-      if (p2pConnected && dc?.readyState === "open") dc.send(JSON.stringify({ sig: BATTLE_SITE_SIG, type: "chat", payload: msg }));
-      else bcPost("chat", msg);
-    },
+    async sendChat() {},
 
     async createP2POffer(gid) {
       p2pGameId = gid || gameId;

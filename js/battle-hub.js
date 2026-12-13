@@ -5,8 +5,7 @@ import {
   verifyBattlePass
 } from "./battle-auth.js?v=8.9";
 import { sfx } from "./battle-sfx.js?v=8.9";
-import { createBattleNet } from "./battle-net.js?v=12.0";
-import { createBattleSocial } from "./battle-social.js?v=11.9";
+import { createBattleNet } from "./battle-net.js?v=12.1";
 import { SOLO_GAMES } from "./games-solo.js?v=11.1";
 import { MP_GAMES } from "./games-mp.js?v=8.9";
 import { GAMES_3D } from "./games-3d.js?v=8.9";
@@ -18,29 +17,34 @@ import { QUAKE_GAMES } from "./games-quake.js?v=10.2";
 import { GITHUB_TOP10_GAMES } from "./games-github.js?v=11.1";
 
 const BEST_KEY_PREFIX = "drama_battle_best_v1_";
-const CHAT_PREFS_KEY = "drama_battle_chat_prefs_v1";
+const PROFILE_KEY = "drama_battle_player_profile_v12";
 
-function loadChatPrefs() {
+function loadPlayerProfile() {
   try {
-    const raw = JSON.parse(localStorage.getItem(CHAT_PREFS_KEY) || "{}");
-    return {
-      popupEnabled: raw.popupEnabled !== false,
-      chatSound: raw.chatSound !== false,
-      privacyPreview: !!raw.privacyPreview,
-      dndInGame: !!raw.dndInGame,
-      popupDurationSec: raw.popupDurationSec !== undefined ? Number(raw.popupDurationSec) : 6000,
-      sendShortcut: raw.sendShortcut === "ctrl_enter" ? "ctrl_enter" : "enter"
-    };
-  } catch (_e) {
-    return { popupEnabled: true, chatSound: true, privacyPreview: false, dndInGame: false, popupDurationSec: 6000, sendShortcut: "enter" };
-  }
+    const raw = JSON.parse(localStorage.getItem(PROFILE_KEY) || "null");
+    if (raw && raw.nick) {
+      return {
+        nick: String(raw.nick).trim().slice(0, 16) || "玩家",
+        avatar: String(raw.avatar || "⚡").slice(0, 6) || "⚡"
+      };
+    }
+  } catch (_e) {}
+  const fallback = {
+    nick: `玩家${Math.floor(1000 + Math.random() * 9000)}`,
+    avatar: "⚡"
+  };
+  savePlayerProfile(fallback);
+  return fallback;
 }
 
-function saveChatPrefs(next) {
-  try { localStorage.setItem(CHAT_PREFS_KEY, JSON.stringify(next)); } catch (_e) {}
+function savePlayerProfile(profile) {
+  const next = {
+    nick: String(profile?.nick || "").trim().slice(0, 16) || `玩家${Math.floor(1000 + Math.random() * 9000)}`,
+    avatar: String(profile?.avatar || "⚡").slice(0, 6) || "⚡"
+  };
+  try { localStorage.setItem(PROFILE_KEY, JSON.stringify(next)); } catch (_e) {}
+  return next;
 }
-
-let chatPrefs = loadChatPrefs();
 
 const GAMES_CATALOG = [
   // 像素经典 毁灭战士 1 & 2 与 吸血鬼幸存者（置顶展示）
@@ -125,12 +129,9 @@ function gameLabel(gid) {
 }
 
 let net = null;
-let social = null;
 let activeCat = "all";
 let currentGameId = "";
 let activeInstance = null;
-let activeSocialTab = "friends";
-let activeDmPeerLower = "";
 let netStarted = false;
 let isMatchCountdown = false;
 let warmupBypassWait = false;
@@ -139,35 +140,21 @@ let pkState = { meScore: 0, meOver: false, oppScore: 0, oppOver: false, oppStatu
 let lastPkSentAt = 0;
 let lastPkSentScore = -1;
 let lastPkSentOver = false;
-let lastPresenceSig = "";
-let lastPresenceData = null;
 
 // Screen DOM
 const lockScreenEl = document.getElementById("battle-lock-screen");
 const lockInputEl = document.getElementById("lock-pass-input");
 const lockErrEl = document.getElementById("lock-pass-error");
 
-const authScreenEl = document.getElementById("battle-auth-screen");
-const authTabLoginEl = document.getElementById("auth-tab-login");
-const authTabRegEl = document.getElementById("auth-tab-register");
-const authLoginPaneEl = document.getElementById("auth-login-pane");
-const authRegPaneEl = document.getElementById("auth-register-pane");
-const authErrEl = document.getElementById("auth-error");
-const authCloudStatusEl = document.getElementById("auth-cloud-status");
-
 const battleAppEl = document.getElementById("battle-app");
-const memberPillEl = document.getElementById("battle-member-pill");
 const netPillEl = document.getElementById("battle-net-pill");
 const onlineCountEl = document.getElementById("battle-online-count");
-const socialBadgeEl = document.getElementById("social-unread-badge");
 
 const lobbyViewEl = document.getElementById("battle-lobby-view");
-const lobbyOnlineListEl = document.getElementById("lobby-online-list");
 const stageViewEl = document.getElementById("battle-stage-view");
 const btnLobbyBackEl = document.getElementById("btn-lobby-back");
 const gameGridEl = document.getElementById("battle-game-grid");
-const openRoomsBarEl = document.getElementById("battle-open-rooms");
-const openRoomsListEl = document.getElementById("open-rooms-list");
+const lobbyRoomCodeInputEl = document.getElementById("lobby-room-code-input");
 
 const stageTitleEl = document.getElementById("stage-game-title");
 const stageStatusEl = document.getElementById("stage-status-pill");
@@ -188,7 +175,6 @@ const vsOppScoreEl = document.getElementById("vs-opp-score");
 const vsOppStateEl = document.getElementById("vs-opp-state");
 const vsBarMeEl = document.getElementById("vs-bar-me");
 const vsBarOppEl = document.getElementById("vs-bar-opp");
-const emoteLayerEl = document.getElementById("stage-emote-layer");
 
 const waitingOverlayEl = document.getElementById("stage-waiting-overlay");
 const waitRoomCodeEl = document.getElementById("wait-room-code");
@@ -197,8 +183,7 @@ const waitSlotHostEl = document.getElementById("wait-slot-host");
 const waitSlotGuestEl = document.getElementById("wait-slot-guest");
 const waitRoleTipEl = document.getElementById("wait-role-tip");
 const btnOverlayStartEl = document.getElementById("btn-overlay-start");
-const btnOverlayInviteEl = document.getElementById("btn-overlay-invite");
-const btnOverlayNudgeEl = document.getElementById("btn-overlay-nudge");
+const btnOverlayCopyEl = document.getElementById("btn-overlay-copy");
 const btnOverlayWarmupEl = document.getElementById("btn-overlay-warmup");
 
 const countdownOverlayEl = document.getElementById("stage-countdown-overlay");
@@ -213,162 +198,12 @@ const mpRoomCodeEl = document.getElementById("mp-room-code");
 const mpRoomStatusEl = document.getElementById("mp-room-status");
 const mpRoomPlayersEl = document.getElementById("mp-room-players");
 const btnMpStartEl = document.getElementById("btn-mp-start");
-const mpUsersCountEl = document.getElementById("mp-users-count");
-const mpOnlineUsersEl = document.getElementById("mp-online-users");
-const mpChatLogEl = document.getElementById("mp-chat-log");
-
-const socialModalEl = document.getElementById("battle-social-modal");
-const friendSearchInputEl = document.getElementById("friend-search-input");
-const friendReqNoteEl = document.getElementById("friend-req-note");
-const dmInputEl = document.getElementById("dm-input");
-const btnDmSendEl = document.getElementById("btn-dm-send");
-const btnDmInviteRoomEl = document.getElementById("btn-dm-invite-room");
 
 const settingsModalEl = document.getElementById("battle-settings-modal");
-const setMemberInfoEl = document.getElementById("set-member-info");
 const setNickEl = document.getElementById("set-nick-input");
 const setAvatarEl = document.getElementById("set-avatar-select");
 const setSfxEl = document.getElementById("set-sfx-toggle");
-const setPassMsgEl = document.getElementById("set-pass-msg");
 const toastEl = document.getElementById("battle-toast");
-const popupStackEl = document.getElementById("dm-popup-stack");
-
-const chatPrefPopupEl = document.getElementById("chat-pref-popup");
-const chatPrefSoundEl = document.getElementById("chat-pref-sound");
-const chatPrefPrivacyEl = document.getElementById("chat-pref-privacy");
-const chatPrefDndEl = document.getElementById("chat-pref-dnd");
-const chatPrefDurationEl = document.getElementById("chat-pref-duration");
-const chatPrefShortcutEl = document.getElementById("chat-pref-shortcut");
-
-function syncChatPrefsUi() {
-  if (chatPrefPopupEl) chatPrefPopupEl.checked = chatPrefs.popupEnabled;
-  if (chatPrefSoundEl) chatPrefSoundEl.checked = chatPrefs.chatSound;
-  if (chatPrefPrivacyEl) chatPrefPrivacyEl.checked = chatPrefs.privacyPreview;
-  if (chatPrefDndEl) chatPrefDndEl.checked = chatPrefs.dndInGame;
-  if (chatPrefDurationEl) chatPrefDurationEl.value = String(chatPrefs.popupDurationSec);
-  if (chatPrefShortcutEl) chatPrefShortcutEl.value = chatPrefs.sendShortcut;
-  if (dmInputEl) {
-    dmInputEl.placeholder = chatPrefs.sendShortcut === "ctrl_enter"
-      ? "输入私聊消息（Ctrl/Cmd + Enter 发送）..."
-      : "输入给好友的私聊消息（Enter 发送）...";
-  }
-}
-
-function spawnFloatingCard({ kind = "dm", tag = "好友消息", avatar = "💬", title = "", body = "", onBuildActions }) {
-  if (!popupStackEl || !chatPrefs.popupEnabled) return;
-  if (chatPrefs.dndInGame && !stageViewEl.hidden) return;
-  while (popupStackEl.children.length >= 3) {
-    popupStackEl.firstElementChild?.remove();
-  }
-
-  const card = document.createElement("div");
-  card.className = "dm-popup-card" + (kind === "req" ? " req-card" : "");
-  card.innerHTML = `
-    <div class="dm-popup-head">
-      <div class="dm-popup-sender"><span>${escHtml(avatar)}</span><span>${escHtml(title)}</span><span class="dm-popup-tag">${escHtml(tag)}</span></div>
-      <button type="button" class="dm-popup-close" title="关闭">✕</button>
-    </div>
-    <div class="dm-popup-body">${escHtml(body)}</div>
-    <div class="dm-popup-actions"></div>
-  `;
-  const closeBtn = card.querySelector(".dm-popup-close");
-  const actionsEl = card.querySelector(".dm-popup-actions");
-  const removeCard = () => { if (card.parentNode) card.remove(); };
-  closeBtn.onclick = removeCard;
-
-  let autoTimer = null;
-  const startTimer = () => {
-    clearTimeout(autoTimer);
-    if (chatPrefs.popupDurationSec > 0) {
-      autoTimer = setTimeout(removeCard, chatPrefs.popupDurationSec);
-    }
-  };
-  card.onmouseenter = () => clearTimeout(autoTimer);
-  card.onmouseleave = startTimer;
-
-  onBuildActions?.(actionsEl, removeCard);
-  popupStackEl.appendChild(card);
-  startTimer();
-}
-
-function showDmFloatingPopup(peerLower, msg) {
-  const peerFriend = social?.getFriends()?.find((f) => f.userLower === peerLower);
-  const avatar = peerFriend?.avatar || "💬";
-  const body = chatPrefs.privacyPreview
-    ? "🔒 发来一条新消息（隐私模式已隐藏正文）"
-    : (msg.text || "发送了一条消息");
-
-  spawnFloatingCard({
-    kind: "dm",
-    tag: msg.inviteRoom ? "房间邀战" : "好友私聊",
-    avatar,
-    title: msg.fromNick || msg.from,
-    body,
-    onBuildActions: (actionsEl, removeCard) => {
-      if (msg.inviteRoom?.code) {
-        const joinB = document.createElement("button");
-        joinB.type = "button";
-        joinB.className = "mini-join-btn";
-        joinB.textContent = `⚡ 一键进房 ${msg.inviteRoom.code}`;
-        joinB.onclick = async () => {
-          removeCard();
-          socialModalEl.hidden = true;
-          await quickJumpToRoom(msg.inviteRoom.code, msg.inviteRoom.gameId);
-        };
-        actionsEl.appendChild(joinB);
-      }
-      const replyB = document.createElement("button");
-      replyB.type = "button";
-      replyB.className = "primary";
-      replyB.textContent = "💬 立即回复";
-      replyB.onclick = () => {
-        removeCard();
-        activeDmPeerLower = peerLower;
-        activeSocialTab = "chat";
-        socialModalEl.hidden = false;
-        social?.markChatRead(msg.from);
-        renderSocialModal();
-        setTimeout(() => dmInputEl?.focus(), 40);
-      };
-      actionsEl.appendChild(replyB);
-    }
-  });
-}
-
-function showReqFloatingPopup(req) {
-  const body = chatPrefs.privacyPreview
-    ? "📩 发来一条好友申请（点击查看）"
-    : `验证消息：${req.note || "想加你为好友，一起联机开黑！"}`;
-
-  spawnFloatingCard({
-    kind: "req",
-    tag: "好友申请",
-    avatar: req.fromAvatar || "📩",
-    title: `${req.fromNick} (@${req.fromUsername})`,
-    body,
-    onBuildActions: (actionsEl, removeCard) => {
-      const noB = document.createElement("button");
-      noB.type = "button";
-      noB.className = "btn-danger-ghost";
-      noB.textContent = "✖ 拒绝";
-      noB.onclick = () => {
-        social?.respondFriendRequest(req.fromUsername, false);
-        removeCard();
-        showToast(`已拒绝 ${req.fromNick} 的好友申请`);
-      };
-      const okB = document.createElement("button");
-      okB.type = "button";
-      okB.className = "primary";
-      okB.textContent = "✅ 同意";
-      okB.onclick = () => {
-        social?.respondFriendRequest(req.fromUsername, true);
-        removeCard();
-        showToast(`🎉 已同意 ${req.fromNick} 的好友申请！`);
-      };
-      actionsEl.append(noB, okB);
-    }
-  });
-}
 
 let toastTimer = null;
 function showToast(text) {
@@ -379,21 +214,15 @@ function showToast(text) {
   toastTimer = setTimeout(() => { toastEl.hidden = true; }, 2600);
 }
 
-function appendChatLine(msg) {
-  const row = document.createElement("div");
-  row.innerHTML = `<span style="color:#7dd3fc">${escHtml(msg.avatar || "")} ${escHtml(msg.fromNick || "玩家")}</span>: ${escHtml(msg.text || "")}`;
-  mpChatLogEl.appendChild(row);
-  mpChatLogEl.scrollTop = mpChatLogEl.scrollHeight;
-}
-
-function describeUserLoc(u, roomsMap) {
-  if (u.roomId && roomsMap.has(u.roomId)) {
-    const r = roomsMap.get(u.roomId);
-    return `${gameLabel(r.gameId)} · 房号 ${r.code} (${r.players?.length || 1}/${r.maxPlayers})`;
+async function copyRoomCodeNow(rawCode) {
+  const code = String(rawCode || mpRoomCodeEl?.textContent || "").trim();
+  if (!code || code === "----") return;
+  try {
+    await navigator.clipboard?.writeText(code);
+    showToast(`📋 已复制房间码 ${code}，发给好友即可加入联机`);
+  } catch (_e) {
+    showToast(`📌 当前房间码：${code}`);
   }
-  if (u.roomId) return `${gameLabel(u.gameId || "")} · 房号 ${u.roomId}`;
-  if (u.gameId) return `正在玩 ${gameLabel(u.gameId)}`;
-  return "大厅逛街中";
 }
 
 function getMyRoleIndex(room = net?.getRoom()) {
@@ -494,29 +323,16 @@ function syncStageMpOverlays() {
 
   waitRoleTipEl.textContent = GAME_ROLE_TIPS[currentGameId] || "双方同场实时计分 PK · 房主点开战后统一进入 3 秒倒计时！";
   if (amHost) {
-    waitTitleEl.textContent = guestP ? "双方已就位，可以开始联机对局！" : "房间已创建，等待好友加入...";
+    waitTitleEl.textContent = guestP ? "双方已就位，可以开始联机对局！" : "房间已创建，把 4 位房间码发给好友加入！";
     btnOverlayStartEl.hidden = false;
     btnOverlayStartEl.disabled = !guestP;
-    btnOverlayStartEl.textContent = guestP ? "▶ 3 秒倒计时开战" : "⏳ 等待好友进入房间...";
-    btnOverlayInviteEl.hidden = !!guestP;
-    btnOverlayNudgeEl.hidden = true;
+    btnOverlayStartEl.textContent = guestP ? "▶ 3 秒倒计时开战" : "⏳ 等待好友输入房间码进入...";
+    if (btnOverlayCopyEl) btnOverlayCopyEl.hidden = !!guestP;
   } else {
     waitTitleEl.textContent = "已进入联机房间 · 等待房主开启 3 秒倒计时";
     btnOverlayStartEl.hidden = true;
-    btnOverlayInviteEl.hidden = true;
-    btnOverlayNudgeEl.hidden = false;
+    if (btnOverlayCopyEl) btnOverlayCopyEl.hidden = true;
   }
-}
-
-function spawnEmoteFloat(text, avatar = "💬", isOpp = false) {
-  if (!emoteLayerEl) return;
-  const node = document.createElement("div");
-  node.className = "emote-float" + (isOpp ? " opp" : "");
-  node.textContent = `${avatar} ${text}`;
-  const shift = Math.round((Math.random() - 0.5) * 34);
-  node.style.left = `calc(50% + ${shift}%)`;
-  emoteLayerEl.appendChild(node);
-  setTimeout(() => node.remove(), 2250);
 }
 
 function clearCountdown() {
@@ -558,7 +374,6 @@ function reportPkState(patch = {}, force = false) {
 
 async function runSyncedMatchStart(info) {
   clearCountdown();
-  socialModalEl.hidden = true;
   warmupBypassWait = false;
 
   const targetGid = info?.gameId || currentGameId;
@@ -693,100 +508,8 @@ function renderLobby() {
 }
 
 function renderPresence(pres) {
-  lastPresenceData = pres;
-  const users = pres?.users || [];
-  const rooms = pres?.rooms || [];
-  const count = pres?.onlineCount || users.length || 1;
-  const inStage = !!(lobbyViewEl && lobbyViewEl.hidden);
-  const sig = [
-    count,
-    inStage ? "S" : "L",
-    socialModalEl?.hidden ? "0" : "1",
-    users.map((u) => `${u.id}:${u.nick}:${u.gameId}:${u.roomId}`).join("|"),
-    rooms.map((r) => `${r.code}:${r.status}:${(r.players || []).length}:${r.maxPlayers}`).join("|")
-  ].join("::");
-  if (sig === lastPresenceSig) return;
-  lastPresenceSig = sig;
-
-  const roomsMap = new Map(rooms.map((r) => [r.code, r]));
-  onlineCountEl.textContent = `虚拟局域网在线 ${count} 人`;
-  mpUsersCountEl.textContent = String(count);
-
-  const me = net?.getMe();
-
-  // Lobby live status strip (skip rebuilding hidden lobby DOM during gameplay)
-  if (lobbyOnlineListEl && !inStage) {
-    lobbyOnlineListEl.innerHTML = "";
-    for (const u of users) {
-      const chip = document.createElement("div");
-      chip.className = "os-user-chip";
-      const isMe = me && u.id === me.id;
-      const roomObj = u.roomId ? roomsMap.get(u.roomId) : null;
-      const canJoin = !isMe && roomObj && (roomObj.players?.length || 0) < roomObj.maxPlayers;
-      chip.innerHTML = `
-        <span>${escHtml(u.avatar)} <b>${escHtml(u.nick)}</b>${u.username ? ` <small style="color:var(--muted)">@${escHtml(u.username)}</small>` : ""}${isMe ? " (我)" : ""}</span>
-        <span class="os-loc">${escHtml(describeUserLoc(u, roomsMap))}</span>
-      `;
-      if (canJoin) {
-        const jBtn = document.createElement("button");
-        jBtn.type = "button";
-        jBtn.className = "mini-join-btn";
-        jBtn.textContent = "加入";
-        jBtn.onclick = () => quickJumpToRoom(roomObj.code, roomObj.gameId);
-        chip.appendChild(jBtn);
-      }
-      lobbyOnlineListEl.appendChild(chip);
-    }
-  }
-
-  // Stage right-hand online players list
-  if (!inStage || !stageViewEl?.classList.contains("is-solo-wide")) {
-    mpOnlineUsersEl.innerHTML = "";
-    for (const u of users) {
-      const isMe = me && u.id === me.id;
-      const roomObj = u.roomId ? roomsMap.get(u.roomId) : null;
-      const canJoin = !isMe && roomObj && (roomObj.players?.length || 0) < roomObj.maxPlayers;
-      const row = document.createElement("div");
-      row.className = "mp-user-row";
-      row.innerHTML = `
-        <div class="mp-user-meta">
-          <span>${escHtml(u.avatar)} <b>${escHtml(u.nick)}</b>${isMe ? " (我)" : ""}</span>
-          <span class="mp-user-sub">${escHtml(describeUserLoc(u, roomsMap))}</span>
-        </div>
-      `;
-      if (canJoin) {
-        const jb = document.createElement("button");
-        jb.type = "button";
-        jb.className = "mini-join-btn";
-        jb.textContent = "加入";
-        jb.onclick = () => quickJumpToRoom(roomObj.code, roomObj.gameId);
-        row.appendChild(jb);
-      }
-      mpOnlineUsersEl.appendChild(row);
-    }
-  }
-
-  // Lobby open rooms bar (skip rebuilding while hidden in gameplay stage)
-  if (!inStage) {
-    const openRooms = rooms.filter((r) => (r.players?.length || 0) < r.maxPlayers);
-    if (openRooms.length > 0) {
-      openRoomsBarEl.hidden = false;
-      openRoomsListEl.innerHTML = "";
-      for (const rm of openRooms) {
-        const g = GAMES_CATALOG.find((x) => x.id === rm.gameId);
-        const chip = document.createElement("button");
-        chip.type = "button";
-        chip.className = "or-chip";
-        chip.textContent = `${g?.icon || "🎮"} ${g?.name || rm.gameId} · 房号 ${rm.code} (${rm.players.length}/${rm.maxPlayers}) 点击空降加入`;
-        chip.onclick = () => quickJumpToRoom(rm.code, rm.gameId);
-        openRoomsListEl.appendChild(chip);
-      }
-    } else {
-      openRoomsBarEl.hidden = true;
-    }
-  }
-
-  if (!socialModalEl.hidden) renderSocialModal();
+  const count = pres?.onlineCount || pres?.users?.length || 1;
+  if (onlineCountEl) onlineCountEl.textContent = `当前游玩 ${count} 人`;
 }
 
 function renderRoomState(room) {
@@ -889,345 +612,35 @@ function backToLobby() {
   if (stageVsBarEl) stageVsBarEl.hidden = true;
   if (waitingOverlayEl) waitingOverlayEl.hidden = true;
   net?.updateProfile({ gameId: "" });
-  lastPresenceSig = "";
-  if (lastPresenceData) renderPresence(lastPresenceData);
   renderLobby();
 }
 
-// ===== Social Modal Rendering =====
-function updateSocialBadges() {
-  if (!social) return;
-  const { reqCount, unreadDm, total } = social.getTotalBadges();
-  const friends = social.getFriends();
-  document.getElementById("stab-friends-cnt").textContent = String(friends.length);
-  document.getElementById("stab-req-cnt").textContent = String(reqCount);
-  document.getElementById("stab-dm-cnt").textContent = String(unreadDm);
-  if (total > 0) {
-    socialBadgeEl.textContent = String(total);
-    socialBadgeEl.hidden = false;
-  } else {
-    socialBadgeEl.hidden = true;
-  }
-}
-
-function renderSocialModal() {
-  if (!social) return;
-  updateSocialBadges();
-  const friends = social.getFriends();
-  const roomsMap = new Map((net?.getPresence()?.rooms || []).map((r) => [r.code, r]));
-
-  // Tab switch visibility
-  document.querySelectorAll("#social-tabs .cat-btn").forEach((b) => b.classList.toggle("active", b.dataset.stab === activeSocialTab));
-  document.getElementById("social-pane-friends").hidden = activeSocialTab !== "friends";
-  document.getElementById("social-pane-search").hidden = activeSocialTab !== "search";
-  document.getElementById("social-pane-chat").hidden = activeSocialTab !== "chat";
-  document.getElementById("social-pane-settings").hidden = activeSocialTab !== "settings";
-  syncChatPrefsUi();
-
-  // 1. Friends list
-  const flEl = document.getElementById("friends-list-wrap");
-  flEl.innerHTML = "";
-  if (friends.length === 0) {
-    flEl.innerHTML = `<div class="b-muted" style="padding:18px;text-align:center">暂无好友 · 切换到「➕ 搜索加好友 & 审批」搜用户名加好友吧！</div>`;
-  } else {
-    for (const f of friends) {
-      const row = document.createElement("div");
-      row.className = "social-item";
-      const statusText = f.online
-        ? `🟢 在线 · ${describeUserLoc(f.online, roomsMap)}`
-        : "⚪ 当前离线（可发送离线留言）";
-      row.innerHTML = `
-        <div class="social-item-info">
-          <span>${escHtml(f.avatar)} <b>${escHtml(f.nick)}</b> <small style="color:var(--muted)">@${escHtml(f.username)}</small>${f.unread > 0 ? ` <span class="badge-dot">${f.unread}</span>` : ""}</span>
-          <span class="social-item-sub">${escHtml(statusText)}</span>
-        </div>
-      `;
-      const acts = document.createElement("div");
-      acts.className = "social-item-actions";
-
-      const chatBtn = document.createElement("button");
-      chatBtn.className = "primary";
-      chatBtn.textContent = "💬 私聊";
-      chatBtn.onclick = () => {
-        activeDmPeerLower = f.userLower;
-        activeSocialTab = "chat";
-        social.markChatRead(f.username);
-        renderSocialModal();
-      };
-      acts.appendChild(chatBtn);
-
-      if (f.online?.roomId && roomsMap.has(f.online.roomId)) {
-        const rm = roomsMap.get(f.online.roomId);
-        const joinBtn = document.createElement("button");
-        joinBtn.textContent = "🎮 进TA房";
-        joinBtn.onclick = async () => {
-          socialModalEl.hidden = true;
-          await quickJumpToRoom(rm.code, rm.gameId);
-        };
-        acts.appendChild(joinBtn);
-      }
-
-      if (net?.getRoom()) {
-        const invBtn = document.createElement("button");
-        invBtn.textContent = "✉️ 邀战";
-        invBtn.onclick = () => {
-          const r = net.getRoom();
-          social.sendDirectMessage(f.username, "", { code: r.code, gameId: r.gameId, gameName: gameLabel(r.gameId) });
-          showToast(`✉️ 已向 ${f.nick} 发送房号 ${r.code} 邀请！`);
-        };
-        acts.appendChild(invBtn);
-      }
-
-      const delBtn = document.createElement("button");
-      delBtn.className = "btn-danger-ghost";
-      delBtn.textContent = "删除";
-      delBtn.onclick = () => social.removeFriend(f.username);
-      acts.appendChild(delBtn);
-
-      row.appendChild(acts);
-      flEl.appendChild(row);
-    }
-  }
-
-  // 2. Search & Requests
-  const q = friendSearchInputEl.value;
-  const searchRes = social.searchMembers(q);
-  const resEl = document.getElementById("friend-search-results");
-  resEl.innerHTML = "";
-  if (searchRes.length === 0) {
-    resEl.innerHTML = `<div class="b-muted" style="padding:10px">未搜到匹配的会员</div>`;
-  } else {
-    for (const m of searchRes) {
-      const row = document.createElement("div");
-      row.className = "social-item";
-      row.innerHTML = `
-        <div class="social-item-info">
-          <span>${escHtml(m.avatar)} <b>${escHtml(m.nick)}</b> <small>@${escHtml(m.username)}</small></span>
-          <span class="social-item-sub">${m.online ? `🟢 在线 · ${describeUserLoc(m.online, roomsMap)}` : "⚪ 离线会员"}</span>
-        </div>
-      `;
-      const acts = document.createElement("div");
-      acts.className = "social-item-actions";
-      if (m.isFriend) {
-        const btn = document.createElement("button");
-        btn.textContent = "✓ 已是好友";
-        btn.disabled = true;
-        acts.appendChild(btn);
-      } else if (m.isIncoming) {
-        const btn = document.createElement("button");
-        btn.className = "primary";
-        btn.textContent = "✓ 同意申请";
-        btn.onclick = () => {
-          social.respondFriendRequest(m.username, true);
-          showToast(`🎉 已与 ${m.nick} 成为好友！`);
-        };
-        acts.appendChild(btn);
-      } else if (m.isSent) {
-        const resendB = document.createElement("button");
-        resendB.className = "primary";
-        resendB.textContent = "🔁 重发";
-        resendB.title = "重新给对方弹窗推送好友申请";
-        resendB.onclick = () => {
-          try {
-            social.sendFriendRequest(m.username, friendReqNoteEl.value);
-            showToast(`🔁 已重新向 ${m.username} 推送好友申请`);
-          } catch (err) {
-            showToast("❌ " + err.message);
-          }
-        };
-        const cancelB = document.createElement("button");
-        cancelB.className = "btn-danger-ghost";
-        cancelB.textContent = "✖ 撤回";
-        cancelB.title = "撤回本次申请，恢复加好友按钮";
-        cancelB.onclick = () => {
-          social.cancelFriendRequest(m.username);
-          showToast(`已撤回对 ${m.username} 的好友申请`);
-        };
-        acts.append(resendB, cancelB);
-      } else {
-        const btn = document.createElement("button");
-        btn.className = "primary";
-        btn.textContent = "+ 加好友";
-        btn.onclick = () => {
-          try {
-            social.sendFriendRequest(m.username, friendReqNoteEl.value);
-            showToast(`📩 已向 ${m.username} 发送好友申请，等待对方同意`);
-          } catch (err) {
-            showToast("❌ " + err.message);
-          }
-        };
-        acts.appendChild(btn);
-      }
-      row.appendChild(acts);
-      resEl.appendChild(row);
-    }
-  }
-
-  const inReqs = social.getIncomingRequests();
-  const inEl = document.getElementById("friend-incoming-list");
-  inEl.innerHTML = "";
-  if (inReqs.length === 0) {
-    inEl.innerHTML = `<div class="b-muted">暂无待审批的好友申请</div>`;
-  } else {
-    for (const rq of inReqs) {
-      const row = document.createElement("div");
-      row.className = "social-item";
-      row.innerHTML = `
-        <div class="social-item-info">
-          <span>${escHtml(rq.fromAvatar)} <b>${escHtml(rq.fromNick)}</b> <small>@${escHtml(rq.fromUsername)}</small></span>
-          <span class="social-item-sub">${escHtml(rq.note)}</span>
-        </div>
-      `;
-      const acts = document.createElement("div");
-      acts.className = "social-item-actions";
-      const okB = document.createElement("button");
-      okB.className = "primary";
-      okB.textContent = "✅ 同意";
-      okB.onclick = () => {
-        social.respondFriendRequest(rq.fromUsername, true);
-        showToast(`🎉 已同意 ${rq.fromNick} 的好友申请！`);
-      };
-      const noB = document.createElement("button");
-      noB.className = "btn-danger-ghost";
-      noB.textContent = "✖ 拒绝";
-      noB.onclick = () => social.respondFriendRequest(rq.fromUsername, false);
-      acts.append(okB, noB);
-      row.appendChild(acts);
-      inEl.appendChild(row);
-    }
-  }
-
-  const sentReqs = social.getSentRequests();
-  const sentEl = document.getElementById("friend-sent-list");
-  sentEl.innerHTML = "";
-  if (sentReqs.length === 0) {
-    sentEl.innerHTML = `<div class="b-muted">暂无等待对方确认的申请</div>`;
-  } else {
-    for (const sr of sentReqs) {
-      const row = document.createElement("div");
-      row.className = "social-item";
-      row.innerHTML = `<div class="social-item-info"><span>⏳ 等待 <b>@${escHtml(sr.targetUsername)}</b> 同意</span><span class="social-item-sub">${escHtml(sr.note)}</span></div>`;
-      const acts = document.createElement("div");
-      acts.className = "social-item-actions";
-      const rb = document.createElement("button");
-      rb.textContent = "🔁 重发";
-      rb.onclick = () => {
-        social.sendFriendRequest(sr.targetUsername, sr.note);
-        showToast(`🔁 已重新推送给 @${sr.targetUsername}`);
-      };
-      const cb = document.createElement("button");
-      cb.className = "btn-danger-ghost";
-      cb.textContent = "✖ 撤回";
-      cb.onclick = () => social.cancelFriendRequest(sr.targetUsername);
-      acts.append(rb, cb);
-      row.appendChild(acts);
-      sentEl.appendChild(row);
-    }
-  }
-
-  // 3. 1v1 DM chat pane
-  const peerListEl = document.getElementById("dm-peer-list");
-  peerListEl.innerHTML = "";
-  if (friends.length === 0) {
-    peerListEl.innerHTML = `<div class="b-muted" style="padding:8px">先添加好友即可私聊</div>`;
-    dmInputEl.disabled = true;
-    btnDmSendEl.disabled = true;
-    btnDmInviteRoomEl.hidden = true;
-    document.getElementById("dm-messages").innerHTML = "";
-    document.getElementById("dm-active-peer").textContent = "暂无可聊天好友";
-  } else {
-    if (!activeDmPeerLower || !friends.some((f) => f.userLower === activeDmPeerLower)) {
-      activeDmPeerLower = friends[0].userLower;
-    }
-    const activeFriend = friends.find((f) => f.userLower === activeDmPeerLower);
-    for (const f of friends) {
-      const btn = document.createElement("button");
-      btn.type = "button";
-      btn.className = "dm-peer-btn" + (f.userLower === activeDmPeerLower ? " active" : "");
-      btn.innerHTML = `<span>${escHtml(f.avatar)} ${escHtml(f.nick)}</span>${f.unread > 0 ? `<span class="badge-dot">${f.unread}</span>` : `<span style="font-size:10px">${f.online ? "🟢" : "⚪"}</span>`}`;
-      btn.onclick = () => {
-        activeDmPeerLower = f.userLower;
-        social.markChatRead(f.username);
-        renderSocialModal();
-      };
-      peerListEl.appendChild(btn);
-    }
-
-    if (activeFriend) {
-      social.markChatRead(activeFriend.username);
-      document.getElementById("dm-active-peer").textContent = `${activeFriend.avatar} 与 ${activeFriend.nick} (@${activeFriend.username}) 私聊中`;
-      dmInputEl.disabled = false;
-      btnDmSendEl.disabled = false;
-      btnDmInviteRoomEl.hidden = !net?.getRoom();
-
-      const msgs = social.getMessages(activeFriend.username);
-      const dmBoxEl = document.getElementById("dm-messages");
-      dmBoxEl.innerHTML = "";
-      const myLower = social.getCurrentMember().username.toLowerCase();
-      if (msgs.length === 0) {
-        dmBoxEl.innerHTML = `<div class="b-muted" style="margin:auto">暂无聊天记录，打个招呼约局吧！</div>`;
-      } else {
-        for (const m of msgs) {
-          const isMine = m.from.toLowerCase() === myLower;
-          const b = document.createElement("div");
-          b.className = "dm-msg" + (isMine ? " mine" : "");
-          const tStr = new Date(m.ts || Date.now()).toLocaleTimeString("zh-CN", { hour12: false, hour: "2-digit", minute: "2-digit" });
-          b.innerHTML = `<div class="dm-msg-meta">${escHtml(m.fromNick)} · ${tStr}</div><div>${escHtml(m.text)}</div>`;
-          if (m.inviteRoom && m.inviteRoom.code) {
-            const joinInv = document.createElement("button");
-            joinInv.type = "button";
-            joinInv.className = "dm-invite-btn";
-            joinInv.textContent = `⚡ 一键加入「${m.inviteRoom.gameName}」房号 ${m.inviteRoom.code}`;
-            joinInv.onclick = async () => {
-              socialModalEl.hidden = true;
-              await quickJumpToRoom(m.inviteRoom.code, m.inviteRoom.gameId);
-            };
-            b.appendChild(joinInv);
-          }
-          dmBoxEl.appendChild(b);
-        }
-        dmBoxEl.scrollTop = dmBoxEl.scrollHeight;
-      }
-    }
-  }
-}
-
-// ===== Boot Flow (Passcode -> Member Auth -> Arcade & VLAN) =====
-function syncMemberHeader() {
-  const mem = social.getCurrentMember();
-  if (!mem) return;
-  memberPillEl.textContent = `${mem.avatar} ${mem.nick} (@${mem.username})`;
-  setMemberInfoEl.textContent = `会员：${mem.avatar} ${mem.nick}（账号 @${mem.username}）`;
-  setNickEl.value = mem.nick;
-  setAvatarEl.value = mem.avatar;
+// ===== Boot Flow (Passcode -> Lobby & Room-Code VLAN) =====
+function syncProfileFields() {
+  const prof = loadPlayerProfile();
+  if (setNickEl) setNickEl.value = prof.nick;
+  if (setAvatarEl) setAvatarEl.value = prof.avatar;
+  return prof;
 }
 
 async function enterArcadeWorkspace() {
-  const mem = social.getCurrentMember();
-  if (!mem) {
-    showAuthScreen();
-    return;
-  }
   lockScreenEl.hidden = true;
-  authScreenEl.hidden = true;
   battleAppEl.hidden = false;
 
-  syncMemberHeader();
+  const prof = syncProfileFields();
   setSfxEl.checked = sfx.isEnabled();
   renderLobby();
-  updateSocialBadges();
 
   if (netStarted && net) {
-    net.updateProfile({ username: mem.username, nick: mem.nick, avatar: mem.avatar, gameId: currentGameId });
-    social.bindNet(net);
+    net.updateProfile({ username: "", nick: prof.nick, avatar: prof.avatar, gameId: currentGameId });
     return;
   }
 
   netStarted = true;
   net = createBattleNet({
-    username: mem.username,
-    nick: mem.nick,
-    avatar: mem.avatar,
+    username: "",
+    nick: prof.nick,
+    avatar: prof.avatar,
     onStatus: (st) => {
       netPillEl.textContent = st.connected ? (st.p2pDirect ? `⚡ ${st.label}` : `🟢 ${st.label}`) : `🟡 ${st.label}`;
       netPillEl.classList.toggle("ok", !!st.connected);
@@ -1246,23 +659,9 @@ async function enterArcadeWorkspace() {
     },
     onAction: (msg) => {
       const p = msg?.payload || {};
-      if (p.type === "hub_emote") {
-        spawnEmoteFloat(p.text || "🔥", p.avatar || "💬", true);
-        sfx.play("emote");
-        appendChatLine({ avatar: p.avatar || "💬", fromNick: msg.fromNick || "对手", text: p.text || "🔥" });
-        return;
-      }
-      if (p.type === "hub_nudge") {
-        spawnEmoteFloat("👋 快开局呀！", p.avatar || "⚡", true);
-        sfx.play("score");
-        showToast(`👋 ${msg.fromNick || "好友"} 催你点击开始对局啦！`);
-        appendChatLine({ avatar: p.avatar || "👋", fromNick: msg.fromNick || "好友", text: "催你点击「开始联机对局」啦！" });
-        return;
-      }
       if (p.type === "hub_rematch") {
-        spawnEmoteFloat("🔁 求再来一局！", p.avatar || "⚔️", true);
         sfx.play("score");
-        showToast(`🔁 ${msg.fromNick || "好友"} 发起再来一局邀请！`);
+        showToast(`🔁 ${msg.fromNick || "对手"} 发起再来一局邀请！`);
         return;
       }
       if (p.type === "hub_pk_score" || p.type === "hub_pk_over") {
@@ -1277,115 +676,26 @@ async function enterArcadeWorkspace() {
               ? `💀 最终结算：我方 ${pkState.meScore} vs ${pkState.oppScore} 对手`
               : `🤝 最终结算：${pkState.meScore} 平局！`;
           showToast(resTxt);
-          appendChatLine({ avatar: "🏁", fromNick: "战报", text: resTxt });
         }
         return;
       }
       activeInstance?.onNetAction?.(msg);
     },
-    onChat: appendChatLine
-  });
-
-  social.bindNet(net);
-  await net.connect();
-  social.pullCloudSocial();
-  social.refreshCloudMembers("");
-}
-
-let cloudHealthCheckSeq = 0;
-let lastCloudOk = null;
-const authCloudStatusTxtEl = document.getElementById("auth-cloud-status-txt");
-const btnCloudRetryEl = document.getElementById("btn-auth-cloud-retry");
-const btnOfflineEnterEl = document.getElementById("btn-member-offline-enter");
-const authCloudUrlInputEl = document.getElementById("auth-cloud-url-input");
-const btnCloudSaveEl = document.getElementById("btn-auth-cloud-save");
-const btnCloudResetEl = document.getElementById("btn-auth-cloud-reset");
-
-function applyCloudStatusState(ok, label) {
-  lastCloudOk = ok;
-  if (authCloudStatusEl) {
-    authCloudStatusEl.className = ok === true ? "auth-cloud-status ok" : ok === false ? "auth-cloud-status warn" : "auth-cloud-status";
-  }
-  if (authCloudStatusTxtEl) authCloudStatusTxtEl.textContent = label;
-  else if (authCloudStatusEl) authCloudStatusEl.textContent = label;
-  if (btnCloudRetryEl) btnCloudRetryEl.hidden = ok !== false;
-  if (btnOfflineEnterEl) btnOfflineEnterEl.hidden = ok !== false;
-}
-
-async function refreshAuthCloudStatus() {
-  if (!authCloudStatusEl || !social?.checkCloudHealth) return;
-  const seq = ++cloudHealthCheckSeq;
-  applyCloudStatusState(null, "⏳ 正在检测云端会员库连接...");
-  if (authCloudUrlInputEl && social.getCloudApiBase) {
-    const curBase = social.getCloudApiBase();
-    if (curBase && !curBase.includes("workers.dev")) authCloudUrlInputEl.value = curBase;
-  }
-  const res = await social.checkCloudHealth();
-  if (seq !== cloudHealthCheckSeq) return;
-  if (res.ok) {
-    applyCloudStatusState(true, `☁️ 云端会员库已连接（Cloudflare D1 · 跨设备永久保存${res.latencyMs != null ? ` · ${res.latencyMs}ms` : ""}）`);
-  } else {
-    applyCloudStatusState(false, "⚠️ 暂无法直连云端（国内网络访问 *.workers.dev 受限或超时）");
-  }
-}
-
-window.addEventListener("online", () => {
-  if (authScreenEl && !authScreenEl.hidden && lastCloudOk === false) refreshAuthCloudStatus();
-});
-document.addEventListener("visibilitychange", () => {
-  if (document.visibilityState === "visible" && authScreenEl && !authScreenEl.hidden && lastCloudOk === false) {
-    refreshAuthCloudStatus();
-  }
-});
-
-function showAuthScreen() {
-  lockScreenEl.hidden = true;
-  battleAppEl.hidden = true;
-  authErrEl.hidden = true;
-  authScreenEl.hidden = false;
-  refreshAuthCloudStatus();
-  setTimeout(() => document.getElementById("login-username")?.focus(), 40);
-}
-
-function initSocialEngine() {
-  if (social) return;
-  social = createBattleSocial({
-    onChange: () => {
-      updateSocialBadges();
-      if (!socialModalEl.hidden) renderSocialModal();
-    },
-    onIncomingRequest: (req) => {
-      if (chatPrefs.chatSound) sfx.play("score");
-      showReqFloatingPopup(req);
-      if (!chatPrefs.popupEnabled || (chatPrefs.dndInGame && !stageViewEl.hidden)) {
-        showToast(`📩 收到 ${req.fromNick} (@${req.fromUsername}) 的好友申请`);
-      }
-    },
-    onFriendAccepted: (fr) => {
-      if (chatPrefs.chatSound) sfx.play("win");
-      showToast(`🎉 ${fr.nick} (@${fr.username}) 同意了你的好友申请！`);
-    },
-    onFriendRejected: (info) => {
-      showToast(`ℹ️ ${info.nick || info.username} 婉拒了你的好友申请，现可重新发送`);
-    },
-    onIncomingDm: (peerLower, msg) => {
-      if (chatPrefs.chatSound) sfx.play("click");
-      if (socialModalEl.hidden || activeSocialTab !== "chat" || activeDmPeerLower !== peerLower) {
-        showDmFloatingPopup(peerLower, msg);
-      }
+    onSystemNotice: (txt) => {
+      if (txt) showToast(txt);
     }
   });
+
+  await net.connect();
 }
 
-// ===== Gate & Auth Event Bindings =====
+// ===== Gate Event Bindings =====
 function tryUnlockFromGate() {
   if (verifyBattlePass(lockInputEl.value)) {
     markBattleUnlocked();
     lockErrEl.hidden = true;
     sfx.play("score");
-    initSocialEngine();
-    if (social.getCurrentMember()) enterArcadeWorkspace();
-    else showAuthScreen();
+    enterArcadeWorkspace();
   } else {
     lockErrEl.hidden = false;
     lockInputEl.select();
@@ -1396,131 +706,6 @@ function tryUnlockFromGate() {
 document.getElementById("btn-lock-unlock").onclick = tryUnlockFromGate;
 lockInputEl.onkeydown = (e) => { if (e.key === "Enter") tryUnlockFromGate(); };
 document.getElementById("btn-lock-back-main").onclick = () => { window.location.href = "./index.html"; };
-document.getElementById("btn-auth-back-main").onclick = () => { window.location.href = "./index.html"; };
-
-authTabLoginEl.onclick = () => {
-  authTabLoginEl.classList.add("active");
-  authTabRegEl.classList.remove("active");
-  authLoginPaneEl.hidden = false;
-  authRegPaneEl.hidden = true;
-  authErrEl.hidden = true;
-};
-authTabRegEl.onclick = () => {
-  authTabRegEl.classList.add("active");
-  authTabLoginEl.classList.remove("active");
-  authRegPaneEl.hidden = false;
-  authLoginPaneEl.hidden = true;
-  authErrEl.hidden = true;
-};
-
-async function handleMemberLogin() {
-  const btn = document.getElementById("btn-member-login");
-  const origLabel = btn.textContent;
-  btn.disabled = true;
-  btn.textContent = "⏳ 正在验证云端账号...";
-  try {
-    authErrEl.hidden = true;
-    await social.login({
-      username: document.getElementById("login-username").value,
-      password: document.getElementById("login-password").value
-    });
-    sfx.play("score");
-    refreshAuthCloudStatus();
-    enterArcadeWorkspace();
-  } catch (err) {
-    if (err?.isCloudOffline) {
-      applyCloudStatusState(false, "⚠️ 暂无法直连云端（国内网络访问 *.workers.dev 受限或超时）");
-    }
-    authErrEl.textContent = err.message;
-    authErrEl.hidden = false;
-    sfx.play("alarm");
-  } finally {
-    btn.disabled = false;
-    btn.textContent = origLabel;
-  }
-}
-
-async function handleMemberRegister() {
-  const btn = document.getElementById("btn-member-register");
-  const origLabel = btn.textContent;
-  btn.disabled = true;
-  btn.textContent = "⏳ 正在注册并写入云端...";
-  try {
-    authErrEl.hidden = true;
-    const p1 = document.getElementById("reg-password").value;
-    const p2 = document.getElementById("reg-password2").value;
-    if (p1 !== p2) throw new Error("两次输入的密码不一致");
-    await social.register({
-      username: document.getElementById("reg-username").value,
-      nick: document.getElementById("reg-nick").value,
-      avatar: document.getElementById("reg-avatar").value,
-      password: p1
-    });
-    sfx.play("win");
-    enterArcadeWorkspace();
-  } catch (err) {
-    authErrEl.textContent = err.message;
-    authErrEl.hidden = false;
-    sfx.play("alarm");
-  } finally {
-    btn.disabled = false;
-    btn.textContent = origLabel;
-  }
-}
-
-document.getElementById("btn-member-login").onclick = handleMemberLogin;
-document.getElementById("login-password").onkeydown = (e) => { if (e.key === "Enter") handleMemberLogin(); };
-document.getElementById("btn-member-register").onclick = handleMemberRegister;
-document.getElementById("reg-password2").onkeydown = (e) => { if (e.key === "Enter") handleMemberRegister(); };
-
-if (btnCloudRetryEl) {
-  btnCloudRetryEl.onclick = async () => {
-    btnCloudRetryEl.disabled = true;
-    authErrEl.hidden = true;
-    try { await refreshAuthCloudStatus(); } finally { btnCloudRetryEl.disabled = false; }
-  };
-}
-if (btnOfflineEnterEl) {
-  btnOfflineEnterEl.onclick = async () => {
-    btnOfflineEnterEl.disabled = true;
-    try {
-      authErrEl.hidden = true;
-      await social.loginOfflineTemp({
-        username: document.getElementById("login-username").value,
-        password: document.getElementById("login-password").value
-      });
-      sfx.play("score");
-      enterArcadeWorkspace();
-      showToast("🎮 已以离线/局域网模式进入，云端恢复后将自动同步");
-    } catch (err) {
-      authErrEl.textContent = err.message;
-      authErrEl.hidden = false;
-      sfx.play("alarm");
-    } finally {
-      btnOfflineEnterEl.disabled = false;
-    }
-  };
-}
-if (btnCloudSaveEl) {
-  btnCloudSaveEl.onclick = async () => {
-    try {
-      authErrEl.hidden = true;
-      social.setCloudApiBase?.(authCloudUrlInputEl?.value || "");
-      await refreshAuthCloudStatus();
-    } catch (err) {
-      authErrEl.textContent = err.message;
-      authErrEl.hidden = false;
-    }
-  };
-}
-if (btnCloudResetEl) {
-  btnCloudResetEl.onclick = async () => {
-    authErrEl.hidden = true;
-    if (authCloudUrlInputEl) authCloudUrlInputEl.value = "";
-    social.setCloudApiBase?.("");
-    await refreshAuthCloudStatus();
-  };
-}
 
 // ===== Lobby, Game & MP Events =====
 document.querySelectorAll("#lobby-cats .cat-btn").forEach((btn) => {
@@ -1532,6 +717,18 @@ document.querySelectorAll("#lobby-cats .cat-btn").forEach((btn) => {
 });
 document.getElementById("lobby-game-search")?.addEventListener("input", renderLobby);
 
+async function joinLobbyByRoomCode() {
+  const code = (lobbyRoomCodeInputEl?.value || "").trim().toUpperCase();
+  if (!code) {
+    showToast("请先输入好友发来的 4 位房间码");
+    lobbyRoomCodeInputEl?.focus();
+    return;
+  }
+  await quickJumpToRoom(code, "");
+}
+document.getElementById("btn-lobby-join-code")?.addEventListener("click", joinLobbyByRoomCode);
+lobbyRoomCodeInputEl?.addEventListener("keydown", (e) => { if (e.key === "Enter") joinLobbyByRoomCode(); });
+
 async function startOrRestartRoom() {
   const room = net?.getRoom();
   const me = net?.getMe();
@@ -1542,8 +739,8 @@ async function startOrRestartRoom() {
   }
   if (me && room.hostId === me.id) {
     if ((room.players?.length || 0) < 2) {
-      showToast("⏳ 当前房间仅 1 人，先点击「✉️ 邀好友」等好友进房后再开局！");
-      btnOverlayInviteEl?.focus();
+      showToast("⏳ 当前房间仅 1 人，请先复制房间码发给好友加入！");
+      btnOverlayCopyEl?.focus();
       sfx.play("alarm");
       return;
     }
@@ -1562,11 +759,7 @@ async function startOrRestartRoom() {
 btnLobbyBackEl.onclick = backToLobby;
 document.getElementById("btn-stage-lobby").onclick = backToLobby;
 document.getElementById("btn-stage-wide")?.addEventListener("click", () => {
-  const isWide = stageViewEl.classList.toggle("is-solo-wide");
-  if (!isWide) {
-    lastPresenceSig = "";
-    if (lastPresenceData) renderPresence(lastPresenceData);
-  }
+  stageViewEl.classList.toggle("is-solo-wide");
 });
 document.getElementById("btn-stage-restart").onclick = () => {
   const room = net?.getRoom();
@@ -1590,37 +783,11 @@ window.addEventListener("keydown", (e) => {
 }, true);
 
 btnOverlayStartEl && (btnOverlayStartEl.onclick = startOrRestartRoom);
-function openSocialModal(tab) {
-  if (tab) activeSocialTab = tab;
-  socialModalEl.hidden = false;
-  renderSocialModal();
-  social.pullCloudSocial();
-  social.refreshCloudMembers(friendSearchInputEl.value);
-}
-
-btnOverlayInviteEl && (btnOverlayInviteEl.onclick = () => openSocialModal("friends"));
-btnOverlayNudgeEl && (btnOverlayNudgeEl.onclick = () => {
-  const me = net?.getMe();
-  net?.sendAction({ type: "hub_nudge", avatar: me?.avatar || "⚡" }, { reliable: true });
-  spawnEmoteFloat("👋 已催促房主开局！", me?.avatar || "⚡", false);
-  showToast("👋 已提醒房主点击开始对局！");
-  sfx.play("emote");
-});
+btnOverlayCopyEl && (btnOverlayCopyEl.onclick = () => copyRoomCodeNow(waitRoomCodeEl?.textContent));
 btnOverlayWarmupEl && (btnOverlayWarmupEl.onclick = () => {
   warmupBypassWait = true;
   syncStageMpOverlays();
   sfx.play("click");
-});
-
-document.querySelectorAll("#vs-emote-btns .emote-btn").forEach((btn) => {
-  btn.onclick = () => {
-    const txt = btn.dataset.emote || btn.textContent || "🔥";
-    const me = net?.getMe();
-    spawnEmoteFloat(txt, me?.avatar || "⚡", false);
-    sfx.play("emote");
-    net?.sendAction({ type: "hub_emote", text: txt, avatar: me?.avatar || "⚡" }, { reliable: true });
-    appendChatLine({ avatar: me?.avatar || "⚡", fromNick: me?.nick || "我", text: txt });
-  };
 });
 
 document.getElementById("btn-mp-create").onclick = async () => {
@@ -1629,22 +796,10 @@ document.getElementById("btn-mp-create").onclick = async () => {
     warmupBypassWait = false;
     const meta = GAMES_CATALOG.find((g) => g.id === currentGameId);
     const room = await net.createRoom(currentGameId, meta?.maxPlayers || 2);
-    appendChatLine({ avatar: "⚡", fromNick: "系统", text: `已在虚拟局域网创建房号 ${room.code}，所有人均可看见并一键加入！` });
+    showToast(`⚡ 已创建房号 ${room.code}，复制给好友即可加入！`);
     sfx.play("score");
   } catch (err) {
     showToast("❌ " + err.message);
-  }
-};
-
-document.getElementById("btn-mp-quick").onclick = async () => {
-  if (!currentGameId) return;
-  try {
-    warmupBypassWait = false;
-    const room = await net.joinRoom("", currentGameId, true);
-    appendChatLine({ avatar: "🎯", fromNick: "系统", text: `成功匹配进入房间 ${room.code}` });
-    sfx.play("score");
-  } catch (err) {
-    showToast("ℹ️ " + err.message);
   }
 };
 
@@ -1653,6 +808,12 @@ document.getElementById("btn-mp-join").onclick = async () => {
   if (!code) return;
   await quickJumpToRoom(code, "");
 };
+document.getElementById("mp-room-code-input")?.addEventListener("keydown", async (e) => {
+  if (e.key === "Enter") {
+    const code = e.target.value.trim().toUpperCase();
+    if (code) await quickJumpToRoom(code, "");
+  }
+});
 
 btnMpStartEl.onclick = startOrRestartRoom;
 
@@ -1660,17 +821,7 @@ document.getElementById("btn-mp-leave").onclick = async () => {
   await net.leaveRoom();
 };
 
-document.getElementById("btn-mp-invite-friend").onclick = () => openSocialModal("friends");
-document.getElementById("btn-mp-copy-code")?.addEventListener("click", async () => {
-  const code = mpRoomCodeEl?.textContent?.trim();
-  if (!code || code === "----") return;
-  try {
-    await navigator.clipboard?.writeText(code);
-    showToast(`📋 已复制房号 ${code}，发给好友即可进房`);
-  } catch (_e) {
-    showToast(`📌 当前房号：${code}`);
-  }
-});
+document.getElementById("btn-mp-copy-code")?.addEventListener("click", () => copyRoomCodeNow());
 netPillEl?.addEventListener("click", async () => {
   if (!net) return;
   if (net.getMode() !== "vlan" || netPillEl.textContent.includes("重连")) {
@@ -1714,89 +865,6 @@ document.getElementById("btn-p2p-complete").onclick = async () => {
   }
 };
 
-async function sendChatNow() {
-  const input = document.getElementById("mp-chat-input");
-  const txt = input.value.trim();
-  if (!txt) return;
-  input.value = "";
-  await net.sendChat(txt);
-}
-document.getElementById("btn-mp-chat-send").onclick = sendChatNow;
-document.getElementById("mp-chat-input").onkeydown = (e) => { if (e.key === "Enter") sendChatNow(); };
-
-// ===== Social Modal Events =====
-document.getElementById("btn-open-social").onclick = () => openSocialModal();
-document.getElementById("btn-close-social").onclick = () => { socialModalEl.hidden = true; };
-socialModalEl.onclick = (e) => { if (e.target === socialModalEl) socialModalEl.hidden = true; };
-
-document.querySelectorAll("#social-tabs .cat-btn").forEach((btn) => {
-  btn.onclick = () => {
-    activeSocialTab = btn.dataset.stab || "friends";
-    renderSocialModal();
-  };
-});
-
-let cloudSearchTimer = null;
-friendSearchInputEl.oninput = () => {
-  renderSocialModal();
-  clearTimeout(cloudSearchTimer);
-  cloudSearchTimer = setTimeout(() => {
-    social.refreshCloudMembers(friendSearchInputEl.value);
-  }, 220);
-};
-
-function sendCurrentDm() {
-  const friends = social.getFriends();
-  const activeFriend = friends.find((f) => f.userLower === activeDmPeerLower);
-  if (!activeFriend) return;
-  const txt = dmInputEl.value.trim();
-  if (!txt) return;
-  dmInputEl.value = "";
-  social.sendDirectMessage(activeFriend.username, txt);
-  sfx.play("click");
-}
-btnDmSendEl.onclick = sendCurrentDm;
-dmInputEl.onkeydown = (e) => {
-  if (chatPrefs.sendShortcut === "ctrl_enter") {
-    if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
-      e.preventDefault();
-      sendCurrentDm();
-    }
-  } else if (e.key === "Enter" && !e.shiftKey) {
-    e.preventDefault();
-    sendCurrentDm();
-  }
-};
-btnDmInviteRoomEl.onclick = () => {
-  const r = net?.getRoom();
-  const activeFriend = social.getFriends().find((f) => f.userLower === activeDmPeerLower);
-  if (!r || !activeFriend) return;
-  social.sendDirectMessage(activeFriend.username, "", { code: r.code, gameId: r.gameId, gameName: gameLabel(r.gameId) });
-  sfx.play("score");
-};
-document.getElementById("btn-open-chat-settings")?.addEventListener("click", () => {
-  activeSocialTab = "settings";
-  renderSocialModal();
-});
-
-function updateChatPref(patch) {
-  chatPrefs = { ...chatPrefs, ...patch };
-  saveChatPrefs(chatPrefs);
-  syncChatPrefsUi();
-}
-chatPrefPopupEl?.addEventListener("change", () => updateChatPref({ popupEnabled: chatPrefPopupEl.checked }));
-chatPrefSoundEl?.addEventListener("change", () => updateChatPref({ chatSound: chatPrefSoundEl.checked }));
-chatPrefPrivacyEl?.addEventListener("change", () => updateChatPref({ privacyPreview: chatPrefPrivacyEl.checked }));
-chatPrefDndEl?.addEventListener("change", () => updateChatPref({ dndInGame: chatPrefDndEl.checked }));
-chatPrefDurationEl?.addEventListener("change", () => updateChatPref({ popupDurationSec: Number(chatPrefDurationEl.value) }));
-chatPrefShortcutEl?.addEventListener("change", () => updateChatPref({ sendShortcut: chatPrefShortcutEl.value }));
-document.getElementById("btn-clear-all-dms")?.addEventListener("click", () => {
-  if (!confirm("确定要清空本地保存的全部好友聊天记录吗？")) return;
-  social.clearAllMessages();
-  showToast("🗑 已清空本地好友聊天记录");
-});
-syncChatPrefsUi();
-
 // ===== Settings Modal & Return to Main =====
 document.getElementById("btn-battle-settings").onclick = () => { settingsModalEl.hidden = false; };
 document.getElementById("btn-close-battle-settings").onclick = () => { settingsModalEl.hidden = true; };
@@ -1807,17 +875,15 @@ document.getElementById("btn-back-main").onclick = () => {
   window.location.href = "./index.html";
 };
 
-document.getElementById("btn-save-profile").onclick = async () => {
-  const mem = await social.updateCurrentProfile({
+document.getElementById("btn-save-profile").onclick = () => {
+  const saved = savePlayerProfile({
     nick: setNickEl.value,
     avatar: setAvatarEl.value
   });
-  if (mem) {
-    syncMemberHeader();
-    net?.updateProfile({ username: mem.username, nick: mem.nick, avatar: mem.avatar });
-    sfx.play("click");
-    showToast("✅ 会员显示资料已更新");
-  }
+  syncProfileFields();
+  net?.updateProfile({ nick: saved.nick, avatar: saved.avatar });
+  sfx.play("click");
+  showToast("✅ 本机联机代号已保存");
 };
 
 setSfxEl.onchange = () => {
@@ -1825,20 +891,10 @@ setSfxEl.onchange = () => {
   if (setSfxEl.checked) sfx.play("click");
 };
 
-document.getElementById("btn-member-logout").onclick = () => {
-  settingsModalEl.hidden = true;
-  social.logout();
-  net?.destroy();
-  net = null;
-  netStarted = false;
-  showAuthScreen();
-};
-
 document.getElementById("btn-relock-battle").onclick = () => {
   clearBattleUnlock();
   settingsModalEl.hidden = true;
   battleAppEl.hidden = true;
-  authScreenEl.hidden = true;
   lockInputEl.value = "";
   lockScreenEl.hidden = false;
   lockInputEl.focus();
@@ -1850,9 +906,7 @@ window.addEventListener("beforeunload", () => {
 
 // Boot gate
 if (isBattleUnlocked()) {
-  initSocialEngine();
-  if (social.getCurrentMember()) enterArcadeWorkspace();
-  else showAuthScreen();
+  enterArcadeWorkspace();
 } else {
   lockScreenEl.hidden = false;
   setTimeout(() => lockInputEl.focus(), 50);
