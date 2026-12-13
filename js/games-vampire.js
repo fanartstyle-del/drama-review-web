@@ -65,38 +65,38 @@ const CHARACTERS = {
   antonio: {
     id: "antonio", name: "安东尼奥", title: "血鞭猎手", icon: "🩸",
     weapon: "whip", color: "#dc2626", cape: "#7f1d1d",
-    desc: "初始【血鞭】· 生命 +20 · 伤害 +15%",
-    bonus: { maxHp: 20, might: 0.15 }
+    desc: "初始【血鞭】· 生命 +20 · 伤害 +10%",
+    bonus: { maxHp: 20, might: 0.10 }
   },
   imelda: {
     id: "imelda", name: "伊梅尔达", title: "秘法学徒", icon: "🪄",
     weapon: "wand", color: "#38bdf8", cape: "#1e3a8a",
-    desc: "初始【魔杖】· 经验 +25% · 冷却 -8%",
-    bonus: { xpMult: 0.25, cdBonus: 0.08 }
+    desc: "初始【魔杖】· 经验 +20% · 冷却 -6%",
+    bonus: { xpMult: 0.20, cdBonus: 0.06 }
   },
   gennaro: {
     id: "gennaro", name: "杰纳罗", title: "影刃刺客", icon: "🗡️",
     weapon: "knife", color: "#10b981", cape: "#064e3b",
-    desc: "初始【飞刀】· 全投射物 +1 · 移速 +10%",
-    bonus: { amount: 1, speedMult: 0.1 }
+    desc: "初始【飞刀】· 全投射物 +1 · 移速 +8%",
+    bonus: { amount: 1, speedMult: 0.08 }
   },
   pasqualina: {
     id: "pasqualina", name: "帕斯夸利娜", title: "圣典修士", icon: "📖",
     weapon: "bible", color: "#a855f7", cape: "#581c87",
-    desc: "初始【国王圣经】· 范围 +18% · 移速 +12%",
-    bonus: { areaMult: 0.18, speedMult: 0.12 }
+    desc: "初始【国王圣经】· 范围 +14% · 移速 +10%",
+    bonus: { areaMult: 0.14, speedMult: 0.10 }
   },
   lama: {
     id: "lama", name: "拉玛", title: "狂斧蛮将", icon: "🪓",
     weapon: "axe", color: "#f97316", cape: "#7c2d12",
-    desc: "初始【狂战斧】· 伤害 +12% · 移速 +10%",
-    bonus: { might: 0.12, speedMult: 0.1 }
+    desc: "初始【狂战斧】· 伤害 +9% · 移速 +8%",
+    bonus: { might: 0.09, speedMult: 0.08 }
   },
   clerici: {
     id: "clerici", name: "克莱里奇", title: "圣水修女", icon: "💧",
     weapon: "water", color: "#60a5fa", cape: "#1e40af",
-    desc: "初始【圣水瓶】· 范围 +25% · 生命回复 +1/s",
-    bonus: { areaMult: 0.25, regen: 1.0 }
+    desc: "初始【圣水瓶】· 范围 +18% · 生命回复 +0.7/s",
+    bonus: { areaMult: 0.18, regen: 0.7 }
   }
 };
 
@@ -105,21 +105,21 @@ const WEAPONS = {
   whip: {
     id: "whip", name: "血鞭", evoId: "bloody_tear", evoName: "血泪长鞭",
     icon: "🩸", evoIcon: "🌹", passiveReq: "hollow_heart",
-    desc: "挥出月牙鞭影横扫并击退近身尸潮",
-    evoDesc: "超武觉醒！暴击翻倍 + 命中吸血回复",
+    desc: "挥出暗红血鞭抽打并击退近身尸潮",
+    evoDesc: "超武觉醒！血爆伤害增强 + 命中概率吸血",
     maxLv: 5
   },
   wand: {
     id: "wand", name: "魔杖", evoId: "holy_wand", evoName: "圣魔杖",
     icon: "🪄", evoIcon: "✨", passiveReq: "empty_tome",
     desc: "自动锁定最近敌人发射追踪奥术法球",
-    evoDesc: "超武觉醒！零间隔疾风穿透圣光弹幕",
+    evoDesc: "超武觉醒！高频连射穿透圣光弹幕",
     maxLv: 5
   },
   knife: {
     id: "knife", name: "飞刀", evoId: "thousand_edge", evoName: "千刃风暴",
     icon: "🗡️", evoIcon: "⚔️", passiveReq: "bracer",
-    desc: "朝面向方向高速连射锋利穿透飞刀",
+    desc: "自动锁敌高速连射锋利穿透飞刀",
     evoDesc: "超武觉醒！源源不断的银刃风暴狂潮",
     maxLv: 5
   },
@@ -140,15 +140,15 @@ const WEAPONS = {
   lightning: {
     id: "lightning", name: "闪电戒指", evoId: "thunder_loop", evoName: "雷霆之环",
     icon: "⚡", evoIcon: "🌩️", passiveReq: "duplicator",
-    desc: "随机降下分叉天雷轰击并灼烧地面范围",
-    evoDesc: "超武觉醒！双段连锁高压雷暴清场",
+    desc: "自动锁定高威胁目标降下天雷轰击",
+    evoDesc: "超武觉醒！多段连锁高压雷暴清场",
     maxLv: 5
   },
   axe: {
     id: "axe", name: "狂战斧", evoId: "death_spiral", evoName: "死亡旋风",
     icon: "🪓", evoIcon: "🌀", passiveReq: "candelabrador",
-    desc: "向上高抛穿透重斧，沿抛物线劈碎怪群",
-    evoDesc: "超武觉醒！朝四面八方齐射巨大穿透死神镰刀",
+    desc: "高抛穿透重斧，沿抛物线劈碎怪群",
+    evoDesc: "超武觉醒！朝四面八方齐射穿透死神镰刀",
     maxLv: 5
   },
   cross: {
@@ -162,38 +162,38 @@ const WEAPONS = {
     id: "water", name: "圣水瓶", evoId: "la_borra", evoName: "短命圣水",
     icon: "💧", evoIcon: "🌊", passiveReq: "attractorb",
     desc: "砸碎后留下蓝焰圣域，持续灼烧踏入之敌",
-    evoDesc: "超武觉醒！超大漩涡圣域随玩家移动吞噬怪潮",
+    evoDesc: "超武觉醒！大范围漩涡圣域随玩家移动灼烧",
     maxLv: 5
   },
   firewand: {
     id: "firewand", name: "火焰魔杖", evoId: "hellfire", evoName: "地狱烈焰",
     icon: "🔥", evoIcon: "☄️", passiveReq: "spinach",
-    desc: "朝随机目标扇形齐射高爆穿透火球",
-    evoDesc: "超武觉醒！召唤穿透一切阻挡的巨型毁灭陨石",
+    desc: "自动锁敌扇形齐射高爆穿透火球",
+    evoDesc: "超武觉醒！召唤穿透一切阻挡的巨型陨石",
     maxLv: 5
   }
 };
 
 // ===== 10 Passives =====
 const PASSIVES = {
-  hollow_heart: { id: "hollow_heart", name: "空心之心", icon: "🫀", desc: "最大生命每级 +25 并即时回血", forWeapon: "whip", maxLv: 5 },
-  empty_tome: { id: "empty_tome", name: "空白之书", icon: "📘", desc: "全武器冷却每级缩短 8%", forWeapon: "wand", maxLv: 5 },
-  bracer: { id: "bracer", name: "秘银护腕", icon: "🥊", desc: "弹道速度 +15%、伤害 +8%/级", forWeapon: "knife", maxLv: 5 },
-  pummarola: { id: "pummarola", name: "圣愈番茄", icon: "🍅", desc: "每秒持续恢复 +0.9 生命/级", forWeapon: "garlic", maxLv: 5 },
-  spellbinder: { id: "spellbinder", name: "咒语束缚", icon: "🔮", desc: "范围 +12%、持续时间 +15%/级", forWeapon: "bible", maxLv: 5 },
-  duplicator: { id: "duplicator", name: "复制指环", icon: "💍", desc: "全武器投射物数量大幅增加", forWeapon: "lightning", maxLv: 2 },
-  candelabrador: { id: "candelabrador", name: "圣烛台", icon: "🕯️", desc: "全武器攻击与光环范围 +15%/级", forWeapon: "axe", maxLv: 5 },
-  clover: { id: "clover", name: "幸运四叶草", icon: "🍀", desc: "暴击率与宝箱高连抽概率 +12%/级", forWeapon: "cross", maxLv: 5 },
-  attractorb: { id: "attractorb", name: "吸星宝石", icon: "🧲", desc: "全图经验宝石拾取范围 +36px/级", forWeapon: "water", maxLv: 5 },
-  spinach: { id: "spinach", name: "力量菠菜", icon: "🥬", desc: "全武器最终伤害提升 +14%/级", forWeapon: "firewand", maxLv: 5 }
+  hollow_heart: { id: "hollow_heart", name: "空心之心", icon: "🫀", desc: "最大生命每级 +20 并即时回血", forWeapon: "whip", maxLv: 5 },
+  empty_tome: { id: "empty_tome", name: "空白之书", icon: "📘", desc: "全武器冷却每级缩短 6%", forWeapon: "wand", maxLv: 5 },
+  bracer: { id: "bracer", name: "秘银护腕", icon: "🥊", desc: "弹道速度 +12%、伤害 +5%/级", forWeapon: "knife", maxLv: 5 },
+  pummarola: { id: "pummarola", name: "圣愈番茄", icon: "🍅", desc: "每秒持续恢复 +0.6 生命/级", forWeapon: "garlic", maxLv: 5 },
+  spellbinder: { id: "spellbinder", name: "咒语束缚", icon: "🔮", desc: "范围 +8%、持续时间 +10%/级", forWeapon: "bible", maxLv: 5 },
+  duplicator: { id: "duplicator", name: "复制指环", icon: "💍", desc: "全武器投射物数量 +1/级", forWeapon: "lightning", maxLv: 2 },
+  candelabrador: { id: "candelabrador", name: "圣烛台", icon: "🕯️", desc: "全武器攻击与光环范围 +10%/级", forWeapon: "axe", maxLv: 5 },
+  clover: { id: "clover", name: "幸运四叶草", icon: "🍀", desc: "暴击 +5%、宝箱与幸运 +10%/级", forWeapon: "cross", maxLv: 5 },
+  attractorb: { id: "attractorb", name: "吸星宝石", icon: "🧲", desc: "全图经验宝石拾取范围 +32px/级", forWeapon: "water", maxLv: 5 },
+  spinach: { id: "spinach", name: "力量菠菜", icon: "🥬", desc: "全武器最终伤害提升 +9%/级", forWeapon: "firewand", maxLv: 5 }
 };
 
 const META_DEFS = [
-  { id: "might", name: "战神之力", icon: "⚔️", desc: "全伤害 +8%/级", costBase: 25, maxLv: 5 },
-  { id: "maxHp", name: "不朽血脉", icon: "❤️", desc: "生命上限 +18/级", costBase: 20, maxLv: 5 },
-  { id: "speed", name: "幽影疾步", icon: "🥾", desc: "移速 +6%/级", costBase: 20, maxLv: 5 },
-  { id: "magnet", name: "灵魂磁力", icon: "🧲", desc: "拾取 +24/级", costBase: 18, maxLv: 5 },
-  { id: "greed", name: "黄金贪婪", icon: "🪙", desc: "金币 +15%/级", costBase: 22, maxLv: 5 }
+  { id: "might", name: "战神之力", icon: "⚔️", desc: "全伤害 +5%/级", costBase: 25, maxLv: 5 },
+  { id: "maxHp", name: "不朽血脉", icon: "❤️", desc: "生命上限 +14/级", costBase: 20, maxLv: 5 },
+  { id: "speed", name: "幽影疾步", icon: "🥾", desc: "移速 +4%/级", costBase: 20, maxLv: 5 },
+  { id: "magnet", name: "灵魂磁力", icon: "🧲", desc: "拾取 +20/级", costBase: 18, maxLv: 5 },
+  { id: "greed", name: "黄金贪婪", icon: "🪙", desc: "金币 +12%/级", costBase: 22, maxLv: 5 }
 ];
 
 const ENEMY_TYPES = [
@@ -206,30 +206,30 @@ const ENEMY_TYPES = [
   { id: "knight", name: "深渊重甲", r: 14, hp: 140, spd: 56, dmg: 22, xp: 14, score: 80, col: "#64748b", motion: "heavy" },
   // 18 Progressive Tiered Bosses (6-23)
   // Tier 1 (Initial Awakening)
-  { id: "boss_bat", name: "巨翼蝙蝠王", title: "初夜蝠王", r: 22, hp: 360, spd: 78, dmg: 20, xp: 35, score: 300, col: "#be123c", boss: true, bossTier: 1, motion: "fly", skill: "dash", skillLabel: "血翼俯冲", skillCd: 4.2 },
+  { id: "boss_bat", name: "巨翼蝙蝠王", title: "初夜蝠王", r: 22, hp: 1100, spd: 78, dmg: 20, xp: 45, score: 300, col: "#be123c", boss: true, bossTier: 1, motion: "fly", skill: "dash", skillLabel: "血翼俯冲", skillCd: 4.0 },
   // Tier 2 Mid-boss (legacy index 7 preserved for multiplayer compatibility)
-  { id: "boss_lord", name: "血月领主", title: "猩红伯爵", r: 25, hp: 1450, spd: 74, dmg: 28, xp: 75, score: 650, col: "#991b1b", boss: true, bossTier: 2, motion: "caster", skill: "snipe", skillLabel: "猩红血矛", skillCd: 3.6 },
+  { id: "boss_lord", name: "血月领主", title: "猩红伯爵", r: 25, hp: 4200, spd: 74, dmg: 28, xp: 95, score: 650, col: "#991b1b", boss: true, bossTier: 2, motion: "caster", skill: "snipe", skillLabel: "猩红血矛", skillCd: 3.5 },
   // Tier 4 Final Boss (legacy index 8 preserved)
-  { id: "reaper", name: "猩红死神", title: "终焉收割者", r: 30, hp: 13000, spd: 92, dmg: 58, xp: 320, score: 3000, col: "#ef4444", boss: true, bossTier: 4, motion: "fly", skill: "hybrid", skill1: "snipe", skillLabel: "终焉死镰", skillCd: 2.5, finalBoss: true },
+  { id: "reaper", name: "猩红死神", title: "终焉收割者", r: 30, hp: 44000, spd: 92, dmg: 58, xp: 420, score: 3000, col: "#ef4444", boss: true, bossTier: 4, motion: "fly", skill: "hybrid", skill1: "snipe", skillLabel: "终焉死镰", skillCd: 2.5, finalBoss: true },
   // T1 Bosses (9-12)
-  { id: "boss_wolf", name: "幽狼德鲁伊", title: "荒原狼王", r: 22, hp: 520, spd: 86, dmg: 22, xp: 45, score: 380, col: "#94a3b8", boss: true, bossTier: 1, motion: "walk", skill: "dash", skillLabel: "狂狼突袭", skillCd: 4.0 },
-  { id: "boss_exec", name: "骸骨屠夫", title: "行刑暴君", r: 23, hp: 700, spd: 70, dmg: 24, xp: 52, score: 440, col: "#dc2626", boss: true, bossTier: 1, motion: "walk", skill: "cone", skillLabel: "血斧重劈", skillCd: 3.9 },
-  { id: "boss_green", name: "剧毒死神", title: "瘟疫毒镰", r: 23, hp: 880, spd: 68, dmg: 25, xp: 60, score: 500, col: "#22c55e", boss: true, bossTier: 1, motion: "caster", skill: "nova", skillLabel: "瘟疫毒爆", skillCd: 4.1 },
-  { id: "boss_mino", name: "深渊牛头酋长", title: "角斗狂牛", r: 24, hp: 1100, spd: 76, dmg: 27, xp: 68, score: 580, col: "#b45309", boss: true, bossTier: 1, motion: "heavy", skill: "dash", skillLabel: "蛮牛冲撞", skillCd: 3.8 },
+  { id: "boss_wolf", name: "幽狼德鲁伊", title: "荒原狼王", r: 22, hp: 1500, spd: 86, dmg: 22, xp: 56, score: 380, col: "#94a3b8", boss: true, bossTier: 1, motion: "walk", skill: "dash", skillLabel: "狂狼突袭", skillCd: 3.9 },
+  { id: "boss_exec", name: "骸骨屠夫", title: "行刑暴君", r: 23, hp: 1950, spd: 70, dmg: 24, xp: 66, score: 440, col: "#dc2626", boss: true, bossTier: 1, motion: "walk", skill: "cone", skillLabel: "血斧重劈", skillCd: 3.8 },
+  { id: "boss_green", name: "剧毒死神", title: "瘟疫毒镰", r: 23, hp: 2450, spd: 68, dmg: 25, xp: 76, score: 500, col: "#22c55e", boss: true, bossTier: 1, motion: "caster", skill: "nova", skillLabel: "瘟疫毒爆", skillCd: 3.9 },
+  { id: "boss_mino", name: "深渊牛头酋长", title: "角斗狂牛", r: 24, hp: 3000, spd: 76, dmg: 27, xp: 88, score: 580, col: "#b45309", boss: true, bossTier: 1, motion: "heavy", skill: "dash", skillLabel: "蛮牛冲撞", skillCd: 3.7 },
   // T2 Bosses (13-16)
-  { id: "boss_frost", name: "寒霜巨人", title: "极寒泰坦", r: 26, hp: 1850, spd: 66, dmg: 30, xp: 88, score: 780, col: "#38bdf8", boss: true, bossTier: 2, motion: "heavy", skill: "nova", novaIce: true, skillLabel: "极寒新星", skillCd: 3.7 },
-  { id: "boss_balrug", name: "烈焰巴洛格", title: "炼狱魔角", r: 26, hp: 2200, spd: 74, dmg: 32, xp: 96, score: 860, col: "#f97316", boss: true, bossTier: 2, motion: "heavy", skill: "cone", skillLabel: "炼狱炎息", skillCd: 3.5 },
-  { id: "boss_hydra", name: "九头魔蛇", title: "剧毒九头", r: 27, hp: 2600, spd: 72, dmg: 33, xp: 108, score: 940, col: "#16a34a", boss: true, bossTier: 2, motion: "walk", skill: "ring", skillLabel: "毒牙齐射", skillCd: 3.4 },
-  { id: "boss_bonedrag", name: "苍穹骨龙", title: "骸骨古龙", r: 27, hp: 3100, spd: 84, dmg: 35, xp: 120, score: 1050, col: "#cbd5e1", boss: true, bossTier: 2, motion: "fly", skill: "cone", skillLabel: "冥火吐息", skillCd: 3.4 },
+  { id: "boss_frost", name: "寒霜巨人", title: "极寒泰坦", r: 26, hp: 5200, spd: 66, dmg: 30, xp: 112, score: 780, col: "#38bdf8", boss: true, bossTier: 2, motion: "heavy", skill: "nova", novaIce: true, skillLabel: "极寒新星", skillCd: 3.6 },
+  { id: "boss_balrug", name: "烈焰巴洛格", title: "炼狱魔角", r: 26, hp: 6400, spd: 74, dmg: 32, xp: 128, score: 860, col: "#f97316", boss: true, bossTier: 2, motion: "heavy", skill: "cone", skillLabel: "炼狱炎息", skillCd: 3.4 },
+  { id: "boss_hydra", name: "九头魔蛇", title: "剧毒九头", r: 27, hp: 7600, spd: 72, dmg: 33, xp: 145, score: 940, col: "#16a34a", boss: true, bossTier: 2, motion: "walk", skill: "ring", skillLabel: "毒牙齐射", skillCd: 3.4 },
+  { id: "boss_bonedrag", name: "苍穹骨龙", title: "骸骨古龙", r: 27, hp: 9000, spd: 84, dmg: 35, xp: 162, score: 1050, col: "#cbd5e1", boss: true, bossTier: 2, motion: "fly", skill: "cone", skillLabel: "冥火吐息", skillCd: 3.3 },
   // T3 Bosses (17-21)
-  { id: "boss_lichking", name: "不朽巫妖王", title: "永夜法王", r: 26, hp: 3800, spd: 72, dmg: 37, xp: 140, score: 1250, col: "#818cf8", boss: true, bossTier: 3, motion: "caster", skill: "summon", skillLabel: "亡灵召唤", skillCd: 3.3 },
-  { id: "boss_golem", name: "黑曜石魔像", title: "坚壁巨像", r: 28, hp: 4600, spd: 64, dmg: 40, xp: 155, score: 1400, col: "#64748b", boss: true, bossTier: 3, motion: "heavy", skill: "nova", skillLabel: "震地冲击", skillCd: 3.2 },
-  { id: "boss_vampknight", name: "猩红吸血鬼骑士", title: "血铠统领", r: 27, hp: 5400, spd: 86, dmg: 42, xp: 170, score: 1600, col: "#e11d48", boss: true, bossTier: 3, motion: "walk", skill: "snipe", skillLabel: "贯心血枪", skillCd: 3.0 },
-  { id: "boss_brimstone", name: "暗影狱魔领主", title: "深渊狱火", r: 28, hp: 6300, spd: 82, dmg: 44, xp: 185, score: 1800, col: "#ea580c", boss: true, bossTier: 3, motion: "fly", skill: "hybrid", skill1: "cone", skillLabel: "深渊喷吐", skillCd: 3.0 },
-  { id: "boss_firegiant", name: "混沌炎魔巨人", title: "熔火巨神", r: 29, hp: 7300, spd: 74, dmg: 46, xp: 205, score: 2000, col: "#dc2626", boss: true, bossTier: 3, motion: "heavy", skill: "hybrid", skill1: "nova", skillLabel: "熔岩大爆发", skillCd: 3.1 },
+  { id: "boss_lichking", name: "不朽巫妖王", title: "永夜法王", r: 26, hp: 11500, spd: 72, dmg: 37, xp: 185, score: 1250, col: "#818cf8", boss: true, bossTier: 3, motion: "caster", skill: "summon", skillLabel: "亡灵召唤", skillCd: 3.2 },
+  { id: "boss_golem", name: "黑曜石魔像", title: "坚壁巨像", r: 28, hp: 14000, spd: 64, dmg: 40, xp: 205, score: 1400, col: "#64748b", boss: true, bossTier: 3, motion: "heavy", skill: "nova", skillLabel: "震地冲击", skillCd: 3.2 },
+  { id: "boss_vampknight", name: "猩红吸血鬼骑士", title: "血铠统领", r: 27, hp: 16800, spd: 86, dmg: 42, xp: 225, score: 1600, col: "#e11d48", boss: true, bossTier: 3, motion: "walk", skill: "snipe", skillLabel: "贯心血枪", skillCd: 3.0 },
+  { id: "boss_brimstone", name: "暗影狱魔领主", title: "深渊狱火", r: 28, hp: 19800, spd: 82, dmg: 44, xp: 250, score: 1800, col: "#ea580c", boss: true, bossTier: 3, motion: "fly", skill: "hybrid", skill1: "cone", skillLabel: "深渊喷吐", skillCd: 2.9 },
+  { id: "boss_firegiant", name: "混沌炎魔巨人", title: "熔火巨神", r: 29, hp: 23000, spd: 74, dmg: 46, xp: 280, score: 2000, col: "#dc2626", boss: true, bossTier: 3, motion: "heavy", skill: "hybrid", skill1: "nova", skillLabel: "熔岩大爆发", skillCd: 3.0 },
   // T4 Mythic Overlords (22-23 + 8)
-  { id: "boss_helllord", name: "万魔殿魔尊", title: "魔界至尊", r: 29, hp: 8800, spd: 84, dmg: 50, xp: 240, score: 2400, col: "#a855f7", boss: true, bossTier: 4, motion: "heavy", skill: "hybrid", skill1: "snipe", skillLabel: "魔尊灭杀", skillCd: 2.8 },
-  { id: "boss_shadowdrag", name: "远古暗影邪龙", title: "灭世邪龙", r: 30, hp: 10500, spd: 88, dmg: 54, xp: 280, score: 2700, col: "#c026d3", boss: true, bossTier: 4, motion: "fly", skill: "hybrid", skill1: "cone", skillLabel: "灭世龙息", skillCd: 2.7 }
+  { id: "boss_helllord", name: "万魔殿魔尊", title: "魔界至尊", r: 29, hp: 28000, spd: 84, dmg: 50, xp: 320, score: 2400, col: "#a855f7", boss: true, bossTier: 4, motion: "heavy", skill: "hybrid", skill1: "snipe", skillLabel: "魔尊灭杀", skillCd: 2.7 },
+  { id: "boss_shadowdrag", name: "远古暗影邪龙", title: "灭世邪龙", r: 30, hp: 34000, spd: 88, dmg: 54, xp: 360, score: 2700, col: "#c026d3", boss: true, bossTier: 4, motion: "fly", skill: "hybrid", skill1: "cone", skillLabel: "灭世龙息", skillCd: 2.6 }
 ];
 
 // Progressive 18-Boss Gauntlet Order (T1 -> T2 -> T3 -> T4)
@@ -243,21 +243,117 @@ const CHEST_TIERS = {
 };
 
 const RELICS = {
-  blood_chalice: { id: "blood_chalice", tier: 1, name: "嗜血圣杯", icon: "🍷", atlasKey: "relic_chalice", desc: "全伤害 +18% · 击杀回血 +1" },
-  swift_boots: { id: "swift_boots", tier: 1, name: "疾风之靴", icon: "🥾", atlasKey: "relic_boots", desc: "移速 +14% · 冲刺冷却 -25%" },
-  iron_aegis: { id: "iron_aegis", tier: 1, name: "圣盾壁垒", icon: "🛡️", atlasKey: "relic_aegis", desc: "生命上限 +45 并回满 · 受伤 -12%" },
-  storm_crown: { id: "storm_crown", tier: 2, name: "风暴王冠", icon: "👑", atlasKey: "relic_crown", desc: "暴击 +16% · 暴击 35% 降下天雷" },
-  void_hourglass: { id: "void_hourglass", tier: 2, name: "虚空沙漏", icon: "⏳", atlasKey: "relic_hourglass", desc: "全武器冷却 -15% · 突破极速下限" },
-  titan_gauntlet: { id: "titan_gauntlet", tier: 2, name: "泰坦护手", icon: "⚡", atlasKey: "relic_gauntlet", desc: "全武器范围 +28% · 击退强度 +40%" },
-  dragon_heart: { id: "dragon_heart", tier: 3, name: "炽焰龙心", icon: "🐉", atlasKey: "relic_dragon", desc: "伤害 +35% · 每 2.5s 自动喷发炽焰波" },
-  astral_codex: { id: "astral_codex", tier: 3, name: "星界法典", icon: "📕", atlasKey: "relic_codex", desc: "全弹幕数量 +2 · 弹道速度 +25%" },
-  frost_core: { id: "frost_core", tier: 3, name: "永恒冰核", icon: "❄️", atlasKey: "relic_frost", desc: "每 3.2s 释放寒冰脉冲击退 · 对 Boss 伤 +30%" },
-  reaper_sigil: { id: "reaper_sigil", tier: 4, name: "死神印记", icon: "💀", atlasKey: "relic_sigil", desc: "伤害 +55% · 斩杀 22% 血小怪 · 对 Boss 暴伤 2.6×" },
-  immortal_ankh: { id: "immortal_ankh", tier: 4, name: "永生十字章", icon: "☥", atlasKey: "relic_ankh", desc: "生命 +100 · +1 次致命伤金身复活护盾" },
-  chaos_orb: { id: "chaos_orb", tier: 4, name: "混沌魔珠", icon: "🔮", atlasKey: "relic_chaos", desc: "伤害 +45% · 冷却 -18% · 范围 +30% · 弹幕 +2" }
+  blood_chalice: { id: "blood_chalice", tier: 1, name: "嗜血圣杯", icon: "🍷", atlasKey: "relic_chalice", desc: "全伤害 +12% · 击杀回血 +1" },
+  swift_boots: { id: "swift_boots", tier: 1, name: "疾风之靴", icon: "🥾", atlasKey: "relic_boots", desc: "移速 +10% · 冲刺冷却 -18%" },
+  iron_aegis: { id: "iron_aegis", tier: 1, name: "圣盾壁垒", icon: "🛡️", atlasKey: "relic_aegis", desc: "生命上限 +35 并回满 · 受伤 -10%" },
+  storm_crown: { id: "storm_crown", tier: 2, name: "风暴王冠", icon: "👑", atlasKey: "relic_crown", desc: "暴击 +10% · 暴击 22% 降下天雷" },
+  void_hourglass: { id: "void_hourglass", tier: 2, name: "虚空沙漏", icon: "⏳", atlasKey: "relic_hourglass", desc: "全武器冷却 -10% · 小幅突破上限" },
+  titan_gauntlet: { id: "titan_gauntlet", tier: 2, name: "泰坦护手", icon: "⚡", atlasKey: "relic_gauntlet", desc: "全武器范围 +18% · 击退强度 +25%" },
+  dragon_heart: { id: "dragon_heart", tier: 3, name: "炽焰龙心", icon: "🐉", atlasKey: "relic_dragon", desc: "伤害 +20% · 每 3.5s 自动喷发炽焰波" },
+  astral_codex: { id: "astral_codex", tier: 3, name: "星界法典", icon: "📕", atlasKey: "relic_codex", desc: "全弹幕数量 +1 · 弹道速度 +18%" },
+  frost_core: { id: "frost_core", tier: 3, name: "永恒冰核", icon: "❄️", atlasKey: "relic_frost", desc: "每 4.2s 释放寒冰脉冲 · 对 Boss 伤 +14%" },
+  reaper_sigil: { id: "reaper_sigil", tier: 4, name: "死神印记", icon: "💀", atlasKey: "relic_sigil", desc: "伤害 +28% · 斩杀 16% 血小怪 · 对 Boss 暴伤 1.85×" },
+  immortal_ankh: { id: "immortal_ankh", tier: 4, name: "永生十字章", icon: "☥", atlasKey: "relic_ankh", desc: "生命 +75 · +1 次致命伤金身复活护盾" },
+  chaos_orb: { id: "chaos_orb", tier: 4, name: "混沌魔珠", icon: "🔮", atlasKey: "relic_chaos", desc: "伤害 +24% · 冷却 -10% · 范围 +16% · 弹幕 +1" }
 };
 
 const PICKUP_KINDS = ["gem_b", "gem_g", "gem_r", "coin", "chicken", "magnet", "rosary", "freeze", "chest"];
+
+// ===== Balanced Stat Caps, Two-Way Player Buffs (Affect Spawning) & Special Cards =====
+const STAT_CAP_BASE = {
+  might: 2.25,
+  cdMin: 0.52,
+  area: 1.75,
+  amount: 2,
+  speedMult: 1.55,
+  critChance: 0.45,
+  armorMin: 0.55,
+  bossDmg: 1.35
+};
+
+const PLAYER_BUFFS = {
+  blood_frenzy: {
+    id: "blood_frenzy", name: "血怒狂潮", icon: "🩸", baseCap: 3,
+    desc: "每层：全伤害 +11%、暴击率 +4%",
+    spawnImpact: "刷怪速率 +14%、高速突袭怪权重 +25%、怪速 +5%"
+  },
+  haste_tempo: {
+    id: "haste_tempo", name: "疾影节拍", icon: "⚡", baseCap: 3,
+    desc: "每层：全技能冷却 -6%、移速 +5%",
+    spawnImpact: "围袭事件节奏加快 12%、Boss 技能冷却 -7%"
+  },
+  colossus_domain: {
+    id: "colossus_domain", name: "巨域扩张", icon: "🌀", baseCap: 3,
+    desc: "每层：攻击范围 +11%、击退强度 +14%",
+    spawnImpact: "精英怪刷出率 +22%、重甲/僵尸权重 +30%"
+  },
+  gilded_greed: {
+    id: "gilded_greed", name: "贪婪圣杯", icon: "👑", baseCap: 3,
+    desc: "每层：经验获取 +14%、金币收益 +18%",
+    spawnImpact: "全怪与 Boss 血量 +13%、高阶宝石/金币掉落 +20%"
+  },
+  iron_bastion: {
+    id: "iron_bastion", name: "铁壁契约", icon: "🛡️", baseCap: 3,
+    desc: "每层：最大生命 +22、减伤 +6%、回血 +0.35/s",
+    spawnImpact: "怪物伤害 +12%、骸骨巫师远程威胁提升"
+  },
+  barrage_matrix: {
+    id: "barrage_matrix", name: "弹幕矩阵", icon: "✨", baseCap: 2,
+    desc: "每层：弹道速度 +12%，每 2 层弹幕 +1",
+    spawnImpact: "同屏怪上限 +18、怪潮刷新密度 +12%"
+  }
+};
+
+const SPECIAL_CARDS = {
+  unlimit_seal: {
+    id: "unlimit_seal", category: "unlimit", badge: "🔓 破限密诏", rarity: "unlimit",
+    name: "解除上限 · 破界密诏", icon: "📜", maxPicks: 2,
+    desc: "所有角色增益叠层上限 +2，大幅放宽伤害/暴击/冷却/范围硬上限！",
+    spawnImpact: "代价：后续 Boss 与精英血量 +22%、精英率 +25%、宝箱品质提升"
+  },
+  unlimit_single: {
+    id: "unlimit_single", category: "unlimit", badge: "🔥 单项突破", rarity: "unlimit",
+    name: "禁忌专注 · 极境突破", icon: "💠", maxPicks: 3,
+    desc: "令当前最高层或已触顶的增益上限 +3 并立刻强化 1 层，放宽属性上限！",
+    spawnImpact: "代价：该增益对应的刷怪异变强度额外放大 35%"
+  },
+  blood_pact: {
+    id: "blood_pact", category: "sacrifice", badge: "🩸 血契献祭", rarity: "rare",
+    name: "血月献祭 · 极速武装", icon: "🫀", maxPicks: 2,
+    desc: "献祭当前 35% 生命（至少保留 15 HP），随机未满武器立刻连升 2 级！",
+    spawnImpact: "代价：即刻召唤 2 只携带宝箱的血月精英降临包围"
+  },
+  glass_cannon: {
+    id: "glass_cannon", category: "sacrifice", badge: "🗡️ 赌徒狂刃", rarity: "rare",
+    name: "碎甲换刃 · 破限狂攻", icon: "⚔️", maxPicks: 1,
+    desc: "最大生命上限 -20%，获得无视基础上限的额外 +22% 伤害与 +12% 暴击！",
+    spawnImpact: "代价：后续怪物移速 +10%，高风险同时附带 +35% 金币掉落"
+  },
+  blood_harvest: {
+    id: "blood_harvest", category: "event", badge: "🌕 异变事件", rarity: "epic",
+    name: "血月狂欢 · 丰收夜潮", icon: "🌒", maxPicks: 3,
+    desc: "全图寒冰时停 4.5s + 全图吸星，并开启 25 秒双倍经验获取！",
+    spawnImpact: "代价：狂欢期间刷怪速度 ×1.65，且立刻刷新 1 只精英怪"
+  },
+  arcane_overload: {
+    id: "arcane_overload", category: "augment", badge: "⚡ 规则异化", rarity: "epic",
+    name: "奥术过载 · 震荡共鸣", icon: "💥", maxPicks: 1,
+    desc: "每命中 12 次攻击自动以目标为中心引爆 85px 奥术冲击波！",
+    spawnImpact: "代价：精英与 Boss 额外获得 +15% 韧性，骸骨巫师占比 +20%"
+  },
+  chrono_reversal: {
+    id: "chrono_reversal", category: "miracle", badge: "⏳ 保命奇物", rarity: "epic",
+    name: "时空回溯 · 绝境逆转", icon: "⌛", maxPicks: 2,
+    desc: "获得 +1 次濒死时光倒流免死，清空附近敌弹并回血 30%！",
+    spawnImpact: "代价：时空扰动令 Boss 狂暴阈值由 50% 提前至 62% 血量"
+  },
+  oracle_deck: {
+    id: "oracle_deck", category: "fate", badge: "🃏 命运牌组", rarity: "rare",
+    name: "先知牌组 · 命运改写", icon: "🃏", maxPicks: 2,
+    desc: "立即 +3 次重抽机会、下 2 次升级保底出特殊卡，并重置所有技能冷却！",
+    spawnImpact: "代价：后续围袭事件额外夹带 1 只强化宝箱精英"
+  }
+};
 
 function loadMeta() {
   try {
@@ -724,12 +820,14 @@ function mountVampireVs(container, ctx) {
         <div class="vs-slot-strip" id="vs-weapon-slots"></div>
         <div class="vs-slot-strip" id="vs-passive-slots"></div>
         <div class="vs-relic-strip" id="vs-relic-slots"></div>
+        <div class="vs-buff-strip" id="vs-buff-strip"></div>
       </div>
       <div class="vs-timer-box">
         <div class="vs-timer" id="vs-timer">00:00</div>
         <div class="vs-lv-badge" id="vs-lv-badge">1级</div>
       </div>
       <div class="vs-stat-col">
+        <span class="vs-eco-pill" id="vs-eco-pill" hidden>🌋 异变</span>
         <span class="vs-combo-pill" id="vs-combo-pill" hidden>🔥 0 连斩</span>
         <span class="vs-stat-pill boss" id="vs-boss-pill">👑 0/18</span>
         <span class="vs-stat-pill" id="vs-kill-pill">💀 0</span>
@@ -774,6 +872,8 @@ function mountVampireVs(container, ctx) {
   const wSlotsEl = hudTop.querySelector("#vs-weapon-slots");
   const pSlotsEl = hudTop.querySelector("#vs-passive-slots");
   const rSlotsEl = hudTop.querySelector("#vs-relic-slots");
+  const buffSlotsEl = hudTop.querySelector("#vs-buff-strip");
+  const ecoPillEl = hudTop.querySelector("#vs-eco-pill");
   const bossPillEl = hudTop.querySelector("#vs-boss-pill");
   const bossBarEl = hudTop.querySelector("#vs-boss-bar");
   const bossIcoEl = hudTop.querySelector("#vs-boss-ico");
@@ -807,6 +907,7 @@ function mountVampireVs(container, ctx) {
   let nextXp = 10;
   let rerollsLeft = 2;
   let freezeTimer = 0;
+  let bloodHarvestTimer = 0;
   let shakeTime = 0;
   let shakeMag = 0;
   let nextEnemyId = 1;
@@ -902,7 +1003,7 @@ function mountVampireVs(container, ctx) {
   // ===== Stat & Player Builders =====
   function createPlayerObj(slot, charId, nick = "") {
     const ch = CHARACTERS[charId] || CHARACTERS.antonio;
-    const baseMaxHp = 115 + (ch.bonus.maxHp || 0) + (meta.upgrades.maxHp || 0) * 18;
+    const baseMaxHp = 115 + (ch.bonus.maxHp || 0) + (meta.upgrades.maxHp || 0) * 14;
     const w = {};
     w[ch.weapon] = 1;
     const d = {};
@@ -930,6 +1031,13 @@ function mountVampireVs(container, ctx) {
       evos: {},
       relics: {},
       limitBreak: {},
+      buffs: {},
+      buffCapBonus: 0,
+      singleBuffCapBonus: {},
+      specials: {},
+      unlimitCount: 0,
+      overloadHits: 0,
+      guaranteedSpecials: 0,
       revives: 0,
       pulse: 0,
       trail: [],
@@ -947,14 +1055,19 @@ function mountVampireVs(container, ctx) {
   function applyRelicToPlayer(p, relicId) {
     if (!p || !RELICS[relicId]) return;
     if (!p.relics) p.relics = {};
-    p.relics[relicId] = (p.relics[relicId] || 0) + 1;
+    const cur = p.relics[relicId] || 0;
+    if (cur >= 2) {
+      runGold += 45;
+      return;
+    }
+    p.relics[relicId] = cur + 1;
     p.pulse = 0.28;
     if (relicId === "iron_aegis") {
-      p.maxHp += 45;
+      p.maxHp += 35;
       p.hp = p.maxHp;
     } else if (relicId === "immortal_ankh") {
-      p.maxHp += 100;
-      p.hp = Math.min(p.maxHp, p.hp + 100);
+      p.maxHp += 75;
+      p.hp = Math.min(p.maxHp, p.hp + 75);
       p.revives = (p.revives || 0) + 1;
     }
   }
@@ -963,9 +1076,31 @@ function mountVampireVs(container, ctx) {
     const lb = p?.limitBreak?.[wId] || 0;
     return {
       lv: lb,
-      dmgMult: 1 + lb * 0.22,
-      areaMult: 1 + lb * 0.08,
-      extraAmt: Math.floor(lb / 2)
+      dmgMult: 1 + lb * 0.10,
+      areaMult: 1 + lb * 0.04,
+      extraAmt: Math.min(2, Math.floor(lb / 3))
+    };
+  }
+
+  function getBuffCap(p, buffId) {
+    const def = PLAYER_BUFFS[buffId];
+    if (!def) return 3;
+    return def.baseCap + (p?.buffCapBonus || 0) + (p?.singleBuffCapBonus?.[buffId] || 0);
+  }
+
+  function getStatCaps(p) {
+    const seal = p?.specials?.unlimit_seal || 0;
+    const single = p?.specials?.unlimit_single || 0;
+    const hg = Math.min(2, p?.relics?.void_hourglass || 0);
+    return {
+      might: STAT_CAP_BASE.might + seal * 0.75 + single * 0.32,
+      cdMin: Math.max(0.28, STAT_CAP_BASE.cdMin - seal * 0.08 - single * 0.03 - hg * 0.04),
+      area: STAT_CAP_BASE.area + seal * 0.38 + single * 0.16,
+      amount: STAT_CAP_BASE.amount + seal + Math.floor(single / 2),
+      speedMult: STAT_CAP_BASE.speedMult + seal * 0.20 + single * 0.08,
+      critChance: Math.min(0.85, STAT_CAP_BASE.critChance + seal * 0.14 + single * 0.06),
+      armorMin: Math.max(0.35, STAT_CAP_BASE.armorMin - seal * 0.08),
+      bossDmg: STAT_CAP_BASE.bossDmg + seal * 0.25 + single * 0.10
     };
   }
 
@@ -973,27 +1108,110 @@ function mountVampireVs(container, ctx) {
     const ch = CHARACTERS[p.charId] || CHARACTERS.antonio;
     const ps = p.passives || {};
     const rl = p.relics || {};
+    const bf = p.buffs || {};
+    const sp = p.specials || {};
     const mDef = currentMapDef();
+    const caps = getStatCaps(p);
     const slowMult = p.slowTimer > 0 ? 0.72 : 1;
-    const relicCdFactor = Math.max(0.42, 1 - (rl.void_hourglass || 0) * 0.15 - (rl.chaos_orb || 0) * 0.18);
+
+    const rawMight = 1 + (ch.bonus.might || 0) + (meta.upgrades.might || 0) * 0.05 + (ps.bracer || 0) * 0.05 + (ps.spinach || 0) * 0.09
+      + (rl.blood_chalice || 0) * 0.12 + (rl.dragon_heart || 0) * 0.20 + (rl.reaper_sigil || 0) * 0.28 + (rl.chaos_orb || 0) * 0.24
+      + (bf.blood_frenzy || 0) * 0.11;
+    const relicCdFactor = Math.max(0.60, 1 - (rl.void_hourglass || 0) * 0.10 - (rl.chaos_orb || 0) * 0.10);
+    const rawCd = (1 - (ch.bonus.cdBonus || 0) - (ps.empty_tome || 0) * 0.06 - (bf.haste_tempo || 0) * 0.06) * relicCdFactor;
+    const rawSpeedMult = 1 + (ch.bonus.speedMult || 0) + (meta.upgrades.speed || 0) * 0.04 + (rl.swift_boots || 0) * 0.10 + (bf.haste_tempo || 0) * 0.05;
+    const rawArea = 1 + (ch.bonus.areaMult || 0) + (ps.spellbinder || 0) * 0.08 + (ps.candelabrador || 0) * 0.10
+      + (rl.titan_gauntlet || 0) * 0.18 + (rl.chaos_orb || 0) * 0.16 + (bf.colossus_domain || 0) * 0.11;
+    const rawAmt = (ch.bonus.amount || 0) + (ps.duplicator || 0) + (rl.astral_codex || 0) + (rl.chaos_orb || 0) + Math.floor((bf.barrage_matrix || 0) / 2);
+    const rawCrit = 0.06 + (ps.clover || 0) * 0.05 + (rl.storm_crown || 0) * 0.10 + (bf.blood_frenzy || 0) * 0.04;
+    const rawArmor = 1 - (rl.iron_aegis || 0) * 0.10 - (bf.iron_bastion || 0) * 0.06;
+    const rawBossDmg = (1 + (rl.frost_core || 0) * 0.14) * ((rl.reaper_sigil || 0) > 0 ? 1.12 : 1);
+
+    const glassMight = (sp.glass_cannon || 0) * 0.22;
+    const glassCrit = (sp.glass_cannon || 0) * 0.12;
+    const speedMult = Math.min(caps.speedMult, rawSpeedMult);
+    const harvestMult = bloodHarvestTimer > 0 ? 2.0 : 1.0;
+
     return {
-      might: 1 + (ch.bonus.might || 0) + (meta.upgrades.might || 0) * 0.08 + (ps.bracer || 0) * 0.08 + (ps.spinach || 0) * 0.14 + (ps.duplicator ? (ps.duplicator - 1) * 0.1 : 0)
-        + (rl.blood_chalice || 0) * 0.18 + (rl.dragon_heart || 0) * 0.35 + (rl.reaper_sigil || 0) * 0.55 + (rl.chaos_orb || 0) * 0.45,
-      cooldownMult: clamp((1 - (ch.bonus.cdBonus || 0) - (ps.empty_tome || 0) * 0.08) * relicCdFactor, 0.18, 1),
-      speed: 152 * (1 + (ch.bonus.speedMult || 0) + (meta.upgrades.speed || 0) * 0.06 + (rl.swift_boots || 0) * 0.14) * slowMult,
-      area: 1 + (ch.bonus.areaMult || 0) + (ps.spellbinder || 0) * 0.12 + (ps.candelabrador || 0) * 0.15 + (rl.titan_gauntlet || 0) * 0.28 + (rl.chaos_orb || 0) * 0.30,
-      projSpeed: 1 + (ps.bracer || 0) * 0.15 + (rl.astral_codex || 0) * 0.25,
-      amount: (ch.bonus.amount || 0) + (ps.duplicator || 0) + (rl.astral_codex || 0) * 2 + (rl.chaos_orb || 0) * 2,
-      magnet: 70 + (meta.upgrades.magnet || 0) * 24 + (ps.attractorb || 0) * 36,
-      regen: (ch.bonus.regen || 0) + (ps.pummarola || 0) * 0.9,
-      critChance: Math.min(0.88, 0.08 + (ps.clover || 0) * 0.08 + (rl.storm_crown || 0) * 0.16),
-      luck: (ps.clover || 0) * 0.16,
-      xpMult: 1 + (ch.bonus.xpMult || 0) + (mDef.xpBonus || 0),
-      greed: 1 + (meta.upgrades.greed || 0) * 0.15 + (mDef.goldBonus || 0),
-      kbMult: 1 + (rl.titan_gauntlet || 0) * 0.40,
-      armorMult: Math.max(0.35, 1 - (rl.iron_aegis || 0) * 0.12),
-      dashCdMult: Math.pow(0.75, rl.swift_boots || 0),
-      bossDmgMult: (1 + (rl.frost_core || 0) * 0.30) * ((rl.reaper_sigil || 0) > 0 ? 1.25 : 1)
+      might: Math.min(caps.might, rawMight) + glassMight,
+      cooldownMult: Math.max(caps.cdMin, rawCd),
+      speed: 152 * speedMult * slowMult,
+      area: Math.min(caps.area, rawArea),
+      projSpeed: 1 + (ps.bracer || 0) * 0.12 + (rl.astral_codex || 0) * 0.18 + (bf.barrage_matrix || 0) * 0.12,
+      amount: Math.min(caps.amount, rawAmt),
+      magnet: 70 + (meta.upgrades.magnet || 0) * 20 + (ps.attractorb || 0) * 32,
+      regen: (ch.bonus.regen || 0) + (ps.pummarola || 0) * 0.6 + (bf.iron_bastion || 0) * 0.35,
+      critChance: Math.min(0.90, Math.min(caps.critChance, rawCrit) + glassCrit),
+      luck: (ps.clover || 0) * 0.10,
+      xpMult: (1 + (ch.bonus.xpMult || 0) + (mDef.xpBonus || 0) + (bf.gilded_greed || 0) * 0.14) * harvestMult,
+      greed: 1 + (meta.upgrades.greed || 0) * 0.12 + (mDef.goldBonus || 0) + (bf.gilded_greed || 0) * 0.18,
+      kbMult: 1 + (rl.titan_gauntlet || 0) * 0.25 + (bf.colossus_domain || 0) * 0.14,
+      armorMult: Math.max(caps.armorMin, rawArmor),
+      dashCdMult: Math.pow(0.82, rl.swift_boots || 0),
+      bossDmgMult: Math.min(caps.bossDmg, rawBossDmg),
+      caps,
+      raw: { might: rawMight + glassMight, cdMin: rawCd, area: rawArea, amount: rawAmt, critChance: rawCrit + glassCrit },
+      capped: {
+        might: rawMight >= caps.might - 0.001,
+        cd: rawCd <= caps.cdMin + 0.001,
+        area: rawArea >= caps.area - 0.001,
+        amount: rawAmt >= caps.amount,
+        crit: rawCrit >= caps.critChance - 0.001
+      }
+    };
+  }
+
+  function getSpawnEcoModifiers() {
+    let bf = 0, ht = 0, cd = 0, gg = 0, ib = 0, bm = 0;
+    let seals = 0, singleEx = 0, glass = 0, overload = 0, chrono = 0, oracle = 0;
+    for (const p of players) {
+      const b = p.buffs || {};
+      const s = p.specials || {};
+      bf += b.blood_frenzy || 0;
+      ht += b.haste_tempo || 0;
+      cd += b.colossus_domain || 0;
+      gg += b.gilded_greed || 0;
+      ib += b.iron_bastion || 0;
+      bm += b.barrage_matrix || 0;
+      seals += s.unlimit_seal || 0;
+      singleEx += s.unlimit_single || 0;
+      glass += s.glass_cannon || 0;
+      overload += s.arcane_overload || 0;
+      chrono += s.chrono_reversal || 0;
+      oracle += s.oracle_deck || 0;
+    }
+    const singleScale = 1 + singleEx * 0.35;
+    const harvestActive = bloodHarvestTimer > 0;
+    const spawnRateMult = (1 + bf * 0.14 * singleScale + bm * 0.12) * (harvestActive ? 1.65 : 1);
+    const enemyCapBonus = Math.round(bm * 18 * singleScale + (harvestActive ? 25 : 0));
+    const hpMult = (1 + gg * 0.13 * singleScale + seals * 0.22) * (1 + overload * 0.15);
+    const spdMult = 1 + bf * 0.05 * singleScale + glass * 0.10;
+    const dmgMult = 1 + ib * 0.12 * singleScale;
+    const eliteChanceBonus = cd * 0.028 * singleScale + seals * 0.032;
+    const bossCdMult = Math.max(0.62, 1 - ht * 0.07 * singleScale);
+    const bossRageThreshold = chrono > 0 ? 0.62 : 0.50;
+    const swarmAccel = Math.max(0.60, 1 - ht * 0.12 * singleScale);
+    const lootBonus = gg * 0.20 + glass * 0.35 + seals * 0.15;
+    const tags = [];
+    if (bf > 0) tags.push(`🩸血怒:刷怪+${Math.round(bf * 14 * singleScale)}%`);
+    if (ht > 0) tags.push(`⚡疾影:Boss冷却-${Math.round(ht * 7 * singleScale)}%`);
+    if (cd > 0) tags.push(`🌀巨域:精英+${Math.round(cd * 22 * singleScale)}%`);
+    if (gg > 0) tags.push(`👑贪婪:怪血+${Math.round(gg * 13 * singleScale)}%`);
+    if (ib > 0) tags.push(`🛡️铁壁:怪伤+${Math.round(ib * 12 * singleScale)}%`);
+    if (bm > 0) tags.push(`✨矩阵:怪上限+${Math.round(bm * 18)}`);
+    if (seals > 0) tags.push(`🔓破界×${seals}:Boss血+${seals * 22}%`);
+    if (glass > 0) tags.push(`🗡️狂刃:怪速+10%`);
+    if (overload > 0) tags.push(`⚡过载:韧性+15%`);
+    if (chrono > 0) tags.push(`⏳回溯:62%狂暴`);
+    if (harvestActive) tags.push(`🌕狂欢(${Math.ceil(bloodHarvestTimer)}s)`);
+    return {
+      bf, ht, cd, gg, ib, bm, seals, overload, chrono, oracle, harvestActive,
+      spawnRateMult, enemyCapBonus, hpMult, spdMult, dmgMult,
+      eliteChanceBonus, bossCdMult, bossRageThreshold, swarmAccel, lootBonus,
+      weightFast: 1 + bf * 0.25,
+      weightHeavy: 1 + cd * 0.30,
+      weightCaster: 1 + ib * 0.25 + overload * 0.20,
+      summaryTags: tags
     };
   }
 
@@ -1021,6 +1239,7 @@ function mountVampireVs(container, ctx) {
     nextXp = 10;
     rerollsLeft = 2;
     freezeTimer = 0;
+    bloodHarvestTimer = 0;
     shakeTime = 0;
     shakeMag = 0;
     nextEnemyId = 1;
@@ -1125,6 +1344,33 @@ function mountVampireVs(container, ctx) {
     }
   }
 
+  function renderBuffStrip(el, p) {
+    if (!el) return;
+    el.innerHTML = "";
+    if (!p) return;
+    for (const [id, lv] of Object.entries(p.buffs || {})) {
+      const def = PLAYER_BUFFS[id];
+      if (!def || lv <= 0) continue;
+      const cap = getBuffCap(p, id);
+      const isMax = lv >= cap;
+      const isUnlim = cap > def.baseCap;
+      const chip = document.createElement("div");
+      chip.className = "vs-buff-chip" + (isMax ? " maxed" : "") + (isUnlim ? " unlim" : "");
+      chip.title = `${def.name} (${lv}/${cap}层)：${def.desc} | 刷怪影响：${def.spawnImpact}`;
+      chip.innerHTML = `<span>${def.icon}</span><span>${lv}/${cap}${isUnlim ? "🔓" : isMax ? " MAX" : ""}</span>`;
+      el.appendChild(chip);
+    }
+    for (const [sid, cnt] of Object.entries(p.specials || {})) {
+      const sdef = SPECIAL_CARDS[sid];
+      if (!sdef || cnt <= 0) continue;
+      const chip = document.createElement("div");
+      chip.className = "vs-buff-chip" + (sdef.category === "unlimit" ? " unlim" : "");
+      chip.title = `${sdef.name}${cnt > 1 ? ` ×${cnt}` : ""}：${sdef.desc} | ${sdef.spawnImpact}`;
+      chip.innerHTML = `<span>${sdef.icon}</span><span>${cnt > 1 ? `×${cnt}` : sdef.category === "unlimit" ? "破" : "特"}</span>`;
+      el.appendChild(chip);
+    }
+  }
+
   function updateHud() {
     const me = players[myIdx] || players[0];
     const pct = clamp((xp / Math.max(1, nextXp)) * 100, 0, 100);
@@ -1168,6 +1414,16 @@ function mountVampireVs(container, ctx) {
       renderSlotStrip(wSlotsEl, wItems, true);
       renderSlotStrip(pSlotsEl, pItems, false);
       renderRelicStrip(rSlotsEl, me.relics);
+      renderBuffStrip(buffSlotsEl, me);
+    }
+
+    const eco = getSpawnEcoModifiers();
+    if (eco.summaryTags.length > 0 && state !== "start") {
+      ecoPillEl.hidden = false;
+      ecoPillEl.textContent = `🌋 怪潮:${eco.summaryTags.length}异变 (血×${eco.hpMult.toFixed(2)} 速×${eco.spawnRateMult.toFixed(2)})`;
+      ecoPillEl.title = eco.summaryTags.join(" | ");
+    } else {
+      ecoPillEl.hidden = true;
     }
 
     // Active Boss Bar
@@ -1344,9 +1600,23 @@ function mountVampireVs(container, ctx) {
     };
   }
 
-  // ===== Upgrade Choices, Reroll & Skip =====
-  function buildUpgradeChoicesForPlayer(p) {
-    const pool = [];
+  // ===== Upgrade Choices, Two-Way Buffs, Special Cards & Reroll =====
+  function pickWeightedEntry(list) {
+    if (!list || list.length === 0) return null;
+    const totalW = list.reduce((s, x) => s + (x.weight || 1), 0);
+    let r = Math.random() * totalW;
+    let idx = 0;
+    for (let i = 0; i < list.length; i++) {
+      r -= (list[i].weight || 1);
+      if (r <= 0) { idx = i; break; }
+    }
+    return list.splice(idx, 1)[0];
+  }
+
+  function buildUpgradeChoicesForPlayer(p, mode = "auto") {
+    const equipPool = [];
+    const buffPool = [];
+    const specialPool = [];
     const wKeys = Object.keys(p.weapons);
     const pKeys = Object.keys(p.passives);
 
@@ -1356,7 +1626,7 @@ function mountVampireVs(container, ctx) {
         const nextLv = curLv + 1;
         const hasPair = !!p.passives[def.passiveReq];
         const pairPass = PASSIVES[def.passiveReq];
-        pool.push({
+        equipPool.push({
           kind: "weapon", id: def.id, icon: def.icon, atlasKey: `wpn_${def.id}`, name: def.name, lv: nextLv,
           isNew: curLv === 0,
           evoHint: `搭配 ${pairPass.icon}${pairPass.name}${hasPair ? " ✓已持有" : ""}`,
@@ -1372,7 +1642,7 @@ function mountVampireVs(container, ctx) {
         const nextLv = curLv + 1;
         const pairW = WEAPONS[def.forWeapon];
         const hasW = !!p.weapons[def.forWeapon];
-        pool.push({
+        equipPool.push({
           kind: "passive", id: def.id, icon: def.icon, atlasKey: PASSIVE_ATLAS_KEYS[def.id] || "", name: def.name, lv: nextLv,
           isNew: curLv === 0,
           evoHint: `可进化 ${pairW.icon}${pairW.name}${hasW ? " ✓可凑对" : ""}`,
@@ -1382,24 +1652,97 @@ function mountVampireVs(container, ctx) {
       }
     }
 
-    if (pool.length === 0) {
+    let cappedBuffCount = 0;
+    for (const b of Object.values(PLAYER_BUFFS)) {
+      const curLv = p.buffs?.[b.id] || 0;
+      const cap = getBuffCap(p, b.id);
+      if (curLv >= cap) {
+        cappedBuffCount++;
+        continue;
+      }
+      const nextLv = curLv + 1;
+      buffPool.push({
+        kind: "buff", id: b.id, icon: b.icon, atlasKey: "", name: b.name,
+        lv: nextLv, curLv, cap, isNew: curLv === 0, unleashed: cap > b.baseCap,
+        desc: b.desc,
+        impact: `刷怪影响：${b.spawnImpact}`,
+        evoHint: `叠层 ${nextLv}/${cap}（${cap > b.baseCap ? "🔓已破限" : "基础有上限"}）`,
+        weight: curLv > 0 ? 3.5 : 2.5
+      });
+    }
+
+    for (const s of Object.values(SPECIAL_CARDS)) {
+      const picks = p.specials?.[s.id] || 0;
+      if (picks >= s.maxPicks) continue;
+      let w = s.category === "unlimit" ? (cappedBuffCount > 0 ? 6 : 2.2) : 2.4;
+      if (mode === "unlimit" && s.category === "unlimit") w = 24;
+      specialPool.push({
+        kind: "special", id: s.id, category: s.category, badge: s.badge,
+        icon: s.icon, atlasKey: "", name: s.name,
+        lv: picks + 1, maxPicks: s.maxPicks, isNew: picks === 0,
+        desc: s.desc,
+        impact: s.spawnImpact,
+        evoHint: `特殊卡 · 本局可拿 ${picks + 1}/${s.maxPicks} 次`,
+        weight: w
+      });
+    }
+
+    const picked = [];
+    const usedKeys = new Set();
+    const pushUnique = (item) => {
+      if (!item) return false;
+      const key = `${item.kind}:${item.id}`;
+      if (usedKeys.has(key)) return false;
+      usedKeys.add(key);
+      picked.push(item);
+      return true;
+    };
+
+    if (mode === "unlimit") {
+      const unlimOnly = specialPool.filter((x) => x.category === "unlimit");
+      if (unlimOnly.length > 0) pushUnique(pickWeightedEntry(unlimOnly));
+      if (specialPool.length > 0) pushUnique(pickWeightedEntry(specialPool));
+    }
+
+    // Slot 1: Equipment card
+    if (picked.length < 3) pushUnique(pickWeightedEntry(equipPool));
+
+    // Slot 2: Two-way Player Buff (or Unlimit Special Card if all buffs reached cap!)
+    if (picked.length < 3) {
+      if (buffPool.length > 0) {
+        pushUnique(pickWeightedEntry(buffPool));
+      } else {
+        const unlimList = specialPool.filter((x) => x.category === "unlimit" && !usedKeys.has(`special:${x.id}`));
+        pushUnique(pickWeightedEntry(unlimList) || pickWeightedEntry(specialPool));
+      }
+    }
+
+    // Slot 3: Special Card on guaranteed / odd levels >=3 / capped prompt / chance, else remaining equip/buff
+    const wantSpecial = mode === "special"
+      || mode === "unlimit"
+      || (p.guaranteedSpecials || 0) > 0
+      || (cappedBuffCount > 0 && Math.random() < 0.72)
+      || (level >= 3 && level % 2 === 1)
+      || Math.random() < 0.36;
+    if (picked.length < 3 && wantSpecial && specialPool.length > 0) {
+      const spPick = pickWeightedEntry(specialPool.filter((x) => !usedKeys.has(`special:${x.id}`)));
+      if (pushUnique(spPick) && mode === "auto" && (p.guaranteedSpecials || 0) > 0) {
+        p.guaranteedSpecials--;
+      }
+    }
+
+    const fallbackPool = [...equipPool, ...buffPool, ...specialPool];
+    while (picked.length < 3 && fallbackPool.length > 0) {
+      const item = pickWeightedEntry(fallbackPool);
+      if (!item) break;
+      pushUnique(item);
+    }
+
+    if (picked.length === 0) {
       return [
         { kind: "bonus_chicken", id: "bonus_chicken", icon: "🍗", atlasKey: "chicken", name: "香烤整鸡", lv: 1, isNew: false, evoHint: "满槽补给", desc: "立即回复 45 点生命值", weight: 1 },
         { kind: "bonus_gold", id: "bonus_gold", icon: "🪙", atlasKey: "coin", name: "血月钱袋", lv: 1, isNew: false, evoHint: "满槽赏金", desc: "立刻获得 +35 金币收入金库", weight: 1 }
       ];
-    }
-
-    const picked = [];
-    const avail = [...pool];
-    while (picked.length < 3 && avail.length > 0) {
-      const totalW = avail.reduce((s, x) => s + x.weight, 0);
-      let r = Math.random() * totalW;
-      let idx = 0;
-      for (let i = 0; i < avail.length; i++) {
-        r -= avail[i].weight;
-        if (r <= 0) { idx = i; break; }
-      }
-      picked.push(avail.splice(idx, 1)[0]);
     }
     return picked;
   }
@@ -1412,9 +1755,90 @@ function mountVampireVs(container, ctx) {
     } else if (choice.kind === "passive") {
       p.passives[choice.id] = Math.min(PASSIVES[choice.id].maxLv, (p.passives[choice.id] || 0) + 1);
       if (choice.id === "hollow_heart") {
-        p.maxHp += 25;
-        p.hp = Math.min(p.maxHp, p.hp + 25);
+        p.maxHp += 20;
+        p.hp = Math.min(p.maxHp, p.hp + 20);
       }
+    } else if (choice.kind === "buff") {
+      if (!p.buffs) p.buffs = {};
+      const cap = getBuffCap(p, choice.id);
+      p.buffs[choice.id] = Math.min(cap, (p.buffs[choice.id] || 0) + 1);
+      if (choice.id === "iron_bastion") {
+        p.maxHp += 22;
+        p.hp = Math.min(p.maxHp, p.hp + 22);
+      }
+      const bDef = PLAYER_BUFFS[choice.id];
+      if (bDef) {
+        floats.push({ x: p.x, y: p.y - 24, txt: `${bDef.icon} ${bDef.name} ${p.buffs[choice.id]}/${cap}`, col: "#34d399", life: 1.15, vy: -22 });
+      }
+    } else if (choice.kind === "special") {
+      if (!p.specials) p.specials = {};
+      p.specials[choice.id] = (p.specials[choice.id] || 0) + 1;
+      const sId = choice.id;
+      if (sId === "unlimit_seal") {
+        p.buffCapBonus = (p.buffCapBonus || 0) + 2;
+        p.unlimitCount = (p.unlimitCount || 0) + 1;
+        showWaveBanner("🔓 破界密诏生效！所有增益上限 +2，属性硬上限全面解放！");
+        playVsTone(587, 0.22, "triangle", 0.09, 1174, ctx.sfx);
+      } else if (sId === "unlimit_single") {
+        if (!p.singleBuffCapBonus) p.singleBuffCapBonus = {};
+        if (!p.buffs) p.buffs = {};
+        let targetId = "blood_frenzy";
+        let bestScore = -1;
+        for (const bid of Object.keys(PLAYER_BUFFS)) {
+          const lv = p.buffs[bid] || 0;
+          const cap = getBuffCap(p, bid);
+          const sc = lv + (lv >= cap ? 10 : 0);
+          if (sc > bestScore) { bestScore = sc; targetId = bid; }
+        }
+        p.singleBuffCapBonus[targetId] = (p.singleBuffCapBonus[targetId] || 0) + 3;
+        p.buffs[targetId] = Math.min(getBuffCap(p, targetId), (p.buffs[targetId] || 0) + 1);
+        if (targetId === "iron_bastion") {
+          p.maxHp += 22;
+          p.hp = Math.min(p.maxHp, p.hp + 22);
+        }
+        p.unlimitCount = (p.unlimitCount || 0) + 1;
+        const bDef = PLAYER_BUFFS[targetId];
+        showWaveBanner(`🔥 极境突破：「${bDef.name}」上限 +3 并升至 ${p.buffs[targetId]}/${getBuffCap(p, targetId)} 层！`);
+        playVsTone(659, 0.20, "triangle", 0.09, 1318, ctx.sfx);
+      } else if (sId === "blood_pact") {
+        const keepHp = Math.max(15, Math.round(p.hp * 0.65));
+        p.hp = Math.min(p.hp, keepHp);
+        let boosts = 2;
+        for (let step = 0; step < 2; step++) {
+          const candW = Object.keys(p.weapons || {}).filter((wid) => p.weapons[wid] < WEAPONS[wid].maxLv);
+          if (candW.length > 0) {
+            const pickW = candW[Math.floor(Math.random() * candW.length)];
+            p.weapons[pickW]++;
+            boosts--;
+          }
+        }
+        if (boosts > 0) applyRelicToPlayer(p, pickRelicByTier(p, 2)?.id || "blood_chalice");
+        spawnEnemyNear(5, 0.55, 240, true, 1.1);
+        spawnEnemyNear(5, 3.65, 240, true, 1.1);
+        showWaveBanner("🩸 血月献祭完成！武器连升 + 2 只宝箱精英降临！");
+        playVsTone(220, 0.22, "sawtooth", 0.08, 440, ctx.sfx);
+      } else if (sId === "glass_cannon") {
+        p.maxHp = Math.max(40, Math.round(p.maxHp * 0.80));
+        p.hp = Math.min(p.hp, p.maxHp);
+        showWaveBanner("🗡️ 碎甲换刃！基础上限外额外 +22% 伤害与 +12% 暴击，怪速 +10%！");
+      } else if (sId === "blood_harvest") {
+        freezeTimer = Math.max(freezeTimer, 4.5);
+        bloodHarvestTimer = Math.max(bloodHarvestTimer, 25);
+        for (const pk of pickups) if (pk.kind.startsWith("gem") || pk.kind === "coin") pk.mag = true;
+        spawnEnemyNear(4, rng() * Math.PI * 2, 260, true, 1.0);
+        showWaveBanner("🌕 血月狂欢开启！25s 双倍经验 · 刷怪速率 ×1.65！");
+      } else if (sId === "arcane_overload") {
+        showWaveBanner("⚡ 奥术过载觉醒！每 12 次命中引爆震荡冲击波！");
+      } else if (sId === "chrono_reversal") {
+        p.revives = (p.revives || 0) + 1;
+        showWaveBanner("⏳ 时空回溯契约已立 · +1 次绝境重生（Boss 62% 血提前狂暴）！");
+      } else if (sId === "oracle_deck") {
+        rerollsLeft += 3;
+        p.guaranteedSpecials = (p.guaranteedSpecials || 0) + 2;
+        for (const k of Object.keys(p.cooldowns || {})) p.cooldowns[k] = 0;
+        showWaveBanner("🃏 先知牌组展开！重抽 +3 · 下 2 次升级保底特殊卡！");
+      }
+      p.pulse = 0.30;
     } else if (choice.kind === "bonus_chicken") {
       p.hp = Math.min(p.maxHp, p.hp + 45);
     } else if (choice.kind === "bonus_gold") {
@@ -1427,10 +1851,10 @@ function mountVampireVs(container, ctx) {
     updateHud();
   }
 
-  function triggerLevelUpHost() {
+  function triggerLevelUpHost(mode = "auto") {
     level++;
-    const choices0 = buildUpgradeChoicesForPlayer(players[0]);
-    const choices1 = isMp && players[1] ? buildUpgradeChoicesForPlayer(players[1]) : [];
+    const choices0 = buildUpgradeChoicesForPlayer(players[0], mode);
+    const choices1 = isMp && players[1] ? buildUpgradeChoicesForPlayer(players[1], mode) : [];
     activeLevelState = {
       lv: level,
       timer: isMp ? 12 : 999,
@@ -1446,6 +1870,7 @@ function mountVampireVs(container, ctx) {
 
   function renderLevelUpModal() {
     if (!activeLevelState) return;
+    const me = players[myIdx] || players[0];
     const myChoices = activeLevelState.choicesBySlot[myIdx] || activeLevelState.choicesBySlot[0] || [];
     if (activeLevelState.done[myIdx]) {
       modalLayer.hidden = false;
@@ -1458,20 +1883,51 @@ function mountVampireVs(container, ctx) {
       return;
     }
 
-    const cardsHtml = myChoices.map((c, idx) => `
-      <button type="button" class="vs-upg-card" data-upg-idx="${idx}">
-        <div class="vs-upg-key">${idx + 1}</div>
-        <div class="vs-upg-top">
-          <span class="vs-upg-icon">${atlasIconHtml(c.atlasKey, c.icon, 26)}</span>
-          <div>
-            <strong>${escHtml(c.name)}</strong>
-            <span class="vs-upg-tag ${c.isNew ? "new" : ""}">${c.isNew ? "新获得" : `${c.lv} 级`}</span>
+    let cappedCnt = 0;
+    let totalBuffLvs = 0;
+    for (const b of Object.values(PLAYER_BUFFS)) {
+      const lv = me?.buffs?.[b.id] || 0;
+      totalBuffLvs += lv;
+      if (lv >= getBuffCap(me, b.id)) cappedCnt++;
+    }
+    const isUnlim = (me?.unlimitCount || 0) > 0;
+    const capBannerText = isUnlim
+      ? `🔓 已激活破界效果（破界 ×${me.unlimitCount}）· 当前增益总层 ${totalBuffLvs} · 属性上限已大幅解放`
+      : `📏 基础属性与增益受上限约束 · 当前增益 ${totalBuffLvs} 层（${cappedCnt} 项已满上限，可在特殊卡抽「破界」解除）`;
+
+    const cardsHtml = myChoices.map((c, idx) => {
+      const cls = c.kind === "buff"
+        ? " buff-card"
+        : c.kind === "special"
+          ? (c.category === "unlimit" ? " special-unlimit" : " special-card")
+          : "";
+      const tagCls = c.kind === "buff"
+        ? "buff"
+        : c.kind === "special"
+          ? (c.category === "unlimit" ? "unlimit" : "special")
+          : (c.isNew ? "new" : "");
+      const tagTxt = c.kind === "buff"
+        ? `角色增益 ${c.curLv}→${c.lv}/${c.cap}层`
+        : c.kind === "special"
+          ? (c.badge || "✨ 特殊卡")
+          : (c.isNew ? "新获得" : `${c.lv} 级`);
+      const impactHtml = c.impact ? `<div class="vs-upg-impact">⚠️ ${escHtml(c.impact)}</div>` : "";
+      return `
+        <button type="button" class="vs-upg-card${cls}" data-upg-idx="${idx}">
+          <div class="vs-upg-key">${idx + 1}</div>
+          <div class="vs-upg-top">
+            <span class="vs-upg-icon">${atlasIconHtml(c.atlasKey, c.icon, 26)}</span>
+            <div>
+              <strong>${escHtml(c.name)}</strong>
+              <span class="vs-upg-tag ${tagCls}">${escHtml(tagTxt)}</span>
+            </div>
           </div>
-        </div>
-        <div class="vs-upg-desc">${escHtml(c.desc)}</div>
-        <div class="vs-upg-evo">${escHtml(c.evoHint)}</div>
-      </button>
-    `).join("");
+          <div class="vs-upg-desc">${escHtml(c.desc)}</div>
+          ${impactHtml}
+          <div class="vs-upg-evo">${escHtml(c.evoHint)}</div>
+        </button>
+      `;
+    }).join("");
 
     const toolsHtml = !isMp ? `
       <div class="vs-lvl-tools">
@@ -1484,7 +1940,8 @@ function mountVampireVs(container, ctx) {
     modalLayer.innerHTML = `
       <div class="vs-panel vs-lvl-panel">
         <div class="vamp-badge">🎉 升级啦 · 升至 ${activeLevelState.lv} 级</div>
-        <h3>选择一项强化装备${isMp ? `（${Math.ceil(activeLevelState.timer)}秒 后自动选）` : "（按 1 / 2 / 3 快捷键或点击）"}</h3>
+        <h3>选择一项强化装备 / 双向增益${isMp ? `（${Math.ceil(activeLevelState.timer)}秒 后自动选）` : "（按 1 / 2 / 3 快捷键或点击）"}</h3>
+        <div class="vs-lvl-cap-banner${isUnlim ? " unlim" : ""}">${capBannerText}</div>
         <div class="vs-upg-list">${cardsHtml}</div>
         ${toolsHtml}
       </div>
@@ -1656,7 +2113,7 @@ function mountVampireVs(container, ctx) {
             icon: isEvo ? def.evoIcon : def.icon,
             atlasKey: `${isEvo ? "evo" : "wpn"}_${pickW}`,
             title: `🔥 极限突破：${isEvo ? def.evoName : def.name} +${p.limitBreak[pickW]}`,
-            desc: `武器全伤 +${stepAmt * 22}%、范围 +${stepAmt * 8}%（每 2 级弹幕 +1）`
+            desc: `武器伤害 +${stepAmt * 10}%、范围 +${stepAmt * 4}%（每 3 级弹幕 +1，上限+2）`
           });
           granted = true;
         }
@@ -1758,17 +2215,33 @@ function mountVampireVs(container, ctx) {
     if (state === "play") {
       state = "pause";
       const me = players[0];
+      const st = getPlayerStats(me);
+      const eco = getSpawnEcoModifiers();
       const dpsRows = Object.entries(me.damageDone || {}).map(([id, dmg]) => {
         const def = WEAPONS[id];
         const evo = me.evos?.[id];
         return `<div class="vs-dps-row"><span>${evo ? def.evoIcon : def.icon} ${evo ? def.evoName : def.name}</span><b>${Math.round(dmg)} 伤害</b></div>`;
       }).join("");
+      const capTag = (flag) => (flag ? ((me.unlimitCount || 0) > 0 ? " 🔓" : " [上限]") : "");
+      const statsHtml = `
+        <div>全伤害：<b>×${st.might.toFixed(2)}</b> / 上限 ${st.caps.might.toFixed(2)}${capTag(st.capped.might)}</div>
+        <div>冷却倍率：<b>×${st.cooldownMult.toFixed(2)}</b> / 下限 ${st.caps.cdMin.toFixed(2)}${capTag(st.capped.cd)}</div>
+        <div>攻击范围：<b>×${st.area.toFixed(2)}</b> / 上限 ${st.caps.area.toFixed(2)}${capTag(st.capped.area)}</div>
+        <div>弹幕/暴击：<b>+${st.amount}</b>(限${st.caps.amount}) · <b>${Math.round(st.critChance * 100)}%</b>(限${Math.round(st.caps.critChance * 100)}%)</div>
+      `;
+      const ecoHtml = eco.summaryTags.length > 0
+        ? `<div>血量×${eco.hpMult.toFixed(2)} · 刷怪×${eco.spawnRateMult.toFixed(2)} · 怪伤×${eco.dmgMult.toFixed(2)}</div><div>${eco.summaryTags.map(escHtml).join(" · ")}</div>`
+        : "<div>标准夜潮（尚未选择影响刷怪的增益或特殊卡）</div>";
       modalLayer.hidden = false;
       modalLayer.innerHTML = `
         <div class="vs-panel vs-pause-panel">
           <div class="vamp-badge">⏸ 游戏已暂停 · ${currentMapDef().name}</div>
-          <h3>⚔️ 当前装备与伤害占比统计</h3>
+          <h3>⚔️ 战况与属性上限 / 怪潮异变</h3>
           <div class="vs-dps-list">${dpsRows}</div>
+          <div class="vs-pause-eco-grid">
+            <div class="vs-pause-box"><h4>📊 核心属性与当前上限</h4>${statsHtml}</div>
+            <div class="vs-pause-box"><h4>🌋 当前怪潮异变词条</h4>${ecoHtml}</div>
+          </div>
           <div class="vs-start-actions">
             <button type="button" class="vs-play-btn" id="vs-btn-resume">▶ 继续割草 (Esc / P)</button>
             <button type="button" class="vs-refund-btn" id="vs-btn-quit">🏠 返回战备台</button>
@@ -1868,10 +2341,21 @@ function mountVampireVs(container, ctx) {
   }
 
   // ===== Simulation Helpers =====
+  function pickWeightedMobType(pairs) {
+    const sum = pairs.reduce((s, x) => s + x[1], 0);
+    let r = rng() * sum;
+    for (const [tIdx, w] of pairs) {
+      r -= w;
+      if (r <= 0) return tIdx;
+    }
+    return pairs[0][0];
+  }
+
   function spawnEnemyNear(forcedTypeIdx = null, forcedAngle = null, forcedDist = null, elite = false, hpMult = 1) {
     const alivePlayers = players.filter((p) => p.alive);
     const anchor = alivePlayers[Math.floor(rng() * Math.max(1, alivePlayers.length))] || players[0] || { x: 0, y: 0 };
     const mDef = currentMapDef();
+    const eco = getSpawnEcoModifiers();
     const ang = forcedAngle !== null ? forcedAngle : rng() * Math.PI * 2;
     const dist = forcedDist !== null ? forcedDist : 415 + rng() * 95;
     let ex = anchor.x + Math.cos(ang) * dist;
@@ -1885,29 +2369,31 @@ function mountVampireVs(container, ctx) {
 
     let typeIdx = forcedTypeIdx;
     if (typeIdx === null) {
-      const r = rng();
       if (simTime < 20) typeIdx = 0;
-      else if (simTime < 50) typeIdx = r < 0.52 ? 0 : 1;
-      else if (simTime < 90) typeIdx = r < 0.24 ? 0 : r < 0.62 ? 1 : 2;
-      else if (simTime < 140) typeIdx = r < 0.18 ? 1 : r < 0.52 ? 2 : r < 0.82 ? 3 : 4;
-      else typeIdx = r < 0.14 ? 2 : r < 0.42 ? 3 : r < 0.74 ? 4 : 5;
+      else if (simTime < 55) typeIdx = pickWeightedMobType([[0, 1.1 * eco.weightFast], [1, 1.0]]);
+      else if (simTime < 100) typeIdx = pickWeightedMobType([[0, 0.7 * eco.weightFast], [1, 1.1], [2, 1.0 * eco.weightHeavy]]);
+      else if (simTime < 150) typeIdx = pickWeightedMobType([[1, 0.7], [2, 1.0 * eco.weightHeavy], [3, 1.1 * eco.weightFast], [4, 0.8 * eco.weightCaster]]);
+      else typeIdx = pickWeightedMobType([[2, 0.7 * eco.weightHeavy], [3, 1.0 * eco.weightFast], [4, 1.1 * eco.weightCaster], [5, 0.85 * eco.weightHeavy]]);
     }
 
     const def = ENEMY_TYPES[typeIdx] || ENEMY_TYPES[0];
-    const waveScale = def.boss ? (1 + simTime / 145) * hpMult : (1 + simTime / 82) * hpMult;
+    const waveScale = def.boss
+      ? (1 + simTime / 120 + Math.max(0, level - 3) * 0.06) * hpMult * eco.hpMult
+      : (1 + simTime / 78) * hpMult * eco.hpMult;
     const coOpScale = isMp ? 1.35 : 1;
-    const isElite = !!elite || !!def.boss || (mDef.eliteMult > 1 && !def.boss && rng() < 0.032 * mDef.eliteMult);
+    const isElite = !!elite || !!def.boss || (!def.boss && rng() < (0.032 * mDef.eliteMult + eco.eliteChanceBonus));
     const hp = Math.round(def.hp * waveScale * coOpScale * (isElite && !def.boss ? 2.8 : 1));
     enemies.push({
       id: nextEnemyId++, t: typeIdx, x: ex, y: ey,
       r: isElite && !def.boss ? Math.round(def.r * 1.4) : def.r,
       hp, mhp: hp,
-      spd: def.spd * (1 + Math.min(0.55, simTime / 380)),
-      dmg: Math.round(def.dmg * (1 + Math.min(0.65, simTime / 520))),
+      spd: def.spd * (1 + Math.min(0.55, simTime / 380)) * eco.spdMult,
+      dmg: Math.round(def.dmg * (1 + Math.min(0.65, simTime / 520)) * eco.dmgMult),
       xp: def.xp * (isElite ? 3 : 1), score: def.score,
       elite: isElite, boss: !!def.boss, bossTier: def.bossTier || 0,
       flash: 0, hitSquash: 0, kbx: 0, kby: 0,
-      spawnAnim: def.boss ? 0.9 : 0,
+      spawnAnim: def.boss ? 1.35 : 0,
+      burstDmg: 0, burstShield: 0,
       skillCd: def.boss ? (def.skillCd || 3.6) * 0.65 : 0,
       windup: 0, windupType: "", windupTarget: null,
       dashTimer: 0, dashVx: 0, dashVy: 0,
@@ -1925,48 +2411,86 @@ function mountVampireVs(container, ctx) {
   }
 
   function damageEnemy(e, amount, ownerPlayer, weaponId, kbForce = 0, srcX = 0, srcY = 0, forceCrit = false) {
-    const st = ownerPlayer ? getPlayerStats(ownerPlayer) : { critChance: 0.08, kbMult: 1, bossDmgMult: 1 };
+    if (!e || e.hp <= 0) return false;
+    const st = ownerPlayer ? getPlayerStats(ownerPlayer) : { critChance: 0.06, kbMult: 1, bossDmgMult: 1, might: 1, caps: STAT_CAP_BASE };
     const hasSigil = (ownerPlayer?.relics?.reaper_sigil || 0) > 0;
-    const isCrit = forceCrit || Math.random() < (st.critChance + (ownerPlayer?.evos?.[weaponId] ? 0.18 : 0));
-    const critMult = isCrit ? (e.boss && hasSigil ? 2.6 : 1.9) : 1;
+    const evoCrit = ownerPlayer?.evos?.[weaponId] ? 0.08 : 0;
+    const critCap = (st.caps?.critChance || 0.45) + (ownerPlayer?.specials?.glass_cannon || 0) * 0.12;
+    const isCrit = !(e.boss && e.spawnAnim > 0) && (forceCrit || Math.random() < Math.min(critCap, st.critChance + evoCrit));
+    const critMult = isCrit ? (e.boss && hasSigil ? 1.85 : 1.55) : 1;
     const bossScale = e.boss ? (st.bossDmgMult || 1) : 1;
-    const dmg = Math.max(1, Math.round(amount * critMult * bossScale));
+    let dmg = Math.max(1, Math.round(amount * critMult * bossScale));
+    let warded = false;
+
+    if (e.boss) {
+      if (e.spawnAnim > 0) {
+        dmg = Math.max(1, Math.round(dmg * 0.10));
+        warded = true;
+      } else if (e.burstShield > 0) {
+        dmg = Math.max(1, Math.round(dmg * 0.50));
+        warded = true;
+      }
+      const maxHit = Math.max(18, Math.round(e.mhp * (e.bossTier >= 3 ? 0.035 : 0.045)));
+      if (dmg > maxHit) dmg = maxHit;
+      if ((e.burstDmg || 0) > e.mhp * 0.16) dmg = Math.max(1, Math.round(dmg * 0.45));
+      e.burstDmg = (e.burstDmg || 0) + dmg;
+    }
+
     e.hp -= dmg;
     e.flash = 0.11;
     e.hitSquash = 0.15;
 
-    // Reaper Sigil instant execute on non-boss enemies <= 22% HP
-    if (!e.boss && hasSigil && e.hp > 0 && e.hp <= e.mhp * 0.22) {
+    // Reaper Sigil instant execute on non-boss enemies <= 16% HP
+    if (!e.boss && hasSigil && e.hp > 0 && e.hp <= e.mhp * 0.16) {
       e.hp = 0;
     }
 
-    if (kbForce > 0) {
+    if (kbForce > 0 && !(e.boss && e.spawnAnim > 0)) {
       const ang = Math.atan2(e.y - srcY, e.x - srcX);
-      const resist = e.boss ? 0.12 : e.elite ? 0.38 : 1;
+      const resist = e.boss ? 0.10 : e.elite ? 0.35 : 1;
       const kScale = st.kbMult || 1;
       e.kbx += Math.cos(ang) * kbForce * resist * kScale;
       e.kby += Math.sin(ang) * kbForce * resist * kScale;
     }
-    if (ownerPlayer && weaponId) {
+    if (ownerPlayer && weaponId && weaponId !== "arcane_overload") {
       ownerPlayer.damageDone[weaponId] = (ownerPlayer.damageDone[weaponId] || 0) + dmg;
     }
     if (floats.length < 75) {
       floats.push({
         x: e.x + (Math.random() - 0.5) * 10,
         y: e.y - e.r - 4,
-        txt: isCrit ? `${dmg}!` : String(dmg),
-        col: isCrit ? "#facc15" : "#f8fafc",
+        txt: warded ? `🛡️${dmg}` : isCrit ? `${dmg}!` : String(dmg),
+        col: warded ? "#94a3b8" : isCrit ? "#facc15" : "#f8fafc",
         life: 0.52,
         vy: -30
       });
     }
 
     // Storm Crown free sky lightning on crit
-    if (isCrit && ownerPlayer && weaponId !== "storm_crown" && (ownerPlayer.relics?.storm_crown || 0) > 0 && Math.random() < 0.35 && e.hp > 0) {
-      const boltDmg = Math.round((28 + level * 4) * (st.might || 1));
-      lightningFx.push({ x: e.x, y: e.y, r: 46, evo: true, life: 0.24, maxLife: 0.24 });
+    if (isCrit && ownerPlayer && weaponId !== "storm_crown" && (ownerPlayer.relics?.storm_crown || 0) > 0 && Math.random() < 0.22 && e.hp > 0) {
+      const boltDmg = Math.round((18 + level * 2.5) * (st.might || 1));
+      lightningFx.push({ x: e.x, y: e.y, r: 44, evo: true, life: 0.24, maxLife: 0.24 });
       e.hp -= boltDmg;
       ownerPlayer.damageDone[weaponId || "whip"] = (ownerPlayer.damageDone[weaponId || "whip"] || 0) + boltDmg;
+    }
+
+    // Arcane Overload special card: every 12 hits detonates an 85px shockwave
+    if (ownerPlayer && (ownerPlayer.specials?.arcane_overload || 0) > 0 && weaponId !== "arcane_overload") {
+      ownerPlayer.overloadHits = (ownerPlayer.overloadHits || 0) + 1;
+      if (ownerPlayer.overloadHits >= 12) {
+        ownerPlayer.overloadHits = 0;
+        const ovDmg = Math.round((34 + level * 4) * (st.might || 1));
+        bossTelegraphs.push({ kind: "pulse", x: e.x, y: e.y, r: 85, col: "#c084fc", life: 0.28, maxLife: 0.28 });
+        playArcaneSfx(true, ctx.sfx);
+        for (let oi = 0; oi < enemies.length; oi++) {
+          const oE = enemies[oi];
+          if (oE.hp > 0 && Math.hypot(oE.x - e.x, oE.y - e.y) <= 85 + oE.r) {
+            const applied = oE.boss ? Math.min(ovDmg, Math.round(oE.mhp * 0.025)) : ovDmg;
+            oE.hp -= applied;
+            oE.flash = 0.10;
+          }
+        }
+      }
     }
 
     if (e.hp <= 0) {
@@ -1981,6 +2505,7 @@ function mountVampireVs(container, ctx) {
     comboKills++;
     comboTimer = 2.4;
     const def = ENEMY_TYPES[e.t] || ENEMY_TYPES[0];
+    const eco = getSpawnEcoModifiers();
     const sz = e.boss ? clamp(Math.round(e.r * 2.15), 48, 56) : e.elite ? 38 : clamp(Math.round(e.r * 2.7), 30, 34);
     if (deathPops.length < 24) {
       const flip = killerPlayer ? killerPlayer.x < e.x : false;
@@ -1989,19 +2514,20 @@ function mountVampireVs(container, ctx) {
     spawnBurstParticles(e.x, e.y, def.col, e.boss ? 20 : 6);
 
     if (killerPlayer && killerPlayer.alive) {
-      if (weaponId === "garlic" && killerPlayer.evos?.garlic && Math.random() < 0.25) {
-        killerPlayer.hp = Math.min(killerPlayer.maxHp, killerPlayer.hp + 2);
+      if (weaponId === "garlic" && killerPlayer.evos?.garlic && Math.random() < 0.20) {
+        killerPlayer.hp = Math.min(killerPlayer.maxHp, killerPlayer.hp + 1);
       }
-      const chalice = killerPlayer.relics?.blood_chalice || 0;
-      if (chalice > 0 && (e.boss || Math.random() < 0.35)) {
-        killerPlayer.hp = Math.min(killerPlayer.maxHp, killerPlayer.hp + chalice * (e.boss ? 12 : 1));
+      const chalice = Math.min(2, killerPlayer.relics?.blood_chalice || 0);
+      if (chalice > 0 && (e.boss || Math.random() < 0.28)) {
+        killerPlayer.hp = Math.min(killerPlayer.maxHp, killerPlayer.hp + chalice * (e.boss ? 10 : 1));
       }
     }
 
     if (e.boss) {
       bossKills++;
       const tier = e.bossTier || def.bossTier || 1;
-      pickups.push({ kind: "chest", x: e.x, y: e.y, val: tier, mag: false });
+      const chestVal = eco.seals > 0 ? Math.min(4, tier + 1) : tier;
+      pickups.push({ kind: "chest", x: e.x, y: e.y, val: chestVal, mag: false });
       for (let gIdx = 0; gIdx < tier + 1; gIdx++) {
         const a = (Math.PI * 2 * gIdx) / (tier + 1);
         pickups.push({ kind: "gem_r", x: e.x + Math.cos(a) * 18, y: e.y + Math.sin(a) * 18, val: 16 + tier * 8, mag: false });
@@ -2019,13 +2545,17 @@ function mountVampireVs(container, ctx) {
         return;
       }
     } else if (e.elite) {
-      pickups.push({ kind: "chest", x: e.x, y: e.y, val: simTime > 240 ? 2 : 1, mag: false });
+      const eTier = eco.seals > 0 || simTime > 240 ? 2 : 1;
+      pickups.push({ kind: "chest", x: e.x, y: e.y, val: eTier, mag: false });
       shakeTime = 0.16;
       shakeMag = 4.5;
     } else if (pickups.length < 220) {
-      const gKind = e.xp >= 12 ? "gem_r" : e.xp >= 5 ? "gem_g" : "gem_b";
-      pickups.push({ kind: gKind, x: e.x, y: e.y, val: e.xp, mag: false });
-      if (Math.random() < 0.05) pickups.push({ kind: "coin", x: e.x + 8, y: e.y + 4, val: 4 + Math.floor(simTime / 60), mag: false });
+      const upgraded = eco.lootBonus > 0 && Math.random() < eco.lootBonus * 0.22;
+      const gKind = e.xp >= 12 ? "gem_r" : (e.xp >= 5 || upgraded) ? "gem_g" : "gem_b";
+      pickups.push({ kind: gKind, x: e.x, y: e.y, val: e.xp + (upgraded ? 2 : 0), mag: false });
+      if (Math.random() < 0.05 + eco.lootBonus * 0.06) {
+        pickups.push({ kind: "coin", x: e.x + 8, y: e.y + 4, val: Math.round((4 + Math.floor(simTime / 60)) * (1 + eco.lootBonus)), mag: false });
+      }
     }
   }
 
@@ -2064,11 +2594,11 @@ function mountVampireVs(container, ctx) {
 
     // Relic T3 Passive Pulses: Dragon Heart (Fiery Wave) & Frost Core (Frost Nova)
     if ((p.relics?.dragon_heart || 0) > 0) {
-      p.relicNovaCd = (p.relicNovaCd ?? 2.5) - dt;
+      p.relicNovaCd = (p.relicNovaCd ?? 3.5) - dt;
       if (p.relicNovaCd <= 0) {
-        p.relicNovaCd = 2.5;
-        const rad = 135 * st.area;
-        const dmg = (72 + level * 8) * st.might * p.relics.dragon_heart;
+        p.relicNovaCd = 3.5;
+        const rad = 128 * st.area;
+        const dmg = (34 + level * 4) * st.might * Math.min(2, p.relics.dragon_heart);
         bossTelegraphs.push({ kind: "pulse", x: p.x, y: p.y, r: rad, col: "#f97316", life: 0.28, maxLife: 0.28 });
         for (let i = enemies.length - 1; i >= 0; i--) {
           const e = enemies[i];
@@ -2080,11 +2610,11 @@ function mountVampireVs(container, ctx) {
       }
     }
     if ((p.relics?.frost_core || 0) > 0) {
-      p.relicFrostCd = (p.relicFrostCd ?? 3.2) - dt;
+      p.relicFrostCd = (p.relicFrostCd ?? 4.2) - dt;
       if (p.relicFrostCd <= 0) {
-        p.relicFrostCd = 3.2;
-        const rad = 148 * st.area;
-        const dmg = (44 + level * 5) * st.might * p.relics.frost_core;
+        p.relicFrostCd = 4.2;
+        const rad = 140 * st.area;
+        const dmg = (24 + level * 3) * st.might * Math.min(2, p.relics.frost_core);
         bossTelegraphs.push({ kind: "pulse", x: p.x, y: p.y, r: rad, col: "#38bdf8", life: 0.30, maxLife: 0.30 });
         for (let i = enemies.length - 1; i >= 0; i--) {
           const e = enemies[i];
@@ -2096,20 +2626,20 @@ function mountVampireVs(container, ctx) {
       }
     }
 
-    // 1. Whip / Bloody Tear (360° Auto-Lock Crescent Slash)
+    // 1. Whip / Bloody Tear (360° Auto-Lock Dark-Red Sonic Lash)
     if (p.weapons.whip) {
       const lv = p.weapons.whip;
       const evo = !!p.evos.whip;
       const lb = getWeaponLimitBonus(p, "whip");
       p.cooldowns.whip -= dt;
       if (p.cooldowns.whip <= 0) {
-        p.cooldowns.whip = (evo ? 0.88 : Math.max(0.82, 1.32 - lv * 0.09)) * st.cooldownMult;
+        p.cooldowns.whip = (evo ? 0.95 : Math.max(0.86, 1.32 - lv * 0.08)) * st.cooldownMult;
         p.pulse = Math.max(p.pulse || 0, 0.14);
         const strikes = evo ? (2 + Math.min(2, lb.extraAmt)) : (lv >= 3 ? 2 : 1);
-        const reach = (122 + lv * 11) * st.area * lb.areaMult * (evo ? 1.24 : 1);
-        const thick = (36 + lv * 3) * st.area * lb.areaMult * (evo ? 1.25 : 1);
-        const dmg = (22 + lv * 8) * st.might * lb.dmgMult * (evo ? 1.8 : 1);
-        const tgts = findAutoTargets(p, Math.max(220, reach + 95), strikes, true);
+        const reach = (118 + lv * 10) * st.area * lb.areaMult * (evo ? 1.18 : 1);
+        const thick = (34 + lv * 3) * st.area * lb.areaMult * (evo ? 1.18 : 1);
+        const dmg = (18 + lv * 5) * st.might * lb.dmgMult * (evo ? 1.35 : 1);
+        const tgts = findAutoTargets(p, Math.max(200, reach + 75), strikes, true);
         const fallbackAng = Math.atan2(p.fy, p.fx);
         for (let sIdx = 0; sIdx < strikes; sIdx++) {
           const tgt = tgts[sIdx] || tgts[0];
@@ -2130,12 +2660,12 @@ function mountVampireVs(container, ctx) {
             const along = dx * cosA + dy * sinA;
             const perp = -dx * sinA + dy * cosA;
             if (Math.abs(along) <= reach * 0.56 + e.r && Math.abs(perp) <= thick * 0.68 + e.r) {
-              const died = damageEnemy(e, dmg, p, "whip", evo ? 155 : 120, p.x, p.y, evo);
+              const died = damageEnemy(e, dmg, p, "whip", evo ? 140 : 110, p.x, p.y, evo);
               if (hitPops < 3) {
                 hitPops++;
                 pushSkillFlash({ kind: "whip_pop", x: e.x, y: e.y, r: evo ? 22 : 16, col: evo ? "#be123c" : "#991b1b", ang, life: 0.20, maxLife: 0.20 });
               }
-              if (evo && Math.random() < 0.36) p.hp = Math.min(p.maxHp, p.hp + 2);
+              if (evo && Math.random() < 0.24) p.hp = Math.min(p.maxHp, p.hp + 1);
               if (died) enemies.splice(i, 1);
             }
           }
@@ -2152,19 +2682,19 @@ function mountVampireVs(container, ctx) {
       const lb = getWeaponLimitBonus(p, "wand");
       p.cooldowns.wand -= dt;
       if (p.cooldowns.wand <= 0 && enemies.length > 0) {
-        p.cooldowns.wand = (evo ? 0.13 : Math.max(0.4, 1.0 - lv * 0.11)) * st.cooldownMult;
-        const count = (evo ? 1 : (1 + Math.floor(lv / 3) + st.amount)) + lb.extraAmt;
-        const sorted = findAutoTargets(p, 480, count, false);
+        p.cooldowns.wand = (evo ? 0.24 : Math.max(0.45, 1.05 - lv * 0.10)) * st.cooldownMult;
+        const count = (evo ? 1 : (1 + Math.floor(lv / 4) + st.amount)) + lb.extraAmt;
+        const sorted = findAutoTargets(p, 360, count, false);
         for (let k = 0; k < sorted.length; k++) {
           const tgt = sorted[k];
           const ang = Math.atan2(tgt.y - p.y, tgt.x - p.x);
-          const spd = 355 * st.projSpeed * (evo ? 1.35 : 1);
+          const spd = 345 * st.projSpeed * (evo ? 1.25 : 1);
           projectiles.push({
             kind: evo ? 1 : 0, owner: p.slot, wId: "wand",
             x: p.x, y: p.y, vx: Math.cos(ang) * spd, vy: Math.sin(ang) * spd,
-            r: (evo ? 8 : 6) * lb.areaMult, dmg: (16 + lv * 6) * st.might * lb.dmgMult * (evo ? 1.4 : 1),
-            pierce: evo ? 3 : 1, homing: evo ? 8.2 : 6.5, trail: [{ x: p.x, y: p.y }],
-            hitIds: new Set(), life: 1.45
+            r: (evo ? 8 : 6) * lb.areaMult, dmg: (14 + lv * 4) * st.might * lb.dmgMult * (evo ? 1.28 : 1),
+            pierce: evo ? 2 : 1, homing: evo ? 7.6 : 6.0, trail: [{ x: p.x, y: p.y }],
+            hitIds: new Set(), life: 1.35
           });
           if (k === 0) pushSkillFlash({ kind: "cast_arcane", x: p.x + Math.cos(ang) * 14, y: p.y + Math.sin(ang) * 14, r: evo ? 17 : 13, col: evo ? "#facc15" : "#38bdf8", ang, life: 0.20, maxLife: 0.20 });
         }
@@ -2179,23 +2709,23 @@ function mountVampireVs(container, ctx) {
       const lb = getWeaponLimitBonus(p, "knife");
       p.cooldowns.knife -= dt;
       if (p.cooldowns.knife <= 0) {
-        p.cooldowns.knife = (evo ? 0.09 : Math.max(0.3, 0.82 - lv * 0.09)) * st.cooldownMult;
-        const count = (evo ? 2 : (1 + Math.floor(lv / 2) + st.amount)) + lb.extraAmt;
-        const tgts = findAutoTargets(p, 460, Math.max(1, count), true);
+        p.cooldowns.knife = (evo ? 0.18 : Math.max(0.35, 0.85 - lv * 0.09)) * st.cooldownMult;
+        const count = (evo ? 2 : (1 + Math.floor(lv / 3) + st.amount)) + lb.extraAmt;
+        const tgts = findAutoTargets(p, 355, Math.max(1, count), true);
         const baseAng = tgts[0] ? Math.atan2(tgts[0].y - p.y, tgts[0].x - p.x) : Math.atan2(p.fy, p.fx);
         for (let i = 0; i < count; i++) {
           const tgt = tgts[i % Math.max(1, tgts.length)];
           const tgtAng = tgt ? Math.atan2(tgt.y - p.y, tgt.x - p.x) : baseAng;
           const spread = count > 1 ? ((i - (count - 1) / 2) * (evo ? 0.05 : 0.08)) : 0;
           const ang = (tgts.length > 1 ? tgtAng : baseAng) + spread + (evo ? (Math.random() - 0.5) * 0.05 : 0);
-          const spd = 475 * st.projSpeed * (evo ? 1.3 : 1);
+          const spd = 460 * st.projSpeed * (evo ? 1.22 : 1);
           projectiles.push({
             kind: evo ? 3 : 2, owner: p.slot, wId: "knife",
             x: p.x + Math.cos(ang) * 10, y: p.y + Math.sin(ang) * 10,
             vx: Math.cos(ang) * spd, vy: Math.sin(ang) * spd,
-            r: 5 * lb.areaMult, dmg: (15 + lv * 5) * st.might * lb.dmgMult * (evo ? 1.32 : 1),
-            pierce: evo ? 3 : (lv >= 4 ? 2 : 1), homing: evo ? 4.2 : 3.2, trail: [{ x: p.x, y: p.y }],
-            hitIds: new Set(), life: 1.08
+            r: 5 * lb.areaMult, dmg: (13 + lv * 4) * st.might * lb.dmgMult * (evo ? 1.28 : 1),
+            pierce: evo ? 2 : (lv >= 4 ? 2 : 1), homing: evo ? 3.8 : 3.0, trail: [{ x: p.x, y: p.y }],
+            hitIds: new Set(), life: 1.0
           });
         }
         pushSkillFlash({ kind: "cast_blade", x: p.x + Math.cos(baseAng) * 15, y: p.y + Math.sin(baseAng) * 15, r: evo ? 18 : 13, col: evo ? "#34d399" : "#e2e8f0", ang: baseAng, life: 0.16, maxLife: 0.16 });
@@ -2210,15 +2740,15 @@ function mountVampireVs(container, ctx) {
       const lb = getWeaponLimitBonus(p, "garlic");
       p.cooldowns.garlic -= dt;
       if (p.cooldowns.garlic <= 0) {
-        p.cooldowns.garlic = evo ? 0.24 : 0.35;
-        const radius = (64 + lv * 10) * st.area * lb.areaMult * (evo ? 1.36 : 1);
-        const dmg = (9 + lv * 4) * st.might * lb.dmgMult * (evo ? 2.1 : 1);
+        p.cooldowns.garlic = evo ? 0.30 : 0.38;
+        const radius = (62 + lv * 9) * st.area * lb.areaMult * (evo ? 1.28 : 1);
+        const dmg = (8 + lv * 3) * st.might * lb.dmgMult * (evo ? 1.45 : 1);
         let hitAny = false;
         for (let i = enemies.length - 1; i >= 0; i--) {
           const e = enemies[i];
           if (Math.hypot(e.x - p.x, e.y - p.y) <= radius + e.r) {
             hitAny = true;
-            const died = damageEnemy(e, dmg, p, "garlic", evo ? 75 : 54, p.x, p.y);
+            const died = damageEnemy(e, dmg, p, "garlic", evo ? 65 : 48, p.x, p.y);
             if (died) enemies.splice(i, 1);
           }
         }
@@ -2232,11 +2762,11 @@ function mountVampireVs(container, ctx) {
       const lv = p.weapons.bible;
       const evo = !!p.evos.bible;
       const lb = getWeaponLimitBonus(p, "bible");
-      const count = Math.min(10, (evo ? 4 : 1 + lv) + st.amount + lb.extraAmt);
-      const orbitR = (78 + lv * 4) * st.area * lb.areaMult * (evo ? 1.15 : 1);
-      const spinSpd = evo ? 4.5 : 3.0 + lv * 0.22;
-      const dmg = (16 + lv * 5) * st.might * lb.dmgMult * (evo ? 1.65 : 1);
-      if (frame % 7 === 0) {
+      const count = Math.min(8, (evo ? 4 : 1 + Math.ceil(lv * 0.8)) + st.amount + lb.extraAmt);
+      const orbitR = (76 + lv * 4) * st.area * lb.areaMult * (evo ? 1.12 : 1);
+      const spinSpd = evo ? 4.3 : 2.9 + lv * 0.22;
+      const dmg = (13 + lv * 4) * st.might * lb.dmgMult * (evo ? 1.32 : 1);
+      if (frame % 9 === 0) {
         let bibleHit = false;
         for (let bi = 0; bi < count; bi++) {
           const ang = simTime * spinSpd + (Math.PI * 2 * bi) / count;
@@ -2249,7 +2779,7 @@ function mountVampireVs(container, ctx) {
                 bibleHit = true;
                 pushSkillFlash({ kind: "hit_holy", x: bx, y: by, r: evo ? 19 : 14, col: evo ? "#fb7185" : "#fbbf24", ang, life: 0.18, maxLife: 0.18 });
               }
-              const died = damageEnemy(e, dmg, p, "bible", 92, p.x, p.y);
+              const died = damageEnemy(e, dmg, p, "bible", 82, p.x, p.y);
               if (died) enemies.splice(i, 1);
             }
           }
@@ -2266,12 +2796,12 @@ function mountVampireVs(container, ctx) {
       const lb = getWeaponLimitBonus(p, "lightning");
       p.cooldowns.lightning -= dt;
       if (p.cooldowns.lightning <= 0 && enemies.length > 0) {
-        p.cooldowns.lightning = (evo ? 1.3 : Math.max(1.5, 2.8 - lv * 0.22)) * st.cooldownMult;
-        const strikes = (evo ? 4 : 1 + Math.ceil(lv * 0.6)) + st.amount + lb.extraAmt;
-        const candidates = findAutoTargets(p, 410, strikes * 2, true);
+        p.cooldowns.lightning = (evo ? 1.55 : Math.max(1.65, 2.9 - lv * 0.20)) * st.cooldownMult;
+        const strikes = (evo ? 3 : 1 + Math.ceil(lv * 0.5)) + st.amount + lb.extraAmt;
+        const candidates = findAutoTargets(p, 350, strikes * 2, true);
         const pool = candidates.length > 0 ? candidates : enemies;
-        const blastR = (50 + lv * 6) * st.area * lb.areaMult * (evo ? 1.38 : 1);
-        const dmg = (32 + lv * 10) * st.might * lb.dmgMult * (evo ? 1.65 : 1);
+        const blastR = (48 + lv * 5) * st.area * lb.areaMult * (evo ? 1.28 : 1);
+        const dmg = (24 + lv * 7) * st.might * lb.dmgMult * (evo ? 1.38 : 1);
         for (let k = 0; k < Math.min(strikes, pool.length); k++) {
           const tgt = pool[k % pool.length];
           const tx = tgt.x, ty = tgt.y;
@@ -2280,7 +2810,7 @@ function mountVampireVs(container, ctx) {
           for (let i = enemies.length - 1; i >= 0; i--) {
             const e = enemies[i];
             if (Math.hypot(e.x - tx, e.y - ty) <= blastR + e.r) {
-              const died = damageEnemy(e, dmg, p, "lightning", 55, tx, ty);
+              const died = damageEnemy(e, dmg, p, "lightning", 50, tx, ty);
               if (died) enemies.splice(i, 1);
             }
           }
@@ -2299,21 +2829,21 @@ function mountVampireVs(container, ctx) {
       const lb = getWeaponLimitBonus(p, "axe");
       p.cooldowns.axe -= dt;
       if (p.cooldowns.axe <= 0) {
-        p.cooldowns.axe = (evo ? 1.55 : Math.max(1.25, 2.2 - lv * 0.15)) * st.cooldownMult;
+        p.cooldowns.axe = (evo ? 1.75 : Math.max(1.35, 2.25 - lv * 0.14)) * st.cooldownMult;
         if (evo) {
-          const cnt = 8 + st.amount + lb.extraAmt;
+          const cnt = 6 + st.amount + lb.extraAmt;
           for (let i = 0; i < cnt; i++) {
             const a = (Math.PI * 2 * i) / cnt + simTime * 0.4;
-            const spd = 275 * st.projSpeed;
+            const spd = 270 * st.projSpeed;
             projectiles.push({
               kind: 5, owner: p.slot, wId: "axe",
               x: p.x, y: p.y, vx: Math.cos(a) * spd, vy: Math.sin(a) * spd,
-              r: 14 * st.area * lb.areaMult, dmg: 52 * st.might * lb.dmgMult, pierce: 99, trail: [], hitIds: new Set(), life: 1.75
+              r: 13 * st.area * lb.areaMult, dmg: 36 * st.might * lb.dmgMult, pierce: 99, trail: [], hitIds: new Set(), life: 1.65
             });
           }
         } else {
           const cnt = 1 + Math.floor(lv / 2) + st.amount + lb.extraAmt;
-          const tgts = findAutoTargets(p, 380, cnt, true);
+          const tgts = findAutoTargets(p, 330, cnt, true);
           for (let i = 0; i < cnt; i++) {
             const tgt = tgts[i % Math.max(1, tgts.length)];
             const vx = tgt
@@ -2325,7 +2855,7 @@ function mountVampireVs(container, ctx) {
             projectiles.push({
               kind: 4, owner: p.slot, wId: "axe", grav: 520,
               x: p.x, y: p.y - 8, vx, vy,
-              r: 11 * st.area * lb.areaMult, dmg: (26 + lv * 8) * st.might * lb.dmgMult, pierce: 3 + lv, trail: [], hitIds: new Set(), life: 1.55
+              r: 11 * st.area * lb.areaMult, dmg: (20 + lv * 6) * st.might * lb.dmgMult, pierce: 3 + lv, trail: [], hitIds: new Set(), life: 1.50
             });
           }
         }
@@ -2341,20 +2871,20 @@ function mountVampireVs(container, ctx) {
       const lb = getWeaponLimitBonus(p, "cross");
       p.cooldowns.cross -= dt;
       if (p.cooldowns.cross <= 0 && enemies.length > 0) {
-        p.cooldowns.cross = (evo ? 0.95 : Math.max(1.05, 1.85 - lv * 0.13)) * st.cooldownMult;
+        p.cooldowns.cross = (evo ? 1.15 : Math.max(1.15, 1.9 - lv * 0.12)) * st.cooldownMult;
         const cnt = (evo ? 2 : 1 + Math.floor(lv / 3)) + st.amount + lb.extraAmt;
-        const tgts = findAutoTargets(p, 450, Math.max(1, cnt), true);
+        const tgts = findAutoTargets(p, 360, Math.max(1, cnt), true);
         const baseA = tgts[0] ? Math.atan2(tgts[0].y - p.y, tgts[0].x - p.x) : Math.atan2(p.fy, p.fx);
         for (let i = 0; i < cnt; i++) {
           const tgt = tgts[i % Math.max(1, tgts.length)];
           const a = (tgts.length > 1 && tgt ? Math.atan2(tgt.y - p.y, tgt.x - p.x) : baseA) + (i - (cnt - 1) / 2) * 0.24;
-          const spd = 295 * st.projSpeed * (evo ? 1.25 : 1);
+          const spd = 290 * st.projSpeed * (evo ? 1.2 : 1);
           projectiles.push({
             kind: evo ? 7 : 6, owner: p.slot, wId: "cross", boomerang: true,
             bx: Math.cos(a) * -460, by: Math.sin(a) * -460,
             x: p.x, y: p.y, vx: Math.cos(a) * spd, vy: Math.sin(a) * spd,
-            r: (evo ? 15 : 10) * st.area * lb.areaMult, dmg: (22 + lv * 8) * st.might * lb.dmgMult * (evo ? 1.9 : 1),
-            crit: evo, pierce: 99, trail: [], hitIds: new Set(), life: 2.05
+            r: (evo ? 14 : 10) * st.area * lb.areaMult, dmg: (18 + lv * 6) * st.might * lb.dmgMult * (evo ? 1.42 : 1),
+            crit: evo, pierce: 99, trail: [], hitIds: new Set(), life: 1.95
           });
         }
         pushSkillFlash({ kind: "cast_arcane", x: p.x + Math.cos(baseA) * 14, y: p.y + Math.sin(baseA) * 14, r: evo ? 18 : 14, col: evo ? "#fef08a" : "#38bdf8", ang: baseA, life: 0.18, maxLife: 0.18 });
@@ -2369,9 +2899,9 @@ function mountVampireVs(container, ctx) {
       const lb = getWeaponLimitBonus(p, "water");
       p.cooldowns.water -= dt;
       if (p.cooldowns.water <= 0) {
-        p.cooldowns.water = (evo ? 1.35 : Math.max(1.6, 2.7 - lv * 0.18)) * st.cooldownMult;
-        const cnt = (evo ? 3 : 1 + Math.floor(lv / 2)) + st.amount + lb.extraAmt;
-        const tgts = findAutoTargets(p, 300, cnt, true);
+        p.cooldowns.water = (evo ? 1.65 : Math.max(1.75, 2.8 - lv * 0.16)) * st.cooldownMult;
+        const cnt = (evo ? 2 : 1 + Math.floor(lv / 2)) + st.amount + lb.extraAmt;
+        const tgts = findAutoTargets(p, 290, cnt, true);
         for (let i = 0; i < cnt; i++) {
           const tgt = tgts[i % Math.max(1, tgts.length)];
           const tx = tgt ? tgt.x + (Math.random() - 0.5) * 18 : p.x + Math.cos(rng() * Math.PI * 2) * (70 + rng() * 90);
@@ -2380,8 +2910,8 @@ function mountVampireVs(container, ctx) {
             waterFlasks.push({
               owner: p.slot,
               sx: p.x, sy: p.y, tx, ty,
-              r: (42 + lv * 6) * st.area * lb.areaMult * (evo ? 1.45 : 1),
-              dmg: (10 + lv * 4) * st.might * lb.dmgMult * (evo ? 1.7 : 1),
+              r: (40 + lv * 5) * st.area * lb.areaMult * (evo ? 1.28 : 1),
+              dmg: (8 + lv * 3) * st.might * lb.dmgMult * (evo ? 1.35 : 1),
               evo,
               t: 0,
               dur: 0.30
@@ -2399,19 +2929,19 @@ function mountVampireVs(container, ctx) {
       const lb = getWeaponLimitBonus(p, "firewand");
       p.cooldowns.firewand -= dt;
       if (p.cooldowns.firewand <= 0 && enemies.length > 0) {
-        p.cooldowns.firewand = (evo ? 1.2 : Math.max(1.35, 2.2 - lv * 0.14)) * st.cooldownMult;
-        const cnt = (evo ? 3 : 2 + Math.floor(lv / 2)) + st.amount + lb.extraAmt;
-        const tgts = findAutoTargets(p, 460, Math.max(1, cnt), true);
+        p.cooldowns.firewand = (evo ? 1.45 : Math.max(1.45, 2.25 - lv * 0.13)) * st.cooldownMult;
+        const cnt = (evo ? 3 : 1 + Math.ceil(lv / 2)) + st.amount + lb.extraAmt;
+        const tgts = findAutoTargets(p, 365, Math.max(1, cnt), true);
         const baseA = tgts[0] ? Math.atan2(tgts[0].y - p.y, tgts[0].x - p.x) : Math.atan2(p.fy, p.fx);
         for (let i = 0; i < cnt; i++) {
           const a = baseA + (i - (cnt - 1) / 2) * 0.16;
-          const spd = 265 * st.projSpeed * (evo ? 1.18 : 1);
+          const spd = 260 * st.projSpeed * (evo ? 1.15 : 1);
           projectiles.push({
             kind: evo ? 9 : 8, owner: p.slot, wId: "firewand",
             x: p.x, y: p.y, vx: Math.cos(a) * spd, vy: Math.sin(a) * spd,
-            r: (evo ? 14 : 9) * st.area * lb.areaMult, dmg: (28 + lv * 10) * st.might * lb.dmgMult * (evo ? 1.85 : 1),
+            r: (evo ? 13 : 9) * st.area * lb.areaMult, dmg: (22 + lv * 7) * st.might * lb.dmgMult * (evo ? 1.42 : 1),
             pierce: evo ? 99 : 2, homing: evo ? 3.2 : 2.6, trail: [{ x: p.x, y: p.y }],
-            hitIds: new Set(), life: 1.85
+            hitIds: new Set(), life: 1.75
           });
         }
         pushSkillFlash({ kind: "cast_arcane", x: p.x + Math.cos(baseA) * 16, y: p.y + Math.sin(baseA) * 16, r: evo ? 18 : 13, col: evo ? "#ef4444" : "#f97316", ang: baseA, life: 0.16, maxLife: 0.16 });
@@ -2477,13 +3007,19 @@ function mountVampireVs(container, ctx) {
     if (p.hp <= 0) {
       if ((p.revives || 0) > 0) {
         p.revives--;
-        p.hp = Math.max(1, Math.round(p.maxHp * 0.65));
+        const hasChrono = (p.specials?.chrono_reversal || 0) > 0;
+        p.hp = Math.max(1, Math.round(p.maxHp * (hasChrono ? 0.45 : 0.65)));
         p.invuln = 2.4;
         p.pulse = 0.35;
         shakeTime = 0.25;
         shakeMag = 5.5;
-        spawnBurstParticles(p.x, p.y, "#fde047", 18);
-        bossTelegraphs.push({ kind: "pulse", x: p.x, y: p.y, r: 160, col: "#fde047", life: 0.36, maxLife: 0.36 });
+        spawnBurstParticles(p.x, p.y, hasChrono ? "#38bdf8" : "#fde047", 18);
+        bossTelegraphs.push({ kind: "pulse", x: p.x, y: p.y, r: 160, col: hasChrono ? "#38bdf8" : "#fde047", life: 0.36, maxLife: 0.36 });
+        if (hasChrono) {
+          for (let ei = enemyProjectiles.length - 1; ei >= 0; ei--) {
+            if (Math.hypot(enemyProjectiles[ei].x - p.x, enemyProjectiles[ei].y - p.y) < 250) enemyProjectiles.splice(ei, 1);
+          }
+        }
         for (const e of enemies) {
           const dist = Math.hypot(e.x - p.x, e.y - p.y) || 1;
           if (dist < 170) {
@@ -2493,7 +3029,7 @@ function mountVampireVs(container, ctx) {
             e.kby += Math.sin(ang) * 260 * resist;
           }
         }
-        floats.push({ x: p.x, y: p.y - 24, txt: "✨ 永生十字章触发！", col: "#fde047", life: 1.5, vy: -22 });
+        floats.push({ x: p.x, y: p.y - 24, txt: hasChrono ? "⏳ 时空回溯触发！" : "✨ 永生十字章触发！", col: hasChrono ? "#7dd3fc" : "#fde047", life: 1.5, vy: -22 });
         playVsTone(523, 0.18, "triangle", 0.09, 1046, ctx.sfx);
         return false;
       }
@@ -2561,6 +3097,7 @@ function mountVampireVs(container, ctx) {
     simTime += dt;
     frame++;
     if (freezeTimer > 0) freezeTimer = Math.max(0, freezeTimer - dt);
+    if (bloodHarvestTimer > 0) bloodHarvestTimer = Math.max(0, bloodHarvestTimer - dt);
     if (shakeTime > 0) shakeTime = Math.max(0, shakeTime - dt);
     if (comboTimer > 0) {
       comboTimer -= dt;
@@ -2664,28 +3201,33 @@ function mountVampireVs(container, ctx) {
       }
     }
 
-    // Wave Spawning + Horde Events + 18-Boss Progressive Gauntlet
-    const spawnPerSec = (2.1 + simTime * 0.058) * (mDef.eliteMult > 1 ? 1.15 : 1);
+    // Wave Spawning + Horde Events + 18-Boss Progressive Gauntlet (Two-Way Buff & Card Eco)
+    const eco = getSpawnEcoModifiers();
+    const spawnPerSec = (2.1 + simTime * 0.058) * (mDef.eliteMult > 1 ? 1.15 : 1) * eco.spawnRateMult;
+    const mobCap = 160 + eco.enemyCapBonus;
     spawnAccum += spawnPerSec * dt;
-    while (spawnAccum >= 1 && enemies.length < 160) {
+    while (spawnAccum >= 1 && enemies.length < mobCap) {
       spawnAccum -= 1;
       spawnEnemyNear();
     }
 
     // Signature Horde Events (Bats Sweep / 360° Skeleton Ring)
     const swarmTimes = [25, 65, 115, 175, 250, 340, 440, 520];
-    if (nextSwarmIdx < swarmTimes.length && simTime >= swarmTimes[nextSwarmIdx]) {
+    if (nextSwarmIdx < swarmTimes.length && simTime >= swarmTimes[nextSwarmIdx] * eco.swarmAccel) {
       const modeBat = nextSwarmIdx % 2 === 0;
       if (modeBat) {
         showWaveBanner("🦇 警告：暗夜血蝠群从两侧合围突袭！");
-        for (let k = 0; k < 16 && enemies.length < 175; k++) {
+        for (let k = 0; k < 16 && enemies.length < mobCap + 20; k++) {
           spawnEnemyNear(nextSwarmIdx >= 4 ? 3 : 0, (k < 8 ? 0 : Math.PI) + (Math.random() - 0.5) * 0.45, 420 + (k % 8) * 18);
         }
       } else {
         showWaveBanner("💀 警告：亡灵大军 360° 包围阵型降临！");
-        for (let k = 0; k < 20 && enemies.length < 175; k++) {
+        for (let k = 0; k < 20 && enemies.length < mobCap + 20; k++) {
           spawnEnemyNear(nextSwarmIdx >= 4 ? 5 : 1, (Math.PI * 2 * k) / 20, 390);
         }
+      }
+      if (eco.oracle > 0 && enemies.length < mobCap + 24) {
+        spawnEnemyNear(5, rng() * Math.PI * 2, 340, true, 1.1);
       }
       nextSwarmIdx++;
     }
@@ -2855,9 +3397,18 @@ function mountVampireVs(container, ctx) {
     // Move Enemies + Boss Skill AI + Soft Separation + Player Contact
     for (let i = enemies.length - 1; i >= 0; i--) {
       const e = enemies[i];
+      if (e.hp <= 0) {
+        killEnemy(e, players[0], "arcane_overload");
+        enemies.splice(i, 1);
+        continue;
+      }
       if (e.flash > 0) e.flash = Math.max(0, e.flash - dt);
       if (e.hitSquash > 0) e.hitSquash = Math.max(0, e.hitSquash - dt);
       if (e.spawnAnim > 0) e.spawnAnim = Math.max(0, e.spawnAnim - dt);
+      if (e.boss) {
+        if (e.burstShield > 0) e.burstShield = Math.max(0, e.burstShield - dt);
+        if (e.burstDmg > 0) e.burstDmg = Math.max(0, e.burstDmg - e.mhp * 0.14 * dt);
+      }
 
       if (Math.abs(e.kbx) > 1 || Math.abs(e.kby) > 1) {
         e.x += e.kbx * dt; e.y += e.kby * dt;
@@ -2874,13 +3425,14 @@ function mountVampireVs(container, ctx) {
         const def = ENEMY_TYPES[e.t] || ENEMY_TYPES[0];
 
         if (e.boss) {
-          // Rage phase below 50% HP for T2+ Bosses
-          if (!e.enraged && (e.bossTier || 1) >= 2 && e.hp <= e.mhp * 0.5) {
+          // Rage phase below threshold (default 50%, 62% with chrono_reversal)
+          if (!e.enraged && (e.bossTier || 1) >= 2 && e.hp <= e.mhp * eco.bossRageThreshold) {
             e.enraged = true;
-            e.spd *= 1.22;
+            e.burstShield = Math.max(e.burstShield || 0, 1.0);
+            e.spd *= 1.20;
             shakeTime = 0.18;
             shakeMag = 4.5;
-            floats.push({ x: e.x, y: e.y - e.r - 12, txt: "🔥 首领狂暴!", col: "#ef4444", life: 1.2, vy: -22 });
+            floats.push({ x: e.x, y: e.y - e.r - 12, txt: "🔥 首领狂暴护盾!", col: "#ef4444", life: 1.2, vy: -22 });
           }
           if (e.enraged) {
             e.rageEmberCd -= dt;
@@ -2999,8 +3551,7 @@ function mountVampireVs(container, ctx) {
             e.y += ((target.y - e.y) / d) * e.spd * dt;
             e.skillCd -= dt * (e.enraged ? 1.38 : 1);
             if (e.skillCd <= 0 && d < 400 && e.spawnAnim <= 0) {
-              const tier = e.bossTier || 1;
-              e.skillCd = (def.skillCd || 3.6) * (e.enraged ? 0.72 : 1);
+              e.skillCd = (def.skillCd || 3.6) * (e.enraged ? 0.72 : 1) * eco.bossCdMult;
               let sk = def.skill || "dash";
               if (!e.usedSkill1 && def.skill1) {
                 e.usedSkill1 = true;
@@ -3180,7 +3731,9 @@ function mountVampireVs(container, ctx) {
         p.charId, Math.round(p.x), Math.round(p.y), Number(p.fx.toFixed(2)), Number(p.fy.toFixed(2)),
         Math.round(p.hp), Math.round(p.maxHp), p.alive ? 1 : 0, Number(p.reviveProg.toFixed(1)),
         encodeInvMap(p.weapons), encodeInvMap(p.passives), encodeInvMap(p.evos),
-        encodeInvMap(p.relics), encodeInvMap(p.limitBreak)
+        encodeInvMap(p.relics), encodeInvMap(p.limitBreak),
+        encodeInvMap(p.buffs), encodeInvMap(p.specials), p.buffCapBonus || 0,
+        encodeInvMap(p.singleBuffCapBonus), p.unlimitCount || 0
       ]),
       en: nearEnemies, pk: nearPickups, pr: nearProj, hz: nearZones, bz: nearBraz,
       ep: nearEp, tg: nearTg,
@@ -3389,7 +3942,7 @@ function mountVampireVs(container, ctx) {
       if (!p.alive || !p.weapons.garlic) continue;
       const st = getPlayerStats(p), lv = p.weapons.garlic, evo = !!p.evos.garlic;
       const lb = getWeaponLimitBonus(p, "garlic");
-      const radius = (64 + lv * 10) * st.area * lb.areaMult * (evo ? 1.36 : 1);
+      const radius = (62 + lv * 9) * st.area * lb.areaMult * (evo ? 1.28 : 1);
       const px = toSX(p.x), py = toSY(p.y);
       const breathe = 0.96 + Math.sin(simTime * 4.2 + p.slot) * 0.04;
       g.save();
@@ -4473,19 +5026,52 @@ function mountVampireVs(container, ctx) {
       pickupCount: pickups.length, zoneCount: holyZones.length, playerCount: players.length,
       projectiles: projectiles.slice(0, 12).map((pr) => ({ wId: pr.wId, vx: Math.round(pr.vx), vy: Math.round(pr.vy) })),
       me: players[myIdx] ? {
-        x: Math.round(players[myIdx].x), y: Math.round(players[myIdx].y), fx: Number(players[myIdx].fx.toFixed(2)), hp: Math.round(players[myIdx].hp),
+        x: Math.round(players[myIdx].x), y: Math.round(players[myIdx].y), fx: Number(players[myIdx].fx.toFixed(2)), hp: Math.round(players[myIdx].hp), maxHp: Math.round(players[myIdx].maxHp),
         lockTargetId: players[myIdx].lockTargetId ?? null,
         weapons: { ...players[myIdx].weapons }, passives: { ...players[myIdx].passives }, evos: { ...players[myIdx].evos },
-        relics: { ...players[myIdx].relics }, limitBreak: { ...players[myIdx].limitBreak }
+        relics: { ...players[myIdx].relics }, limitBreak: { ...players[myIdx].limitBreak },
+        buffs: { ...players[myIdx].buffs }, specials: { ...players[myIdx].specials },
+        buffCapBonus: players[myIdx].buffCapBonus || 0, unlimitCount: players[myIdx].unlimitCount || 0
       } : null,
       ally: isMp && players[myIdx === 0 ? 1 : 0] ? {
         x: Math.round(players[myIdx === 0 ? 1 : 0].x), y: Math.round(players[myIdx === 0 ? 1 : 0].y), alive: players[myIdx === 0 ? 1 : 0].alive
       } : null
     }),
-    forceLevelUp: () => {
+    getBalanceReport: () => {
+      const me = players[myIdx] || players[0];
+      const st = me ? getPlayerStats(me) : null;
+      const eco = getSpawnEcoModifiers();
+      const boss = enemies.find((e) => e.boss);
+      return {
+        level,
+        stats: st ? {
+          might: Number(st.might.toFixed(3)),
+          cooldownMult: Number(st.cooldownMult.toFixed(3)),
+          area: Number(st.area.toFixed(3)),
+          amount: st.amount,
+          critChance: Number(st.critChance.toFixed(3)),
+          caps: st.caps,
+          capped: st.capped
+        } : null,
+        spawnEco: {
+          spawnRateMult: Number(eco.spawnRateMult.toFixed(2)),
+          hpMult: Number(eco.hpMult.toFixed(2)),
+          spdMult: Number(eco.spdMult.toFixed(2)),
+          dmgMult: Number(eco.dmgMult.toFixed(2)),
+          bossCdMult: Number(eco.bossCdMult.toFixed(2)),
+          bossRageThreshold: eco.bossRageThreshold,
+          enemyCapBonus: eco.enemyCapBonus,
+          summaryTags: eco.summaryTags
+        },
+        buffCaps: me ? Object.fromEntries(Object.keys(PLAYER_BUFFS).map((id) => [id, { lv: me.buffs?.[id] || 0, cap: getBuffCap(me, id) }])) : null,
+        bossStatus: boss ? { id: boss.t, hp: Math.round(boss.hp), mhp: Math.round(boss.mhp), spawnAnim: Number(boss.spawnAnim.toFixed(2)), burstDmg: Math.round(boss.burstDmg || 0) } : null,
+        levelChoices: activeLevelState?.choicesBySlot?.[myIdx] || []
+      };
+    },
+    forceLevelUp: (mode = "auto") => {
       if (state === "play" && (!isMp || myIdx === 0)) {
         xp = 0; nextXp = Math.round(nextXp * 1.38 + 8);
-        triggerLevelUpHost();
+        triggerLevelUpHost(mode);
       }
     },
     spawnTestChest: (count = 5, chestTier = 1) => {
@@ -4584,6 +5170,11 @@ function mountVampireVs(container, ctx) {
             pl.hp = arr[5]; pl.maxHp = arr[6]; pl.alive = !!arr[7]; pl.reviveProg = arr[8];
             pl.weapons = decodeInvMap(arr[9]); pl.passives = decodeInvMap(arr[10]); pl.evos = decodeInvMap(arr[11]);
             pl.relics = decodeInvMap(arr[12]); pl.limitBreak = decodeInvMap(arr[13]);
+            if (arr[14] !== undefined) pl.buffs = decodeInvMap(arr[14]);
+            if (arr[15] !== undefined) pl.specials = decodeInvMap(arr[15]);
+            if (arr[16] !== undefined) pl.buffCapBonus = Number(arr[16]) || 0;
+            if (arr[17] !== undefined) pl.singleBuffCapBonus = decodeInvMap(arr[17]);
+            if (arr[18] !== undefined) pl.unlimitCount = Number(arr[18]) || 0;
           });
         }
         if (Array.isArray(p.en)) {
