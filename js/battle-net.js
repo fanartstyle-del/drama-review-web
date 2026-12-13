@@ -1,4 +1,4 @@
-import { createMqttVlanClient } from "./battle-mqtt.js?v=8.4";
+import { createMqttVlanClient } from "./battle-mqtt.js?v=12.0";
 
 function isStaticHostingOrigin() {
   try {
@@ -31,6 +31,7 @@ const RELIABLE_ACTION_TYPES = new Set([
 const STUN_SERVERS = [
   { urls: "stun:stun.miwifi.com:3478" },
   { urls: "stun:stun.qq.com:3478" },
+  { urls: "stun:stun.cloudflare.com:3478" },
   { urls: "stun:stun.l.google.com:19302" }
 ];
 
@@ -95,11 +96,15 @@ export function createBattleNet(opts = {}) {
   // Virtual LAN maps + persistent queued subscriptions/retained payloads
   let mqtt = null;
   let vlanHbTimer = null;
+  let vlanPingTimer = null;
+  let vlanLatencyMs = null;
   const vlanPeers = new Map();
   const vlanRooms = new Map();
   const rawListeners = new Set();
   const extraTopics = new Set();
   const extraRetained = new Map(); // topic -> payload
+  const recentLeftPeers = new Map(); // peerId -> expireTs
+  const peerLeaveGraceTimers = new Map(); // peerId -> timerId
 
   // Auto-upgraded room WebRTC P2P DataChannel ("autoRtc")
   let autoPc = null;
@@ -111,6 +116,8 @@ export function createBattleNet(opts = {}) {
   let autoLastPongAt = 0;
   let autoPingTimer = null;
   let autoDiscGraceTimer = null;
+  let autoRtcWatchTimer = null;
+  let autoRtcRetryCount = 0;
   let pendingIce = [];
 
   // Fallback local SSE + BroadcastChannel + manual P2P
@@ -161,18 +168,83 @@ export function createBattleNet(opts = {}) {
     return true;
   }
 
+  function markPeerLeft(id, ttlMs = 8000) {
+    if (!id) return;
+    recentLeftPeers.set(id, Date.now() + ttlMs);
+  }
+
+  function isPeerRecentlyLeft(id) {
+    const exp = recentLeftPeers.get(id);
+    if (!exp) return false;
+    if (Date.now() > exp) {
+      recentLeftPeers.delete(id);
+      return false;
+    }
+    return true;
+  }
+
+  function clearPeerLeft(id) {
+    if (id) recentLeftPeers.delete(id);
+  }
+
+  function clearPeerGraceTimer(id) {
+    const t = peerLeaveGraceTimers.get(id);
+    if (t) {
+      clearTimeout(t);
+      peerLeaveGraceTimers.delete(id);
+    }
+  }
+
   function mergeRoomPlayers(baseList = [], incList = [], maxPlayers = 2) {
     const out = [];
     const seen = new Set();
     for (const src of [baseList, incList]) {
       for (const p of (src || [])) {
-        if (!p || !p.id || seen.has(p.id)) continue;
+        if (!p || !p.id || seen.has(p.id) || isPeerRecentlyLeft(p.id)) continue;
         seen.add(p.id);
         out.push(p);
         if (out.length >= (maxPlayers || 2)) return out;
       }
     }
     return out;
+  }
+
+  function removePlayerFromCurrentRoom(targetUserId, reasonText = "") {
+    if (!targetUserId || !currentRoom) return;
+    markPeerLeft(targetUserId);
+    clearPeerGraceTimer(targetUserId);
+    const remain = (currentRoom.players || []).filter((p) => p.id !== targetUserId);
+    if (remain.length === (currentRoom.players || []).length) return;
+
+    if (autoPeerId === targetUserId) {
+      autoRtcRetryCount = 0;
+      teardownAutoRtc();
+    }
+
+    const nextHostId = remain.some((p) => p.id === currentRoom.hostId)
+      ? currentRoom.hostId
+      : (remain[0]?.id || myUser.id);
+    const resetToWait = remain.length < 2;
+    if (resetToWait) {
+      lastStartSeed = 0;
+      startAckReceived = false;
+      clearStartRetryTimers();
+    }
+    const nextRoom = {
+      ...currentRoom,
+      hostId: nextHostId,
+      status: resetToWait ? "waiting" : currentRoom.status,
+      startSeed: resetToWait ? 0 : currentRoom.startSeed,
+      startedAt: resetToWait ? 0 : currentRoom.startedAt,
+      players: remain
+    };
+    emitRoom(nextRoom);
+    if (nextRoom.hostId === myUser.id) publishVlanRoom(nextRoom);
+    else vlanRooms.set(nextRoom.code, { ...nextRoom, updatedAt: Date.now() });
+    rebuildVlanPresence();
+    if (reasonText) {
+      emitChat({ fromId: "SYS", fromNick: "系统", avatar: "👋", text: reasonText, ts: Date.now() });
+    }
   }
 
   function clearStartRetryTimers() {
@@ -209,14 +281,17 @@ export function createBattleNet(opts = {}) {
       const msStr = autoLatencyMs !== null ? ` ${autoLatencyMs}ms` : "";
       return { mode: "vlan", connected: true, p2pDirect: true, latencyMs: autoLatencyMs, label: `P2P 极速直连${msStr}`, onlineCount: cnt };
     }
-    return { mode: "vlan", connected: true, p2pDirect: false, latencyMs: null, label: "跨网虚拟局域网已连通", onlineCount: cnt };
+    const vlanMsStr = vlanLatencyMs !== null ? ` ${vlanLatencyMs}ms` : "";
+    return { mode: "vlan", connected: true, p2pDirect: false, latencyMs: vlanLatencyMs, label: `跨网虚拟局域网已连通${vlanMsStr}`, onlineCount: cnt };
   }
 
   function teardownAutoRtc() {
     clearInterval(autoPingTimer);
     clearTimeout(autoDiscGraceTimer);
+    clearTimeout(autoRtcWatchTimer);
     autoPingTimer = null;
     autoDiscGraceTimer = null;
+    autoRtcWatchTimer = null;
     autoP2POpen = false;
     autoLatencyMs = null;
     autoLastPongAt = 0;
@@ -249,6 +324,8 @@ export function createBattleNet(opts = {}) {
     autoDc = channel;
     channel.onopen = () => {
       clearTimeout(autoDiscGraceTimer);
+      clearTimeout(autoRtcWatchTimer);
+      autoRtcRetryCount = 0;
       autoP2POpen = true;
       autoLatencyMs = null;
       autoLastPongAt = Date.now();
@@ -312,6 +389,8 @@ export function createBattleNet(opts = {}) {
           emitStart(msg);
         } else if (msg._rtc === "chat") {
           emitChat(msg.msg);
+        } else if (msg._rtc === "leave_req" && msg.userId && currentRoom && (!msg.code || msg.code === currentRoom.code)) {
+          removePlayerFromCurrentRoom(msg.userId, `👋 ${msg.nick || "对手"} 已离开房间`);
         }
       } catch (_e) {}
     };
@@ -322,6 +401,14 @@ export function createBattleNet(opts = {}) {
     teardownAutoRtc();
     autoPeerId = peerId;
     autoRoomCode = roomCode;
+    if (isInitiator) {
+      autoRtcWatchTimer = setTimeout(() => {
+        if (!isAutoP2PHealthy() && autoRoomCode === roomCode && autoPeerId === peerId && autoRtcRetryCount < 2) {
+          autoRtcRetryCount++;
+          initAutoRtcConnection(peerId, roomCode, true);
+        }
+      }, 3500);
+    }
     try {
       const conn = new RTCPeerConnection({ iceServers: STUN_SERVERS });
       autoPc = conn;
@@ -384,7 +471,15 @@ export function createBattleNet(opts = {}) {
   }
 
   async function handleAutoRtcSignal(data) {
-    if (!currentRoom || !data || data.toId !== myUser.id || data.code !== currentRoom.code) return;
+    if (!currentRoom || !data || data.code !== currentRoom.code) return;
+    if (data.type === "rtc_ready" && currentRoom.hostId === myUser.id && data.fromId && data.fromId !== myUser.id) {
+      if (!isAutoP2PHealthy() && (!autoPc || autoPeerId !== data.fromId || autoPc.connectionState === "failed" || autoPc.connectionState === "closed")) {
+        autoRtcRetryCount = 0;
+        initAutoRtcConnection(data.fromId, currentRoom.code, true);
+      }
+      return;
+    }
+    if (data.toId !== myUser.id) return;
     if (typeof RTCPeerConnection === "undefined") return;
     if (data.type === "rtc_offer" && data.sdp) {
       await initAutoRtcConnection(data.fromId, currentRoom.code, false);
@@ -398,6 +493,7 @@ export function createBattleNet(opts = {}) {
       await autoPc.setLocalDescription(ans);
       sendRtcSignal(data.fromId, { type: "rtc_answer", sdp: autoPc.localDescription });
     } else if (data.type === "rtc_answer" && data.sdp && autoPc && autoPeerId === data.fromId) {
+      if (autoPc.signalingState !== "have-local-offer") return;
       await autoPc.setRemoteDescription(data.sdp);
       for (const c of pendingIce) {
         try { await autoPc.addIceCandidate(c); } catch (_e) {}
@@ -502,10 +598,31 @@ export function createBattleNet(opts = {}) {
       try { fn(topic, data, payloadText, retained); } catch (_e) {}
     }
 
+    if (topic === `${VLAN_ROOT}/ping/${myUser.id}`) {
+      if (data && typeof data.ts === "number") {
+        vlanLatencyMs = Math.max(1, Math.round(Date.now() - data.ts));
+        if (mqtt?.isConnected()) emitStatus(currentStatusSnapshot(true));
+      }
+      return;
+    }
+
     if (topic.startsWith(`${VLAN_ROOT}/presence/`)) {
       const id = topic.slice(`${VLAN_ROOT}/presence/`.length);
-      if (!data || !payloadText) vlanPeers.delete(id);
-      else if (data.sig === BATTLE_SITE_SIG) vlanPeers.set(id, { ...data, id });
+      if (!data || !payloadText) {
+        vlanPeers.delete(id);
+        if (id !== myUser.id && currentRoom && (currentRoom.players || []).some((p) => p.id === id) && !peerLeaveGraceTimers.has(id)) {
+          const leftInfo = currentRoom.players.find((p) => p.id === id);
+          peerLeaveGraceTimers.set(id, setTimeout(() => {
+            peerLeaveGraceTimers.delete(id);
+            if (!vlanPeers.has(id) && !(autoPeerId === id && isAutoP2PHealthy())) {
+              removePlayerFromCurrentRoom(id, `⚠️ ${leftInfo?.nick || "玩家"} 已断开连接`);
+            }
+          }, 2500));
+        }
+      } else if (data.sig === BATTLE_SITE_SIG) {
+        clearPeerGraceTimer(id);
+        vlanPeers.set(id, { ...data, id });
+      }
       rebuildVlanPresence();
       return;
     }
@@ -522,53 +639,64 @@ export function createBattleNet(opts = {}) {
         }
       } else if (data.sig === BATTLE_SITE_SIG) {
         if (Date.now() - (data.updatedAt || 0) > 55000) return;
-        vlanRooms.set(code, data);
+        const cleanDataPlayers = (data.players || []).filter((p) => p && p.id && !isPeerRecentlyLeft(p.id));
+        const cleanData = { ...data, players: cleanDataPlayers };
+        vlanRooms.set(code, cleanData);
         if (currentRoom?.code === code) {
-          let nextPlayers = data.players || [];
+          let nextPlayers = cleanDataPlayers;
           let shouldRepublish = false;
-          if (data.hostId === myUser.id) {
-            // Host preserves any already-accepted player so 15s heartbeats or delayed retained snapshots don't drop peers
-            const merged = mergeRoomPlayers(nextPlayers, currentRoom.players || [], data.maxPlayers);
+          if (cleanData.hostId === myUser.id) {
+            // Host merges only confirmed online peers not marked as recently left
+            const aliveExtras = (currentRoom.players || []).filter(
+              (p) => p && p.id && !isPeerRecentlyLeft(p.id) && (p.id === myUser.id || vlanPeers.has(p.id))
+            );
+            const merged = mergeRoomPlayers(nextPlayers, aliveExtras, cleanData.maxPlayers);
             if (merged.length !== nextPlayers.length) {
               nextPlayers = merged;
               shouldRepublish = true;
             }
           } else if (!nextPlayers.some((p) => p.id === myUser.id)) {
-            nextPlayers = mergeRoomPlayers(nextPlayers, [myPlayerBrief()], data.maxPlayers);
-            mqtt?.publish(`${VLAN_ROOT}/room/${code}/ctrl`, { sig: BATTLE_SITE_SIG, type: "join_req", user: myPlayerBrief() }, false);
+            if (nextPlayers.length < (cleanData.maxPlayers || 2)) {
+              nextPlayers = mergeRoomPlayers(nextPlayers, [myPlayerBrief()], cleanData.maxPlayers);
+              mqtt?.publish(`${VLAN_ROOT}/room/${code}/ctrl`, { sig: BATTLE_SITE_SIG, type: "join_req", user: myPlayerBrief() }, false);
+            }
           }
 
+          const nextHostId = nextPlayers.some((p) => p.id === cleanData.hostId)
+            ? cleanData.hostId
+            : (nextPlayers[0]?.id || cleanData.hostId);
           const nextRoom = {
-            code: data.code,
-            gameId: data.gameId,
-            hostId: data.hostId,
-            status: data.status,
-            maxPlayers: data.maxPlayers,
+            code: cleanData.code,
+            gameId: cleanData.gameId,
+            hostId: nextHostId,
+            status: nextPlayers.length < 2 ? "waiting" : cleanData.status,
+            maxPlayers: cleanData.maxPlayers,
             players: nextPlayers,
-            startSeed: data.startSeed || currentRoom.startSeed || 0,
-            startedAt: data.startedAt || currentRoom.startedAt || 0,
-            countdownMs: data.countdownMs || currentRoom.countdownMs || 3000
+            startSeed: nextPlayers.length < 2 ? 0 : (cleanData.startSeed || currentRoom.startSeed || 0),
+            startedAt: nextPlayers.length < 2 ? 0 : (cleanData.startedAt || currentRoom.startedAt || 0),
+            countdownMs: cleanData.countdownMs || currentRoom.countdownMs || 3000
           };
           emitRoom(nextRoom);
-          if (shouldRepublish) publishVlanRoom(nextRoom);
+          if (shouldRepublish && nextRoom.hostId === myUser.id) publishVlanRoom(nextRoom);
 
           // Retained fallback: if room snapshot carries active startSeed not yet handled locally, trigger start immediately!
           if (
-            data.status === "playing" &&
-            data.startSeed &&
-            data.startSeed !== lastStartSeed &&
-            Date.now() - (data.startedAt || 0) < 25000
+            cleanData.status === "playing" &&
+            nextPlayers.length >= 2 &&
+            cleanData.startSeed &&
+            cleanData.startSeed !== lastStartSeed &&
+            Date.now() - (cleanData.startedAt || 0) < 25000
           ) {
-            lastStartSeed = data.startSeed;
-            sendStartAck(code, data.startSeed);
+            lastStartSeed = cleanData.startSeed;
+            sendStartAck(code, cleanData.startSeed);
             emitStart({
               sig: BATTLE_SITE_SIG,
               type: "room_start",
-              code: data.code,
-              gameId: data.gameId,
-              seed: data.startSeed,
-              startedAt: data.startedAt || Date.now(),
-              countdownMs: data.countdownMs || 3000,
+              code: cleanData.code,
+              gameId: cleanData.gameId,
+              seed: cleanData.startSeed,
+              startedAt: cleanData.startedAt || Date.now(),
+              countdownMs: cleanData.countdownMs || 3000,
               room: nextRoom
             });
           }
@@ -593,6 +721,8 @@ export function createBattleNet(opts = {}) {
     if (currentRoom && topic === `${VLAN_ROOT}/room/${currentRoom.code}/ctrl` && data) {
       if (data.sig !== BATTLE_SITE_SIG) return;
       if (data.type === "join_req" && currentRoom.hostId === myUser.id && data.user) {
+        clearPeerLeft(data.user.id);
+        clearPeerGraceTimer(data.user.id);
         const list = currentRoom.players || [];
         if (!list.some((p) => p.id === data.user.id) && list.length < currentRoom.maxPlayers) {
           currentRoom.players = [...list, data.user];
@@ -612,6 +742,10 @@ export function createBattleNet(opts = {}) {
             room: currentRoom
           }, false);
         }
+      } else if (data.type === "leave_req" && data.userId && data.userId !== myUser.id && (!data.code || data.code === currentRoom.code)) {
+        removePlayerFromCurrentRoom(data.userId, `👋 ${data.nick || "对手"} 已离开房间`);
+      } else if (data.type === "rtc_ready") {
+        handleAutoRtcSignal(data);
       } else if (data.type === "start_ack" && currentRoom.hostId === myUser.id) {
         if (data.seed && data.seed === lastStartSeed) {
           startAckReceived = true;
@@ -642,7 +776,7 @@ export function createBattleNet(opts = {}) {
     }
   }
 
-  async function tryConnectVlan(timeoutMs = 4800) {
+  async function tryConnectVlan(timeoutMs = 6500) {
     return new Promise((resolve) => {
       let settled = false;
       const timer = setTimeout(() => { if (!settled) { settled = true; resolve(false); } }, timeoutMs);
@@ -658,6 +792,7 @@ export function createBattleNet(opts = {}) {
             `${VLAN_ROOT}/presence/+`,
             `${VLAN_ROOT}/rooms/+`,
             `${VLAN_ROOT}/lobby_chat`,
+            `${VLAN_ROOT}/ping/${myUser.id}`,
             ...Array.from(extraTopics)
           ];
           if (subscribedRoomCode) {
@@ -669,6 +804,7 @@ export function createBattleNet(opts = {}) {
           }
           mqtt.subscribe(allSubs);
           publishMyVlanPresence();
+          mqtt.publish(`${VLAN_ROOT}/ping/${myUser.id}`, { ts: Date.now() }, false);
           for (const [t, p] of extraRetained.entries()) {
             mqtt.publish(t, p, true);
           }
@@ -682,6 +818,12 @@ export function createBattleNet(opts = {}) {
             if (currentRoom && currentRoom.hostId === myUser.id) publishVlanRoom(currentRoom);
             rebuildVlanPresence();
           }, 15000);
+          clearInterval(vlanPingTimer);
+          vlanPingTimer = setInterval(() => {
+            if (mqtt?.isConnected()) {
+              mqtt.publish(`${VLAN_ROOT}/ping/${myUser.id}`, { ts: Date.now() }, false);
+            }
+          }, 8000);
 
           if (!settled) { settled = true; clearTimeout(timer); resolve(true); }
         },
@@ -829,10 +971,31 @@ export function createBattleNet(opts = {}) {
     });
   }
 
+  const onWindowUnload = () => {
+    if (mode !== "vlan" || !mqtt?.isConnected()) return;
+    if (currentRoom) {
+      const old = currentRoom;
+      const remain = (old.players || []).filter((p) => p.id !== myUser.id);
+      const nextHostId = remain.length ? (old.hostId === myUser.id ? remain[0].id : old.hostId) : "";
+      const leavePayload = { sig: BATTLE_SITE_SIG, type: "leave_req", code: old.code, userId: myUser.id, nick, newHostId: nextHostId };
+      if (isAutoP2PHealthy() && autoDc) {
+        try { autoDc.send(JSON.stringify({ ...leavePayload, _rtc: "leave_req" })); } catch (_e) {}
+      }
+      mqtt.publish(`${VLAN_ROOT}/room/${old.code}/ctrl`, leavePayload, false);
+      if (remain.length === 0) mqtt.publish(`${VLAN_ROOT}/rooms/${old.code}`, "", true);
+      else publishVlanRoom({ ...old, hostId: nextHostId, status: remain.length < 2 ? "waiting" : old.status, startSeed: remain.length < 2 ? 0 : old.startSeed, startedAt: remain.length < 2 ? 0 : old.startedAt, players: remain });
+    }
+    mqtt.publish(`${VLAN_ROOT}/presence/${myUser.id}`, "", true);
+  };
+  if (typeof window !== "undefined") {
+    window.addEventListener("pagehide", onWindowUnload);
+    window.addEventListener("beforeunload", onWindowUnload);
+  }
+
   return {
     async connect() {
       emitStatus({ mode: "detecting", connected: false, p2pDirect: false, latencyMs: null, label: "正在接入跨网虚拟局域网...", onlineCount: 1 });
-      const vlanOk = await tryConnectVlan(4800);
+      const vlanOk = await tryConnectVlan(6500);
       if (vlanOk) return "vlan";
 
       if (mqtt) { try { mqtt.disconnect(); } catch (_e) {} mqtt = null; }
@@ -847,6 +1010,24 @@ export function createBattleNet(opts = {}) {
       }
       startBrowserLocalMode();
       return mode;
+    },
+    async reconnectVlan() {
+      if (mode === "vlan" && mqtt) {
+        emitStatus({ mode: "vlan", connected: false, p2pDirect: false, latencyMs: null, label: "正在重连跨网虚拟局域网...", onlineCount: presence.onlineCount || 1 });
+        mqtt.reconnectNow?.();
+        return true;
+      }
+      clearInterval(bcInterval);
+      if (bc) { bcPost("bye"); try { bc.close(); } catch (_e) {} bc = null; }
+      if (mqtt) { try { mqtt.disconnect(); } catch (_e) {} mqtt = null; }
+      emitStatus({ mode: "detecting", connected: false, p2pDirect: false, latencyMs: null, label: "正在接入跨网虚拟局域网...", onlineCount: 1 });
+      const vlanOk = await tryConnectVlan(6500);
+      if (!vlanOk) {
+        if (mqtt) { try { mqtt.disconnect(); } catch (_e) {} mqtt = null; }
+        startBrowserLocalMode();
+        return false;
+      }
+      return true;
     },
     getMode() { return mode; },
     getMe() { return { ...myUser, username, nick, avatar }; },
@@ -955,6 +1136,8 @@ export function createBattleNet(opts = {}) {
         const alreadyIn = (target.players || []).some((p) => p.id === myUser.id);
         if (!alreadyIn && (target.players?.length || 0) >= target.maxPlayers) throw new Error("该房间人数已满");
         if (currentRoom && currentRoom.code !== target.code) await this.leaveRoom();
+        clearPeerLeft(myUser.id);
+        for (const p of (target.players || [])) clearPeerLeft(p.id);
 
         gameId = target.gameId;
         const mergedPlayers = alreadyIn ? target.players : mergeRoomPlayers(target.players || [], [myPlayerBrief()], target.maxPlayers);
@@ -975,6 +1158,13 @@ export function createBattleNet(opts = {}) {
         publishVlanRoom(room);
         publishMyVlanPresence();
         rebuildVlanPresence();
+        setTimeout(() => {
+          if (mode === "vlan" && currentRoom?.code === room.code && mqtt?.isConnected() && !isAutoP2PHealthy()) {
+            const readyMsg = { sig: BATTLE_SITE_SIG, type: "rtc_ready", fromId: myUser.id, code: room.code };
+            mqtt.publish(`${VLAN_ROOT}/room/${room.code}/ctrl`, readyMsg, false);
+            mqtt.publish(`${VLAN_ROOT}/room/${room.code}/rtc`, readyMsg, false);
+          }
+        }, 180);
 
         if (
           room.status === "playing" &&
@@ -1028,28 +1218,50 @@ export function createBattleNet(opts = {}) {
       clearStartRetryTimers();
       lastStartSeed = 0;
       startAckReceived = false;
-      teardownAutoRtc();
+      const wasP2POpen = isAutoP2PHealthy();
+      const oldDc = autoDc;
       if (mode === "vlan") {
-        if (!currentRoom) return;
+        if (!currentRoom) {
+          teardownAutoRtc();
+          return;
+        }
         const old = currentRoom;
         const remain = (old.players || []).filter((p) => p.id !== myUser.id);
-        syncRoomSubscriptions("");
-        emitRoom(null);
+        const nextHostId = remain.length ? (old.hostId === myUser.id ? remain[0].id : old.hostId) : "";
+        const leavePayload = {
+          sig: BATTLE_SITE_SIG,
+          type: "leave_req",
+          code: old.code,
+          userId: myUser.id,
+          nick,
+          newHostId: nextHostId
+        };
+        if (wasP2POpen && oldDc) {
+          try { oldDc.send(JSON.stringify({ ...leavePayload, _rtc: "leave_req" })); } catch (_e) {}
+        }
+        mqtt?.publish(`${VLAN_ROOT}/room/${old.code}/ctrl`, leavePayload, false);
+
         if (remain.length === 0) {
           vlanRooms.delete(old.code);
           mqtt?.publish(`${VLAN_ROOT}/rooms/${old.code}`, "", true);
         } else {
           publishVlanRoom({
             ...old,
-            hostId: old.hostId === myUser.id ? remain[0].id : old.hostId,
+            hostId: nextHostId,
             status: remain.length < 2 ? "waiting" : old.status,
+            startSeed: remain.length < 2 ? 0 : old.startSeed,
+            startedAt: remain.length < 2 ? 0 : old.startedAt,
             players: remain
           });
         }
+        teardownAutoRtc();
+        syncRoomSubscriptions("");
+        emitRoom(null);
         publishMyVlanPresence();
         rebuildVlanPresence();
         return;
       }
+      teardownAutoRtc();
       if (mode === "site-server" && token) {
         await fetchJson("/api/battle/room/leave", { method: "POST", body: JSON.stringify({ token }) }).catch(() => {});
         emitRoom(null);
@@ -1225,14 +1437,20 @@ export function createBattleNet(opts = {}) {
     },
 
     destroy() {
+      if (typeof window !== "undefined") {
+        window.removeEventListener("pagehide", onWindowUnload);
+        window.removeEventListener("beforeunload", onWindowUnload);
+      }
       clearStartRetryTimers();
+      for (const t of peerLeaveGraceTimers.values()) clearTimeout(t);
+      peerLeaveGraceTimers.clear();
       teardownAutoRtc();
       clearInterval(vlanHbTimer);
+      clearInterval(vlanPingTimer);
       clearInterval(hbTimer);
       clearInterval(bcInterval);
       if (currentRoom && mode === "vlan") {
-        const remain = (currentRoom.players || []).filter((p) => p.id !== myUser.id);
-        if (remain.length === 0) mqtt?.publish(`${VLAN_ROOT}/rooms/${currentRoom.code}`, "", true);
+        onWindowUnload();
       }
       if (mqtt) try { mqtt.disconnect(); } catch (_e) {}
       if (sse) try { sse.close(); } catch (_e) {}

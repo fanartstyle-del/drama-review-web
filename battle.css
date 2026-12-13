@@ -139,6 +139,8 @@ input:focus, select:focus, textarea:focus {
   border: 1px solid var(--border);
   color: var(--muted);
 }
+.net-pill { cursor: pointer; transition: border-color 0.15s, filter 0.15s; }
+.net-pill:hover { border-color: rgba(56, 189, 248, 0.55); filter: brightness(1.1); }
 .net-pill.ok {
   color: #4ade80;
   border-color: rgba(34, 197, 94, 0.4);
@@ -427,7 +429,18 @@ input:focus, select:focus, textarea:focus {
   flex-direction: column;
   gap: 8px;
 }
-.mp-room-head { display: flex; justify-content: space-between; align-items: center; font-size: 12.5px; }
+.mp-room-head { display: flex; justify-content: space-between; align-items: center; font-size: 12.5px; gap: 6px; }
+.mp-room-code-wrap { display: inline-flex; align-items: center; gap: 6px; }
+.mp-copy-btn {
+  padding: 2px 7px;
+  border-radius: 6px;
+  font-size: 10.5px;
+  background: rgba(56, 189, 248, 0.14);
+  border: 1px solid rgba(56, 189, 248, 0.35);
+  color: #7dd3fc;
+  cursor: pointer;
+}
+.mp-copy-btn:hover { background: rgba(56, 189, 248, 0.26); }
 .mp-players { display: flex; flex-direction: column; gap: 5px; font-size: 12px; }
 .mp-player-item {
   display: flex;

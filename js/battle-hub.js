@@ -5,7 +5,7 @@ import {
   verifyBattlePass
 } from "./battle-auth.js?v=8.9";
 import { sfx } from "./battle-sfx.js?v=8.9";
-import { createBattleNet } from "./battle-net.js?v=8.9";
+import { createBattleNet } from "./battle-net.js?v=12.0";
 import { createBattleSocial } from "./battle-social.js?v=11.9";
 import { SOLO_GAMES } from "./games-solo.js?v=11.1";
 import { MP_GAMES } from "./games-mp.js?v=8.9";
@@ -803,6 +803,10 @@ function renderRoomState(room) {
   mpRoomBoxEl.hidden = false;
   mpRoomCodeEl.textContent = room.code;
   mpRoomStatusEl.textContent = room.status === "playing" ? "对战中" : `等待中 (${room.players.length}/${room.maxPlayers})`;
+  if ((room.players?.length || 0) < 2 && room.status === "waiting") {
+    clearCountdown();
+    pkState = { meScore: 0, oppScore: 0, meOver: false, oppOver: false, oppStatus: "" };
+  }
   mpRoomPlayersEl.innerHTML = "";
   room.players.forEach((p, idx) => {
     const row = document.createElement("div");
@@ -1230,7 +1234,9 @@ async function enterArcadeWorkspace() {
       if (st.p2pDirect) {
         mpModeTagEl.textContent = st.latencyMs !== null ? `⚡ P2P ${st.latencyMs}ms` : "⚡ P2P直连";
       } else {
-        mpModeTagEl.textContent = st.mode === "vlan" ? "虚拟局域网" : (st.mode === "site-server" ? "本机服务器" : "离线/P2P");
+        mpModeTagEl.textContent = st.mode === "vlan"
+          ? (st.latencyMs !== null ? `🌐 中转 ${st.latencyMs}ms` : "虚拟局域网")
+          : (st.mode === "site-server" ? "本机服务器" : "离线/P2P");
       }
     },
     onPresence: renderPresence,
@@ -1655,6 +1661,28 @@ document.getElementById("btn-mp-leave").onclick = async () => {
 };
 
 document.getElementById("btn-mp-invite-friend").onclick = () => openSocialModal("friends");
+document.getElementById("btn-mp-copy-code")?.addEventListener("click", async () => {
+  const code = mpRoomCodeEl?.textContent?.trim();
+  if (!code || code === "----") return;
+  try {
+    await navigator.clipboard?.writeText(code);
+    showToast(`📋 已复制房号 ${code}，发给好友即可进房`);
+  } catch (_e) {
+    showToast(`📌 当前房号：${code}`);
+  }
+});
+netPillEl?.addEventListener("click", async () => {
+  if (!net) return;
+  if (net.getMode() !== "vlan" || netPillEl.textContent.includes("重连")) {
+    showToast("🔄 正在重新接入跨网虚拟局域网...");
+    await net.reconnectVlan?.();
+  } else {
+    showToast(`✅ 当前状态：${netPillEl.textContent}`);
+  }
+});
+window.addEventListener("pagehide", () => {
+  net?.leaveRoom?.();
+});
 
 // P2P fallback
 const p2pTokenBoxEl = document.getElementById("p2p-token-box");
