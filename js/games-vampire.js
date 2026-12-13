@@ -257,7 +257,36 @@ const RELICS = {
   chaos_orb: { id: "chaos_orb", tier: 4, name: "混沌魔珠", icon: "🔮", atlasKey: "relic_chaos", desc: "伤害 +24% · 冷却 -10% · 范围 +16% · 弹幕 +1" }
 };
 
-const PICKUP_KINDS = ["gem_b", "gem_g", "gem_r", "coin", "chicken", "magnet", "rosary", "freeze", "chest"];
+const PICKUP_KINDS = ["gem_b", "gem_g", "gem_r", "coin", "chicken", "magnet", "rosary", "freeze", "chest", "seal_node"];
+
+// ===== 5 Elite Boss Traits (Spawned every 2 normal Boss kills) =====
+const ELITE_BOSS_TRAITS = [
+  {
+    id: "phase_invuln", name: "虚空相位", tag: "短暂无敌", icon: "🛡️", col: "#38bdf8",
+    skillPool: ["snipe_fan", "dash_chain", "spiral_ring"],
+    desc: "周期开启 2.3s 虚空绝对无敌护盾，期间闪现突进并齐射三线穿甲血矛"
+  },
+  {
+    id: "progress_seal", name: "灾厄沙漏", tag: "纯进度条", icon: "📊", col: "#c084fc",
+    skillPool: ["multi_nova", "spiral_ring", "snipe_fan"],
+    desc: "无传统血条！仅可通过高频打击或拾取战场⚡破印晶核推进至 100% 击破"
+  },
+  {
+    id: "blood_aegis", name: "血盾暴君", tag: "吸能血盾", icon: "🩸", col: "#f43f5e",
+    skillPool: ["dash_chain", "multi_nova", "cone"],
+    desc: "展开 22% 血量猩红吸能血盾，破盾可眩晕增伤，超时则反爆回血"
+  },
+  {
+    id: "time_surge", name: "疾风猎手", tag: "极速时间域", icon: "⏱️", col: "#fbbf24",
+    skillPool: ["dash_chain", "snipe_fan", "cone"],
+    desc: "周期开启极速时间域并高速侧向包抄，连发双段变向冲锋并迟缓近身者"
+  },
+  {
+    id: "mirror_clone", name: "血镜幻魔", tag: "幻影分身", icon: "🪞", col: "#a855f7",
+    skillPool: ["spiral_ring", "snipe_fan", "multi_nova"],
+    desc: "低血量瞬移分裂 2 具真实技能幻影分身，击破分身反噬本体血量"
+  }
+];
 
 // ===== Balanced Stat Caps, Two-Way Player Buffs (Affect Spawning) & Special Cards =====
 const STAT_CAP_BASE = {
@@ -899,6 +928,10 @@ function mountVampireVs(container, ctx) {
   let frame = 0;
   let kills = 0;
   let bossKills = 0;
+  let normalBossKills = 0;
+  let eliteBossKills = 0;
+  let eliteBossCycle = 0;
+  let pendingEliteBossTimer = 0;
   let endlessMode = false;
   let nextBossAt = 30;
   let runGold = 0;
@@ -1231,6 +1264,10 @@ function mountVampireVs(container, ctx) {
     frame = 0;
     kills = 0;
     bossKills = 0;
+    normalBossKills = 0;
+    eliteBossKills = 0;
+    eliteBossCycle = 0;
+    pendingEliteBossTimer = 0;
     endlessMode = false;
     nextBossAt = 30;
     runGold = 0;
@@ -1426,22 +1463,48 @@ function mountVampireVs(container, ctx) {
       ecoPillEl.hidden = true;
     }
 
-    // Active Boss Bar
+    // Active Boss Bar (Prioritizes Elite Bosses, handles Phase Invuln & No-HP Progress Bar)
     const bosses = enemies.filter((e) => e.boss);
     if (bosses.length > 0 && state !== "start") {
-      bosses.sort((a, b) => ((ENEMY_TYPES[b.t]?.bossTier || 1) - (ENEMY_TYPES[a.t]?.bossTier || 1)) || (a.hp - b.hp));
+      bosses.sort((a, b) =>
+        ((b.isEliteBoss && !b.isBossClone ? 1 : 0) - (a.isEliteBoss && !a.isBossClone ? 1 : 0))
+        || ((a.isBossClone ? 1 : 0) - (b.isBossClone ? 1 : 0))
+        || ((ENEMY_TYPES[b.t]?.bossTier || 1) - (ENEMY_TYPES[a.t]?.bossTier || 1))
+        || (a.hp - b.hp)
+      );
       const b = bosses[0];
       const def = ENEMY_TYPES[b.t] || ENEMY_TYPES[6];
       const tier = def.bossTier || 1;
       const tierMeta = CHEST_TIERS[tier] || CHEST_TIERS[1];
+      const traitDef = b.eliteTrait ? ELITE_BOSS_TRAITS.find((x) => x.id === b.eliteTrait) : null;
       bossBarEl.hidden = false;
-      bossBarEl.className = `vs-boss-bar t${tier}${b.enraged ? " raged" : ""}`;
+      bossBarEl.className = `vs-boss-bar t${tier}${b.isEliteBoss ? " is-elite-boss" : ""}${b.invulnTimer > 0 ? " is-invuln" : ""}${b.isProgressBoss ? " is-progress" : ""}${b.aegisHp > 0 ? " is-aegis" : ""}${b.enraged ? " raged" : ""}`;
       bossIcoEl.innerHTML = atlasIconHtml(`enemy_${b.t}`, "👑", 18);
-      bossNameEl.textContent = `${def.name}${def.title ? ` · ${def.title}` : ""}${b.enraged ? " [狂暴]" : ""}`;
-      bossTierEl.textContent = tierMeta.tag;
-      const pctHp = clamp((b.hp / Math.max(1, b.mhp)) * 100, 0, 100);
-      bossHpTxtEl.textContent = `${Math.max(0, Math.ceil(b.hp))} / ${Math.ceil(b.mhp)}`;
-      bossHpFillEl.style.width = `${pctHp.toFixed(1)}%`;
+      if (b.isEliteBoss) {
+        const stateTag = b.invulnTimer > 0 ? " [无敌]" : b.stunTimer > 0 ? " [破防眩晕]" : b.surgeTimer > 0 ? " [极速域]" : b.enraged ? " [狂暴]" : "";
+        bossNameEl.textContent = `【精英Boss】${def.name} · ${traitDef?.name || "异变"}${stateTag}`;
+        bossTierEl.textContent = `${traitDef?.icon || "💠"} ${traitDef?.tag || "精英"}`;
+      } else {
+        bossNameEl.textContent = `${def.name}${def.title ? ` · ${def.title}` : ""}${b.enraged ? " [狂暴]" : ""}`;
+        bossTierEl.textContent = tierMeta.tag;
+      }
+      if (b.isProgressBoss) {
+        const progPct = clamp(b.sealProgress || 0, 0, 100);
+        bossHpTxtEl.textContent = `📊 破印进度 ${progPct.toFixed(1)}% / 100%（攻击 / 拾取⚡晶核）`;
+        bossHpFillEl.style.width = `${progPct.toFixed(1)}%`;
+      } else if (b.invulnTimer > 0) {
+        const pctHp = clamp((b.hp / Math.max(1, b.mhp)) * 100, 0, 100);
+        bossHpTxtEl.textContent = `🛡️ 相位无敌中 (${b.invulnTimer.toFixed(1)}s) · ${Math.max(0, Math.ceil(b.hp))} / ${Math.ceil(b.mhp)}`;
+        bossHpFillEl.style.width = `${pctHp.toFixed(1)}%`;
+      } else if (b.aegisHp > 0) {
+        const pctHp = clamp((b.hp / Math.max(1, b.mhp)) * 100, 0, 100);
+        bossHpTxtEl.textContent = `🩸 血盾 ${Math.ceil(b.aegisHp)} · ${Math.max(0, Math.ceil(b.hp))} / ${Math.ceil(b.mhp)}`;
+        bossHpFillEl.style.width = `${pctHp.toFixed(1)}%`;
+      } else {
+        const pctHp = clamp((b.hp / Math.max(1, b.mhp)) * 100, 0, 100);
+        bossHpTxtEl.textContent = `${Math.max(0, Math.ceil(b.hp))} / ${Math.ceil(b.mhp)}`;
+        bossHpFillEl.style.width = `${pctHp.toFixed(1)}%`;
+      }
     } else {
       bossBarEl.hidden = true;
     }
@@ -2401,6 +2464,61 @@ function mountVampireVs(container, ctx) {
     });
   }
 
+  function spawnEliteBoss(forcedTrait = null, forcedDist = 285) {
+    const alivePlayers = players.filter((p) => p.alive);
+    const anchor = alivePlayers[Math.floor(rng() * Math.max(1, alivePlayers.length))] || players[0] || { x: 0, y: 0 };
+    const mDef = currentMapDef();
+    const eco = getSpawnEcoModifiers();
+    const trait = typeof forcedTrait === "string"
+      ? (ELITE_BOSS_TRAITS.find((t) => t.id === forcedTrait) || ELITE_BOSS_TRAITS[0])
+      : ELITE_BOSS_TRAITS[eliteBossCycle % ELITE_BOSS_TRAITS.length];
+    eliteBossCycle++;
+
+    const tplPool = eliteBossKills >= 3 ? [22, 23, 21] : eliteBossKills >= 1 ? [13, 14, 17, 19] : [12, 7, 11, 10];
+    const typeIdx = tplPool[(eliteBossCycle - 1) % tplPool.length];
+    const def = ENEMY_TYPES[typeIdx] || ENEMY_TYPES[12];
+    const ang = rng() * Math.PI * 2;
+    let ex = anchor.x + Math.cos(ang) * forcedDist;
+    let ey = anchor.y + Math.sin(ang) * forcedDist;
+    if (mDef.boundedY) {
+      if (Math.abs(Math.cos(ang)) < 0.35) ex = anchor.x + (Math.random() < 0.5 ? -1 : 1) * 320;
+      ey = clamp(ey, -LIB_HALF_H + 24, LIB_HALF_H - 24);
+    }
+
+    const scaleMult = 2.25 * (1 + Math.min(1.8, (eliteBossCycle - 1) * 0.18)) * (1 + simTime / 140 + Math.max(0, level - 3) * 0.05) * eco.hpMult * (isMp ? 1.35 : 1);
+    const hp = Math.round(def.hp * scaleMult);
+    const isProg = trait.id === "progress_seal";
+    enemies.push({
+      id: nextEnemyId++, t: typeIdx, x: ex, y: ey,
+      r: def.r + 4,
+      hp, mhp: hp,
+      spd: def.spd * 1.36 * (1 + Math.min(0.45, simTime / 420)) * eco.spdMult,
+      dmg: Math.round(def.dmg * 1.38 * (1 + Math.min(0.55, simTime / 520)) * eco.dmgMult),
+      xp: Math.round(def.xp * 2.2), score: def.score * 3,
+      elite: true, boss: true, bossTier: Math.max(2, def.bossTier || 2),
+      isEliteBoss: true, eliteTrait: trait.id,
+      isProgressBoss: isProg, sealProgress: 0, sealMax: 100, sealHitCd: 0, sealNodeCd: 0.25,
+      invulnTimer: 0, invulnFloatCd: 0,
+      aegisHp: 0, aegisMax: 0, aegisTimer: 0, stunTimer: 0,
+      surgeTimer: 0, surgeEmberCd: 0,
+      cloneStage: 0, isBossClone: false, parentId: 0,
+      traitCd: trait.id === "phase_invuln" ? 2.4 : trait.id === "blood_aegis" ? 2.8 : 3.4,
+      blinkCd: 4.5, strafeSign: rng() < 0.5 ? 1 : -1,
+      dashChainLeft: 0, pendingSecondRing: 0, pendingRingCol: trait.col,
+      flash: 0, hitSquash: 0, kbx: 0, kby: 0,
+      spawnAnim: 1.35, burstDmg: 0, burstShield: 0,
+      skillCd: 2.1, usedSkill1: false, skillCycle: 0,
+      windup: 0, windupType: "", windupTarget: null,
+      dashTimer: 0, dashVx: 0, dashVy: 0,
+      enraged: false, rageEmberCd: 0
+    });
+    bossTelegraphs.push({ kind: "summon_pillar", x: ex, y: ey, r: def.r + 46, col: trait.col, life: 0.65, maxLife: 0.65 });
+    showWaveBanner(`💀⚠️【精英Boss降临】${def.name} · ${trait.icon}${trait.name}（${trait.tag}）！`);
+    playVsTone(110, 0.25, "sawtooth", 0.085, 65, ctx.sfx);
+    playVsTone(165, 0.22, "triangle", 0.075, 85, ctx.sfx, 0.16);
+    updateHud();
+  }
+
   function spawnBurstParticles(x, y, col, count = 6) {
     if (particles.length > 180) return;
     for (let i = 0; i < count; i++) {
@@ -2412,6 +2530,16 @@ function mountVampireVs(container, ctx) {
 
   function damageEnemy(e, amount, ownerPlayer, weaponId, kbForce = 0, srcX = 0, srcY = 0, forceCrit = false) {
     if (!e || e.hp <= 0) return false;
+
+    if (e.invulnTimer > 0) {
+      if ((e.invulnFloatCd || 0) <= 0 && floats.length < 75) {
+        e.invulnFloatCd = 0.28;
+        floats.push({ x: e.x + (Math.random() - 0.5) * 14, y: e.y - e.r - 10, txt: "⛔ 无敌免疫", col: "#7dd3fc", life: 0.45, vy: -24 });
+        playVsTone(1240, 0.04, "sine", 0.025, 920, ctx.sfx);
+      }
+      return false;
+    }
+
     const st = ownerPlayer ? getPlayerStats(ownerPlayer) : { critChance: 0.06, kbMult: 1, bossDmgMult: 1, might: 1, caps: STAT_CAP_BASE };
     const hasSigil = (ownerPlayer?.relics?.reaper_sigil || 0) > 0;
     const evoCrit = ownerPlayer?.evos?.[weaponId] ? 0.08 : 0;
@@ -2420,8 +2548,30 @@ function mountVampireVs(container, ctx) {
     const critMult = isCrit ? (e.boss && hasSigil ? 1.85 : 1.55) : 1;
     const bossScale = e.boss ? (st.bossDmgMult || 1) : 1;
     let dmg = Math.max(1, Math.round(amount * critMult * bossScale));
-    let warded = false;
 
+    if (e.isProgressBoss) {
+      if ((e.sealHitCd || 0) <= 0) {
+        const stepProg = e.spawnAnim > 0 ? 0.6 : 2.4;
+        e.sealProgress = Math.min(100, (e.sealProgress || 0) + stepProg);
+        e.sealHitCd = 0.15;
+        e.flash = 0.09;
+        e.hitSquash = 0.10;
+        if (ownerPlayer && weaponId && weaponId !== "arcane_overload") {
+          ownerPlayer.damageDone[weaponId] = (ownerPlayer.damageDone[weaponId] || 0) + dmg;
+        }
+        if (floats.length < 75) {
+          floats.push({ x: e.x + (Math.random() - 0.5) * 14, y: e.y - e.r - 8, txt: `📊 +${stepProg.toFixed(1)}%`, col: "#d8b4fe", life: 0.48, vy: -28 });
+        }
+        if (e.sealProgress >= 100) {
+          e.hp = 0;
+          killEnemy(e, ownerPlayer, weaponId);
+          return true;
+        }
+      }
+      return false;
+    }
+
+    let warded = false;
     if (e.boss) {
       if (e.spawnAnim > 0) {
         dmg = Math.max(1, Math.round(dmg * 0.10));
@@ -2430,10 +2580,32 @@ function mountVampireVs(container, ctx) {
         dmg = Math.max(1, Math.round(dmg * 0.50));
         warded = true;
       }
-      const maxHit = Math.max(18, Math.round(e.mhp * (e.bossTier >= 3 ? 0.035 : 0.045)));
+      const capFrac = e.isEliteBoss ? 0.028 : (e.bossTier >= 3 ? 0.035 : 0.045);
+      const maxHit = Math.max(18, Math.round(e.mhp * capFrac));
       if (dmg > maxHit) dmg = maxHit;
       if ((e.burstDmg || 0) > e.mhp * 0.16) dmg = Math.max(1, Math.round(dmg * 0.45));
       e.burstDmg = (e.burstDmg || 0) + dmg;
+      if (e.stunTimer > 0) dmg = Math.round(dmg * 1.6);
+
+      if (e.aegisHp > 0) {
+        if (dmg >= e.aegisHp) {
+          dmg -= e.aegisHp;
+          e.aegisHp = 0;
+          e.aegisTimer = 0;
+          e.stunTimer = 2.4;
+          e.burstShield = 0;
+          bossTelegraphs.push({ kind: "pulse", x: e.x, y: e.y, r: 96, col: "#fb7185", life: 0.34, maxLife: 0.34 });
+          floats.push({ x: e.x, y: e.y - e.r - 18, txt: "💥 血盾击碎·破防眩晕!", col: "#fde047", life: 1.25, vy: -24 });
+          playThunderCrackSfx(true, ctx.sfx);
+        } else {
+          e.aegisHp -= dmg;
+          e.flash = 0.10;
+          if (floats.length < 75) {
+            floats.push({ x: e.x + (Math.random() - 0.5) * 12, y: e.y - e.r - 8, txt: `🩸盾-${dmg}`, col: "#fb7185", life: 0.45, vy: -28 });
+          }
+          return false;
+        }
+      }
     }
 
     e.hp -= dmg;
@@ -2445,7 +2617,7 @@ function mountVampireVs(container, ctx) {
       e.hp = 0;
     }
 
-    if (kbForce > 0 && !(e.boss && e.spawnAnim > 0)) {
+    if (kbForce > 0 && !(e.boss && e.spawnAnim > 0) && !e.isEliteBoss) {
       const ang = Math.atan2(e.y - srcY, e.x - srcX);
       const resist = e.boss ? 0.10 : e.elite ? 0.35 : 1;
       const kScale = st.kbMult || 1;
@@ -2459,8 +2631,8 @@ function mountVampireVs(container, ctx) {
       floats.push({
         x: e.x + (Math.random() - 0.5) * 10,
         y: e.y - e.r - 4,
-        txt: warded ? `🛡️${dmg}` : isCrit ? `${dmg}!` : String(dmg),
-        col: warded ? "#94a3b8" : isCrit ? "#facc15" : "#f8fafc",
+        txt: warded ? `🛡️${dmg}` : e.stunTimer > 0 ? `💥${dmg}!` : isCrit ? `${dmg}!` : String(dmg),
+        col: warded ? "#94a3b8" : e.stunTimer > 0 ? "#fb7185" : isCrit ? "#facc15" : "#f8fafc",
         life: 0.52,
         vy: -30
       });
@@ -2484,10 +2656,14 @@ function mountVampireVs(container, ctx) {
         playArcaneSfx(true, ctx.sfx);
         for (let oi = 0; oi < enemies.length; oi++) {
           const oE = enemies[oi];
-          if (oE.hp > 0 && Math.hypot(oE.x - e.x, oE.y - e.y) <= 85 + oE.r) {
-            const applied = oE.boss ? Math.min(ovDmg, Math.round(oE.mhp * 0.025)) : ovDmg;
-            oE.hp -= applied;
-            oE.flash = 0.10;
+          if (oE.hp > 0 && !(oE.invulnTimer > 0) && Math.hypot(oE.x - e.x, oE.y - e.y) <= 85 + oE.r) {
+            if (oE.isProgressBoss) {
+              oE.sealProgress = Math.min(100, (oE.sealProgress || 0) + 0.8);
+            } else {
+              const applied = oE.boss ? Math.min(ovDmg, Math.round(oE.mhp * 0.025)) : ovDmg;
+              oE.hp -= applied;
+              oE.flash = 0.10;
+            }
           }
         }
       }
@@ -2523,26 +2699,57 @@ function mountVampireVs(container, ctx) {
       }
     }
 
+    if (e.isBossClone) {
+      const parent = enemies.find((pE) => pE.id === e.parentId && pE.hp > 0);
+      if (parent) {
+        if (parent.isProgressBoss) {
+          parent.sealProgress = Math.min(100, (parent.sealProgress || 0) + 12);
+        } else {
+          parent.hp = Math.max(1, parent.hp - Math.round(parent.mhp * 0.08));
+        }
+        parent.flash = 0.18;
+      }
+      pickups.push({ kind: "chicken", x: e.x, y: e.y, val: 30, mag: false });
+      floats.push({ x: e.x, y: e.y - 20, txt: "🪞 幻影破灭·反噬本体!", col: "#e879f9", life: 1.2, vy: -22 });
+      return;
+    }
+
     if (e.boss) {
       bossKills++;
       const tier = e.bossTier || def.bossTier || 1;
-      const chestVal = eco.seals > 0 ? Math.min(4, tier + 1) : tier;
+      const chestVal = e.isEliteBoss ? Math.min(4, Math.max(2, tier + 1)) : (eco.seals > 0 ? Math.min(4, tier + 1) : tier);
       pickups.push({ kind: "chest", x: e.x, y: e.y, val: chestVal, mag: false });
       for (let gIdx = 0; gIdx < tier + 1; gIdx++) {
         const a = (Math.PI * 2 * gIdx) / (tier + 1);
         pickups.push({ kind: "gem_r", x: e.x + Math.cos(a) * 18, y: e.y + Math.sin(a) * 18, val: 16 + tier * 8, mag: false });
       }
-      if (tier >= 3) {
+      if (tier >= 3 || e.isEliteBoss) {
         pickups.push({ kind: tier === 4 ? "rosary" : "magnet", x: e.x + 20, y: e.y - 12, val: 1, mag: false });
       }
       shakeTime = 0.24;
       shakeMag = 6;
-      floats.push({ x: e.x, y: e.y - 24, txt: `👑 [${CHEST_TIERS[tier]?.tag || "T1"}] ${def.name} 击破!`, col: "#fde047", life: 1.5, vy: -20 });
       playVsTone(660, 0.22, "triangle", 0.09, 1180, ctx.sfx);
 
-      if (def.finalBoss && !endlessMode) {
-        triggerGameOver(true);
-        return;
+      if (e.isEliteBoss) {
+        eliteBossKills++;
+        for (const pl of players) if (pl.alive) pl.guaranteedSpecials = (pl.guaranteedSpecials || 0) + 1;
+        if (!enemies.some((other) => other !== e && other.isProgressBoss)) {
+          for (let pi = pickups.length - 1; pi >= 0; pi--) {
+            if (pickups[pi].kind === "seal_node") pickups.splice(pi, 1);
+          }
+        }
+        floats.push({ x: e.x, y: e.y - 26, txt: `🏆 精英Boss【${def.name}】击破! +特殊卡保底`, col: "#f43f5e", life: 1.7, vy: -20 });
+      } else {
+        normalBossKills++;
+        floats.push({ x: e.x, y: e.y - 24, txt: `👑 [${CHEST_TIERS[tier]?.tag || "T1"}] ${def.name} 击破!`, col: "#fde047", life: 1.5, vy: -20 });
+        if (def.finalBoss && !endlessMode) {
+          triggerGameOver(true);
+          return;
+        }
+        if (normalBossKills % 2 === 0) {
+          pendingEliteBossTimer = 1.4;
+          showWaveBanner(`⚠️ 已击破 ${normalBossKills} 位普通首领！高阶【精英 Boss】即将破界降临！`);
+        }
       }
     } else if (e.elite) {
       const eTier = eco.seals > 0 || simTime > 240 ? 2 : 1;
@@ -3049,44 +3256,77 @@ function mountVampireVs(container, ctx) {
     const def = ENEMY_TYPES[e.t] || ENEMY_TYPES[6];
     const tier = e.bossTier || 1;
     const chosen = sk || def.skill1 || def.skill || "dash";
+    const wMult = e.isEliteBoss ? 0.85 : 1;
     e.windupType = chosen;
-    if (def.skillLabel) {
-      const isSingle = chosen === "dash" || chosen === "snipe";
-      floats.push({ x: e.x, y: e.y - e.r - 16, txt: def.skillLabel, col: isSingle ? "#fca5a5" : "#fdba74", life: 1.05, vy: -18 });
+    const skTagMap = {
+      dash_chain: "⚡二段连环突袭",
+      snipe_fan: "🩸三线死光狙击",
+      multi_nova: "☄️三点连环震爆",
+      spiral_ring: "🌀双波螺旋弹幕"
+    };
+    const labelTxt = e.isEliteBoss ? (skTagMap[chosen] || def.skillLabel) : def.skillLabel;
+    if (labelTxt) {
+      const isSingle = chosen === "dash" || chosen === "dash_chain" || chosen === "snipe" || chosen === "snipe_fan";
+      floats.push({ x: e.x, y: e.y - e.r - 16, txt: labelTxt, col: isSingle ? "#fca5a5" : "#fdba74", life: 1.05, vy: -18 });
     }
-    if (chosen === "dash") {
-      e.windup = 0.68;
+    if (chosen === "dash" || chosen === "dash_chain") {
+      e.windup = (chosen === "dash_chain" ? 0.50 : 0.68) * wMult;
       e.windupTarget = { x: target.x, y: target.y };
-      if (bossTelegraphs.length < 16) bossTelegraphs.push({ kind: "line", x: e.x, y: e.y, tx: target.x, ty: target.y, col: "#ef4444", life: 0.68, maxLife: 0.68 });
+      if (bossTelegraphs.length < 16) bossTelegraphs.push({ kind: "line", x: e.x, y: e.y, tx: target.x, ty: target.y, col: chosen === "dash_chain" ? "#f43f5e" : "#ef4444", life: e.windup, maxLife: e.windup });
       playBossWarnSfx("single", ctx.sfx);
     } else if (chosen === "snipe") {
-      e.windup = 0.72;
+      e.windup = 0.72 * wMult;
       const sAng = Math.atan2(target.y - e.y, target.x - e.x);
       e.windupTarget = { x: target.x, y: target.y, ang: sAng };
-      if (bossTelegraphs.length < 16) bossTelegraphs.push({ kind: "snipe", x: e.x, y: e.y, tx: target.x, ty: target.y, ang: sAng, r: 440, col: "#dc2626", life: 0.72, maxLife: 0.72 });
+      if (bossTelegraphs.length < 16) bossTelegraphs.push({ kind: "snipe", x: e.x, y: e.y, tx: target.x, ty: target.y, ang: sAng, r: 440, col: "#dc2626", life: e.windup, maxLife: e.windup });
+      playBossWarnSfx("single", ctx.sfx);
+    } else if (chosen === "snipe_fan") {
+      e.windup = 0.60 * wMult;
+      const baseA = Math.atan2(target.y - e.y, target.x - e.x);
+      const fan = [-0.26, 0, 0.26];
+      e.windupTarget = { ang: baseA, fan };
+      for (const off of fan) {
+        const fa = baseA + off;
+        if (bossTelegraphs.length < 18) {
+          bossTelegraphs.push({ kind: "snipe", x: e.x, y: e.y, tx: e.x + Math.cos(fa) * 240, ty: e.y + Math.sin(fa) * 240, ang: fa, r: 460, col: "#f43f5e", life: e.windup, maxLife: e.windup });
+        }
+      }
       playBossWarnSfx("single", ctx.sfx);
     } else if (chosen === "cone") {
-      e.windup = 0.78;
+      e.windup = 0.78 * wMult;
       const cAng = Math.atan2(target.y - e.y, target.x - e.x);
       const cr = 155 + tier * 18;
       const spread = 1.22;
       e.windupTarget = { ang: cAng, r: cr, spread };
-      if (bossTelegraphs.length < 16) bossTelegraphs.push({ kind: "cone", x: e.x, y: e.y, r: cr, ang: cAng, spread, col: def.novaIce ? "#38bdf8" : "#f97316", life: 0.78, maxLife: 0.78 });
+      if (bossTelegraphs.length < 16) bossTelegraphs.push({ kind: "cone", x: e.x, y: e.y, r: cr, ang: cAng, spread, col: def.novaIce ? "#38bdf8" : "#f97316", life: e.windup, maxLife: e.windup });
       playBossWarnSfx("aoe", ctx.sfx);
-    } else if (chosen === "ring") {
-      e.windup = 0.58;
-      if (bossTelegraphs.length < 16) bossTelegraphs.push({ kind: "ring", x: e.x, y: e.y, r: e.r + 34, col: def.col || "#ef4444", life: 0.58, maxLife: 0.58 });
+    } else if (chosen === "ring" || chosen === "spiral_ring") {
+      e.windup = (chosen === "spiral_ring" ? 0.50 : 0.58) * wMult;
+      if (bossTelegraphs.length < 16) bossTelegraphs.push({ kind: "ring", x: e.x, y: e.y, r: e.r + 38, col: chosen === "spiral_ring" ? "#c084fc" : (def.col || "#ef4444"), life: e.windup, maxLife: e.windup });
       playBossWarnSfx("aoe", ctx.sfx);
     } else if (chosen === "nova") {
-      e.windup = 0.82;
+      e.windup = 0.82 * wMult;
       const nr = 96 + tier * 15;
       e.windupTarget = { x: e.x, y: e.y, r: nr };
-      if (bossTelegraphs.length < 16) bossTelegraphs.push({ kind: "nova", x: e.x, y: e.y, r: nr, col: def.novaIce ? "#38bdf8" : "#ef4444", life: 0.82, maxLife: 0.82 });
+      if (bossTelegraphs.length < 16) bossTelegraphs.push({ kind: "nova", x: e.x, y: e.y, r: nr, col: def.novaIce ? "#38bdf8" : "#ef4444", life: e.windup, maxLife: e.windup });
+      playBossWarnSfx("aoe", ctx.sfx);
+    } else if (chosen === "multi_nova") {
+      e.windup = 0.74 * wMult;
+      const nr = 86 + tier * 10;
+      const pts = [
+        { x: e.x, y: e.y, r: nr },
+        { x: target.x, y: target.y, r: nr * 0.92 },
+        { x: target.x + (target.fx || 1) * 72, y: target.y + (target.fy || 0) * 72, r: nr * 0.88 }
+      ];
+      e.windupTarget = { pts };
+      for (const pt of pts) {
+        if (bossTelegraphs.length < 18) bossTelegraphs.push({ kind: "nova", x: pt.x, y: pt.y, r: pt.r, col: "#f43f5e", life: e.windup, maxLife: e.windup });
+      }
       playBossWarnSfx("aoe", ctx.sfx);
     } else {
       e.windupType = "summon";
-      e.windup = 0.62;
-      if (bossTelegraphs.length < 16) bossTelegraphs.push({ kind: "summon", x: e.x, y: e.y, r: e.r + 38, col: "#a855f7", life: 0.62, maxLife: 0.62 });
+      e.windup = 0.62 * wMult;
+      if (bossTelegraphs.length < 16) bossTelegraphs.push({ kind: "summon", x: e.x, y: e.y, r: e.r + 38, col: "#a855f7", life: e.windup, maxLife: e.windup });
       playBossWarnSfx("aoe", ctx.sfx);
     }
     return true;
@@ -3099,6 +3339,13 @@ function mountVampireVs(container, ctx) {
     if (freezeTimer > 0) freezeTimer = Math.max(0, freezeTimer - dt);
     if (bloodHarvestTimer > 0) bloodHarvestTimer = Math.max(0, bloodHarvestTimer - dt);
     if (shakeTime > 0) shakeTime = Math.max(0, shakeTime - dt);
+    if (pendingEliteBossTimer > 0) {
+      pendingEliteBossTimer -= dt;
+      if (pendingEliteBossTimer <= 0) {
+        pendingEliteBossTimer = 0;
+        spawnEliteBoss();
+      }
+    }
     if (comboTimer > 0) {
       comboTimer -= dt;
       if (comboTimer <= 0) comboKills = 0;
@@ -3408,6 +3655,33 @@ function mountVampireVs(container, ctx) {
       if (e.boss) {
         if (e.burstShield > 0) e.burstShield = Math.max(0, e.burstShield - dt);
         if (e.burstDmg > 0) e.burstDmg = Math.max(0, e.burstDmg - e.mhp * 0.14 * dt);
+        if (e.invulnFloatCd > 0) e.invulnFloatCd = Math.max(0, e.invulnFloatCd - dt);
+        if (e.sealHitCd > 0) e.sealHitCd = Math.max(0, e.sealHitCd - dt);
+        if (e.invulnTimer > 0) e.invulnTimer = Math.max(0, e.invulnTimer - dt);
+        if (e.stunTimer > 0) e.stunTimer = Math.max(0, e.stunTimer - dt);
+        if (e.surgeTimer > 0) e.surgeTimer = Math.max(0, e.surgeTimer - dt);
+        if (e.pendingSecondRing > 0) {
+          e.pendingSecondRing -= dt;
+          if (e.pendingSecondRing <= 0) {
+            e.pendingSecondRing = 0;
+            const pSpd = 175 + (e.bossTier || 2) * 20;
+            for (let k = 0; k < 10 && enemyProjectiles.length < 62; k++) {
+              const a = (Math.PI * 2 * k) / 10 + simTime * 0.4 + Math.PI / 10;
+              enemyProjectiles.push({ x: e.x, y: e.y, vx: Math.cos(a) * pSpd, vy: Math.sin(a) * pSpd, r: 7 + (e.bossTier || 2), dmg: Math.round(e.dmg * 0.72), col: e.pendingRingCol || "#c084fc", trail: [], life: 2.8 });
+            }
+            playBossCastSfx("ring", ctx.sfx);
+          }
+        }
+        if (e.aegisTimer > 0) {
+          e.aegisTimer -= dt;
+          if (e.aegisTimer <= 0 && e.aegisHp > 0) {
+            e.aegisHp = 0;
+            e.hp = Math.min(e.mhp, e.hp + Math.round(e.mhp * 0.10));
+            bossTelegraphs.push({ kind: "pulse", x: e.x, y: e.y, r: 120, col: "#f43f5e", life: 0.36, maxLife: 0.36 });
+            floats.push({ x: e.x, y: e.y - e.r - 16, txt: "🩸 血盾吸收回血 +10%!", col: "#f43f5e", life: 1.2, vy: -22 });
+            for (const p of alivePs) if (Math.hypot(p.x - e.x, p.y - e.y) <= 125) damagePlayer(p, Math.round(e.dmg * 0.8));
+          }
+        }
       }
 
       if (Math.abs(e.kbx) > 1 || Math.abs(e.kby) > 1) {
@@ -3425,143 +3699,276 @@ function mountVampireVs(container, ctx) {
         const def = ENEMY_TYPES[e.t] || ENEMY_TYPES[0];
 
         if (e.boss) {
-          // Rage phase below threshold (default 50%, 62% with chrono_reversal)
-          if (!e.enraged && (e.bossTier || 1) >= 2 && e.hp <= e.mhp * eco.bossRageThreshold) {
-            e.enraged = true;
-            e.burstShield = Math.max(e.burstShield || 0, 1.0);
-            e.spd *= 1.20;
-            shakeTime = 0.18;
-            shakeMag = 4.5;
-            floats.push({ x: e.x, y: e.y - e.r - 12, txt: "🔥 首领狂暴护盾!", col: "#ef4444", life: 1.2, vy: -22 });
-          }
-          if (e.enraged) {
-            e.rageEmberCd -= dt;
-            if (e.rageEmberCd <= 0 && particles.length < 180) {
-              e.rageEmberCd = 0.09;
-              particles.push({ x: e.x + (Math.random() - 0.5) * e.r * 1.4, y: e.y + 4, vx: (Math.random() - 0.5) * 20, vy: -36 - Math.random() * 25, col: "#ef4444", life: 0.34 });
+          if (e.stunTimer > 0) {
+            if (frame % 12 === 0 && particles.length < 180) particles.push({ x: e.x + (Math.random() - 0.5) * e.r, y: e.y - e.r, vx: 0, vy: -18, col: "#fde047", life: 0.35 });
+          } else {
+            // Rage phase below threshold (skip for pure-progress boss)
+            if (!e.enraged && !e.isProgressBoss && (e.bossTier || 1) >= 2 && e.hp <= e.mhp * eco.bossRageThreshold) {
+              e.enraged = true;
+              e.burstShield = Math.max(e.burstShield || 0, 1.0);
+              e.spd *= 1.20;
+              shakeTime = 0.18;
+              shakeMag = 4.5;
+              floats.push({ x: e.x, y: e.y - e.r - 12, txt: "🔥 首领狂暴护盾!", col: "#ef4444", life: 1.2, vy: -22 });
             }
-          }
+            if (e.enraged) {
+              e.rageEmberCd -= dt;
+              if (e.rageEmberCd <= 0 && particles.length < 180) {
+                e.rageEmberCd = 0.09;
+                particles.push({ x: e.x + (Math.random() - 0.5) * e.r * 1.4, y: e.y + 4, vx: (Math.random() - 0.5) * 20, vy: -36 - Math.random() * 25, col: "#ef4444", life: 0.34 });
+              }
+            }
 
-          if (e.dashTrail && e.dashTrail.length) {
-            for (let ti = e.dashTrail.length - 1; ti >= 0; ti--) {
-              e.dashTrail[ti].life -= dt;
-              if (e.dashTrail[ti].life <= 0) e.dashTrail.splice(ti, 1);
+            // 5 Elite Boss Trait State Machines
+            if (e.isEliteBoss && !e.isBossClone && e.spawnAnim <= 0) {
+              const tr = e.eliteTrait;
+              if (tr === "phase_invuln") {
+                if (e.invulnTimer <= 0) {
+                  e.traitCd -= dt;
+                  if (e.traitCd <= 0) {
+                    e.invulnTimer = 2.3;
+                    e.traitCd = 8.4;
+                    const ba = rng() * Math.PI * 2;
+                    e.x = target.x + Math.cos(ba) * 180;
+                    e.y = target.y + Math.sin(ba) * 180;
+                    if (mDef.boundedY) e.y = clamp(e.y, -LIB_HALF_H + 22, LIB_HALF_H - 22);
+                    bossTelegraphs.push({ kind: "pulse", x: e.x, y: e.y, r: e.r + 36, col: "#38bdf8", life: 0.35, maxLife: 0.35 });
+                    floats.push({ x: e.x, y: e.y - e.r - 18, txt: "🛡️ 虚空相位·短暂无敌!", col: "#7dd3fc", life: 1.4, vy: -20 });
+                    playVsTone(980, 0.14, "sine", 0.06, 1480, ctx.sfx);
+                    if (e.windup <= 0 && e.dashTimer <= 0) startBossSkillTelegraph(e, "snipe_fan", target);
+                  }
+                }
+              } else if (tr === "progress_seal") {
+                e.sealNodeCd -= dt;
+                if (e.sealNodeCd <= 0) {
+                  e.sealNodeCd = 3.6;
+                  const existingNodes = pickups.filter((pk) => pk.kind === "seal_node").length;
+                  if (existingNodes < 3 && pickups.length < 235) {
+                    const na = rng() * Math.PI * 2;
+                    const nd = 140 + rng() * 85;
+                    let nx = target.x + Math.cos(na) * nd;
+                    let ny = target.y + Math.sin(na) * nd;
+                    if (mDef.boundedY) ny = clamp(ny, -LIB_HALF_H + 26, LIB_HALF_H - 26);
+                    pickups.push({ kind: "seal_node", x: nx, y: ny, val: 16, mag: false });
+                    bossTelegraphs.push({ kind: "pulse", x: nx, y: ny, r: 28, col: "#c084fc", life: 0.3, maxLife: 0.3 });
+                  }
+                }
+              } else if (tr === "blood_aegis") {
+                if (e.aegisHp <= 0) {
+                  e.traitCd -= dt;
+                  if (e.traitCd <= 0) {
+                    e.aegisMax = Math.round(e.mhp * 0.22);
+                    e.aegisHp = e.aegisMax;
+                    e.aegisTimer = 4.8;
+                    e.traitCd = 9.5;
+                    bossTelegraphs.push({ kind: "ring", x: e.x, y: e.y, r: e.r + 36, col: "#fb7185", life: 0.45, maxLife: 0.45 });
+                    floats.push({ x: e.x, y: e.y - e.r - 18, txt: "🩸 吸能血盾展开!", col: "#fb7185", life: 1.25, vy: -20 });
+                  }
+                }
+              } else if (tr === "time_surge") {
+                if (e.surgeTimer > 0) {
+                  for (const pl of alivePs) {
+                    if (Math.hypot(pl.x - e.x, pl.y - e.y) <= 165) pl.slowTimer = Math.max(pl.slowTimer || 0, 0.28);
+                  }
+                  if (frame % 3 === 0 && particles.length < 180) {
+                    particles.push({ x: e.x, y: e.y, vx: 0, vy: 0, col: "#fbbf24", life: 0.25 });
+                  }
+                } else {
+                  e.traitCd -= dt;
+                  if (e.traitCd <= 0) {
+                    e.surgeTimer = 3.2;
+                    e.traitCd = 8.4;
+                    floats.push({ x: e.x, y: e.y - e.r - 18, txt: "⏱️ 极速时间域开启!", col: "#fde047", life: 1.25, vy: -20 });
+                    if (e.windup <= 0 && e.dashTimer <= 0) startBossSkillTelegraph(e, "dash_chain", target);
+                  }
+                }
+              } else if (tr === "mirror_clone") {
+                if ((e.cloneStage === 0 && e.hp <= e.mhp * 0.68) || (e.cloneStage === 1 && e.hp <= e.mhp * 0.34)) {
+                  e.cloneStage++;
+                  floats.push({ x: e.x, y: e.y - e.r - 18, txt: "🪞 血镜幻影分裂!", col: "#e879f9", life: 1.4, vy: -20 });
+                  for (let ci = 0; ci < 2 && enemies.length < 195; ci++) {
+                    const ca = (ci === 0 ? 1 : -1) * 1.4 + rng() * 0.5;
+                    let cy = target.y + Math.sin(ca) * 170;
+                    if (mDef.boundedY) cy = clamp(cy, -LIB_HALF_H + 22, LIB_HALF_H - 22);
+                    enemies.push({
+                      id: nextEnemyId++, t: e.t, x: target.x + Math.cos(ca) * 170, y: cy,
+                      r: Math.max(18, e.r - 2), hp: Math.round(e.mhp * 0.16), mhp: Math.round(e.mhp * 0.16),
+                      spd: e.spd * 1.12, dmg: Math.round(e.dmg * 0.65), xp: 15, score: 250,
+                      elite: true, boss: true, bossTier: e.bossTier, isEliteBoss: false, isBossClone: true, parentId: e.id,
+                      flash: 0, hitSquash: 0, kbx: 0, kby: 0, spawnAnim: 0.4, burstDmg: 0, burstShield: 0,
+                      skillCd: 2.2 + ci * 0.6, windup: 0, windupType: "", windupTarget: null, dashTimer: 0, dashVx: 0, dashVy: 0, enraged: false, rageEmberCd: 0
+                    });
+                  }
+                }
+              }
             }
-          }
 
-          if (e.dashTimer > 0) {
-            e.dashTimer -= dt;
-            e.x += e.dashVx * dt;
-            e.y += e.dashVy * dt;
-            if (frame % 2 === 0) {
-              if (!e.dashTrail) e.dashTrail = [];
-              e.dashTrail.push({ x: e.x, y: e.y, life: 0.24 });
-              if (e.dashTrail.length > 6) e.dashTrail.shift();
-              if (particles.length < 180) particles.push({ x: e.x, y: e.y, vx: 0, vy: 0, col: def.col || "#ef4444", life: 0.22 });
+            if (e.dashTrail && e.dashTrail.length) {
+              for (let ti = e.dashTrail.length - 1; ti >= 0; ti--) {
+                e.dashTrail[ti].life -= dt;
+                if (e.dashTrail[ti].life <= 0) e.dashTrail.splice(ti, 1);
+              }
             }
-          } else if (e.windup > 0) {
-            e.windup -= dt;
-            if (e.windup <= 0) {
-              const tier = e.bossTier || 1;
-              if (e.windupType === "dash") {
-                const wt = e.windupTarget || target;
-                const ang = Math.atan2(wt.y - e.y, wt.x - e.x);
-                const dSpd = 285 + tier * 36 + (e.enraged ? 45 : 0);
-                e.dashVx = Math.cos(ang) * dSpd;
-                e.dashVy = Math.sin(ang) * dSpd;
-                e.dashTimer = 0.42;
+
+            if (e.dashTimer > 0) {
+              e.dashTimer -= dt;
+              e.x += e.dashVx * dt;
+              e.y += e.dashVy * dt;
+              if (frame % 2 === 0) {
+                if (!e.dashTrail) e.dashTrail = [];
+                e.dashTrail.push({ x: e.x, y: e.y, life: 0.24 });
+                if (e.dashTrail.length > 6) e.dashTrail.shift();
+                if (particles.length < 180) particles.push({ x: e.x, y: e.y, vx: 0, vy: 0, col: def.col || "#ef4444", life: 0.22 });
+              }
+              if (e.dashTimer <= 0 && e.dashChainLeft > 0) {
+                e.dashChainLeft--;
+                const ang2 = Math.atan2(target.y - e.y, target.x - e.x);
+                const dSpd2 = 340 + (e.bossTier || 2) * 34 + (e.surgeTimer > 0 ? 70 : 0);
+                e.dashVx = Math.cos(ang2) * dSpd2;
+                e.dashVy = Math.sin(ang2) * dSpd2;
+                e.dashTimer = 0.36;
+                bossTelegraphs.push({ kind: "line", x: e.x, y: e.y, tx: target.x, ty: target.y, col: "#fbbf24", life: 0.22, maxLife: 0.22 });
                 playBossCastSfx("dash", ctx.sfx);
-              } else if (e.windupType === "snipe") {
-                const wt = e.windupTarget || target;
-                const ang = wt.ang !== undefined ? wt.ang : Math.atan2(wt.y - e.y, wt.x - e.x);
-                const sSpd = 420 + tier * 24 + (e.enraged ? 40 : 0);
-                if (enemyProjectiles.length < 62) {
-                  enemyProjectiles.push({
-                    x: e.x + Math.cos(ang) * (e.r * 0.6), y: e.y + Math.sin(ang) * (e.r * 0.6),
-                    vx: Math.cos(ang) * sSpd, vy: Math.sin(ang) * sSpd,
-                    r: 8 + Math.min(4, tier), dmg: Math.round(e.dmg * 1.15), col: "#dc2626",
-                    isSnipe: true, trail: [], life: 1.9
-                  });
-                }
-                pushSkillFlash({ kind: "cast_blade", x: e.x + Math.cos(ang) * e.r, y: e.y + Math.sin(ang) * e.r, r: 22, col: "#dc2626", ang, life: 0.20, maxLife: 0.20 });
-                playBossCastSfx("snipe", ctx.sfx);
-              } else if (e.windupType === "cone") {
-                const wt = e.windupTarget || { ang: Math.atan2(target.y - e.y, target.x - e.x), r: 155 + tier * 18, spread: 1.22 };
-                const waveCol = def.novaIce ? "#38bdf8" : "#f97316";
-                bossTelegraphs.push({ kind: "cone_wave", x: e.x, y: e.y, r: wt.r, ang: wt.ang, spread: wt.spread, col: waveCol, life: 0.34, maxLife: 0.34 });
-                for (let k = -2; k <= 2 && enemyProjectiles.length < 60; k++) {
-                  const ea = wt.ang + k * (wt.spread * 0.21);
-                  const eSpd = 145 + tier * 14;
-                  enemyProjectiles.push({
-                    x: e.x + Math.cos(ea) * (e.r * 0.7), y: e.y + Math.sin(ea) * (e.r * 0.7),
-                    vx: Math.cos(ea) * eSpd, vy: Math.sin(ea) * eSpd,
-                    r: 5 + Math.min(3, tier), dmg: Math.round(e.dmg * 0.58), col: waveCol, trail: [], life: 1.05
-                  });
-                }
-                for (const p of alivePs) {
-                  const pd = Math.hypot(p.x - e.x, p.y - e.y);
-                  if (pd <= wt.r + 10) {
-                    const pa = Math.atan2(p.y - e.y, p.x - e.x);
-                    const diff = Math.abs(Math.atan2(Math.sin(pa - wt.ang), Math.cos(pa - wt.ang)));
-                    if (diff <= wt.spread * 0.52) {
-                      if (def.novaIce) p.slowTimer = Math.max(p.slowTimer || 0, 1.4);
-                      if (damagePlayer(p, Math.round(e.dmg * 0.88))) return;
+              }
+            } else if (e.windup > 0) {
+              e.windup -= dt;
+              if (e.windup <= 0) {
+                const tier = e.bossTier || 1;
+                if (e.windupType === "dash" || e.windupType === "dash_chain") {
+                  const wt = e.windupTarget || target;
+                  const ang = Math.atan2(wt.y - e.y, wt.x - e.x);
+                  const dSpd = (e.windupType === "dash_chain" ? 325 : 285) + tier * 36 + (e.enraged ? 45 : 0) + (e.surgeTimer > 0 ? 60 : 0);
+                  e.dashVx = Math.cos(ang) * dSpd;
+                  e.dashVy = Math.sin(ang) * dSpd;
+                  e.dashTimer = e.windupType === "dash_chain" ? 0.34 : 0.42;
+                  if (e.windupType === "dash_chain") e.dashChainLeft = 1;
+                  playBossCastSfx("dash", ctx.sfx);
+                } else if (e.windupType === "snipe" || e.windupType === "snipe_fan") {
+                  const wt = e.windupTarget || target;
+                  const baseAng = wt.ang !== undefined ? wt.ang : Math.atan2(wt.y - e.y, wt.x - e.x);
+                  const offsets = e.windupType === "snipe_fan" ? (wt.fan || [-0.26, 0, 0.26]) : [0];
+                  const sSpd = (e.isEliteBoss ? 465 : 420) + tier * 24 + (e.enraged ? 40 : 0);
+                  for (const off of offsets) {
+                    const ang = baseAng + off;
+                    if (enemyProjectiles.length < 64) {
+                      enemyProjectiles.push({
+                        x: e.x + Math.cos(ang) * (e.r * 0.6), y: e.y + Math.sin(ang) * (e.r * 0.6),
+                        vx: Math.cos(ang) * sSpd, vy: Math.sin(ang) * sSpd,
+                        r: 8 + Math.min(4, tier), dmg: Math.round(e.dmg * 1.15), col: e.isEliteBoss ? "#f43f5e" : "#dc2626",
+                        isSnipe: true, trail: [], life: 2.0
+                      });
                     }
                   }
-                }
-                playBossCastSfx("cone", ctx.sfx);
-              } else if (e.windupType === "ring") {
-                const count = 6 + tier * 2 + (e.enraged ? 2 : 0);
-                const pSpd = 150 + tier * 22;
-                for (let k = 0; k < count && enemyProjectiles.length < 60; k++) {
-                  const a = (Math.PI * 2 * k) / count + simTime * 0.4;
-                  enemyProjectiles.push({
-                    x: e.x, y: e.y, vx: Math.cos(a) * pSpd, vy: Math.sin(a) * pSpd,
-                    r: 6 + tier, dmg: Math.round(e.dmg * 0.72), col: def.col || "#ef4444", trail: [], life: 2.8
-                  });
-                }
-                playBossCastSfx("ring", ctx.sfx);
-              } else if (e.windupType === "nova") {
-                const wt = e.windupTarget || { x: e.x, y: e.y, r: 96 + tier * 14 };
-                bossTelegraphs.push({ kind: "pulse", x: wt.x, y: wt.y, r: wt.r, col: def.novaIce ? "#38bdf8" : "#ef4444", life: 0.34, maxLife: 0.34 });
-                spawnBurstParticles(wt.x, wt.y, def.novaIce ? "#67e8f9" : "#f97316", 14);
-                for (const p of alivePs) {
-                  if (Math.hypot(p.x - wt.x, p.y - wt.y) <= wt.r + 8) {
-                    if (def.novaIce) p.slowTimer = Math.max(p.slowTimer || 0, 1.5);
-                    if (damagePlayer(p, Math.round(e.dmg * 0.85))) return;
+                  pushSkillFlash({ kind: "cast_blade", x: e.x + Math.cos(baseAng) * e.r, y: e.y + Math.sin(baseAng) * e.r, r: 22, col: "#dc2626", ang: baseAng, life: 0.20, maxLife: 0.20 });
+                  playBossCastSfx("snipe", ctx.sfx);
+                } else if (e.windupType === "cone") {
+                  const wt = e.windupTarget || { ang: Math.atan2(target.y - e.y, target.x - e.x), r: 155 + tier * 18, spread: 1.22 };
+                  const waveCol = def.novaIce ? "#38bdf8" : "#f97316";
+                  bossTelegraphs.push({ kind: "cone_wave", x: e.x, y: e.y, r: wt.r, ang: wt.ang, spread: wt.spread, col: waveCol, life: 0.34, maxLife: 0.34 });
+                  for (let k = -2; k <= 2 && enemyProjectiles.length < 60; k++) {
+                    const ea = wt.ang + k * (wt.spread * 0.21);
+                    const eSpd = 145 + tier * 14;
+                    enemyProjectiles.push({
+                      x: e.x + Math.cos(ea) * (e.r * 0.7), y: e.y + Math.sin(ea) * (e.r * 0.7),
+                      vx: Math.cos(ea) * eSpd, vy: Math.sin(ea) * eSpd,
+                      r: 5 + Math.min(3, tier), dmg: Math.round(e.dmg * 0.58), col: waveCol, trail: [], life: 1.05
+                    });
                   }
+                  for (const p of alivePs) {
+                    const pd = Math.hypot(p.x - e.x, p.y - e.y);
+                    if (pd <= wt.r + 10) {
+                      const pa = Math.atan2(p.y - e.y, p.x - e.x);
+                      const diff = Math.abs(Math.atan2(Math.sin(pa - wt.ang), Math.cos(pa - wt.ang)));
+                      if (diff <= wt.spread * 0.52) {
+                        if (def.novaIce) p.slowTimer = Math.max(p.slowTimer || 0, 1.4);
+                        if (damagePlayer(p, Math.round(e.dmg * 0.88))) return;
+                      }
+                    }
+                  }
+                  playBossCastSfx("cone", ctx.sfx);
+                } else if (e.windupType === "ring" || e.windupType === "spiral_ring") {
+                  const isSp = e.windupType === "spiral_ring";
+                  const count = isSp ? 10 : (6 + tier * 2 + (e.enraged ? 2 : 0));
+                  const pSpd = (isSp ? 175 : 150) + tier * 22;
+                  for (let k = 0; k < count && enemyProjectiles.length < 62; k++) {
+                    const a = (Math.PI * 2 * k) / count + simTime * 0.4;
+                    enemyProjectiles.push({
+                      x: e.x, y: e.y, vx: Math.cos(a) * pSpd, vy: Math.sin(a) * pSpd,
+                      r: 6 + tier, dmg: Math.round(e.dmg * 0.72), col: isSp ? "#c084fc" : (def.col || "#ef4444"), trail: [], life: 2.8
+                    });
+                  }
+                  if (isSp) { e.pendingSecondRing = 0.28; e.pendingRingCol = "#c084fc"; }
+                  playBossCastSfx("ring", ctx.sfx);
+                } else if (e.windupType === "nova" || e.windupType === "multi_nova") {
+                  const pts = e.windupType === "multi_nova"
+                    ? (e.windupTarget?.pts || [{ x: e.x, y: e.y, r: 90 }])
+                    : [e.windupTarget || { x: e.x, y: e.y, r: 96 + tier * 14 }];
+                  for (const wt of pts) {
+                    bossTelegraphs.push({ kind: "pulse", x: wt.x, y: wt.y, r: wt.r, col: e.windupType === "multi_nova" ? "#f43f5e" : (def.novaIce ? "#38bdf8" : "#ef4444"), life: 0.34, maxLife: 0.34 });
+                    spawnBurstParticles(wt.x, wt.y, def.novaIce ? "#67e8f9" : "#f97316", 10);
+                    for (const p of alivePs) {
+                      if (Math.hypot(p.x - wt.x, p.y - wt.y) <= wt.r + 8) {
+                        if (def.novaIce) p.slowTimer = Math.max(p.slowTimer || 0, 1.5);
+                        if (damagePlayer(p, Math.round(e.dmg * 0.85))) return;
+                      }
+                    }
+                  }
+                  playBossCastSfx("nova", ctx.sfx);
+                } else if (e.windupType === "summon") {
+                  const gType = clamp(tier + 1, 0, 5);
+                  const cnt = 3 + tier;
+                  for (let k = 0; k < cnt && enemies.length < 185; k++) {
+                    const a = (Math.PI * 2 * k) / cnt;
+                    spawnEnemyNear(gType, a, 125 + Math.random() * 35, tier >= 3 && k === 0);
+                  }
+                  bossTelegraphs.push({ kind: "summon_pillar", x: e.x, y: e.y, r: e.r + 36, col: "#a855f7", life: 0.48, maxLife: 0.48 });
+                  floats.push({ x: e.x, y: e.y - e.r - 10, txt: "📯 召唤护卫!", col: "#c084fc", life: 1.0, vy: -20 });
+                  playBossCastSfx("summon", ctx.sfx);
                 }
-                playBossCastSfx("nova", ctx.sfx);
-              } else if (e.windupType === "summon") {
-                const gType = clamp(tier + 1, 0, 5);
-                const cnt = 3 + tier;
-                for (let k = 0; k < cnt && enemies.length < 185; k++) {
-                  const a = (Math.PI * 2 * k) / cnt;
-                  spawnEnemyNear(gType, a, 125 + Math.random() * 35, tier >= 3 && k === 0);
+                e.windupType = "";
+                e.windupTarget = null;
+              }
+            } else {
+              const spdBoost = e.surgeTimer > 0 ? 1.75 : 1;
+              if (e.isEliteBoss && !e.isBossClone) {
+                const angToP = Math.atan2(target.y - e.y, target.x - e.x);
+                const strafeAngle = angToP + Math.PI * 0.5 * (e.strafeSign || 1);
+                const strafeMix = 0.55 + 0.3 * Math.sin(simTime * 2.4 + e.id);
+                e.x += (Math.cos(angToP) + Math.cos(strafeAngle) * strafeMix) * e.spd * spdBoost * dt * 0.82;
+                e.y += (Math.sin(angToP) + Math.sin(strafeAngle) * strafeMix) * e.spd * spdBoost * dt * 0.82;
+                e.blinkCd -= dt;
+                if (e.blinkCd <= 0 && d > 185 && e.spawnAnim <= 0) {
+                  e.blinkCd = 4.6;
+                  const flkA = angToP + Math.PI + (rng() - 0.5) * 1.4;
+                  spawnBurstParticles(e.x, e.y, "#f43f5e", 10);
+                  e.x = target.x + Math.cos(flkA) * 155;
+                  e.y = target.y + Math.sin(flkA) * 155;
+                  if (mDef.boundedY) e.y = clamp(e.y, -LIB_HALF_H + 22, LIB_HALF_H - 22);
+                  bossTelegraphs.push({ kind: "pulse", x: e.x, y: e.y, r: e.r + 22, col: "#f43f5e", life: 0.24, maxLife: 0.24 });
                 }
-                bossTelegraphs.push({ kind: "summon_pillar", x: e.x, y: e.y, r: e.r + 36, col: "#a855f7", life: 0.48, maxLife: 0.48 });
-                floats.push({ x: e.x, y: e.y - e.r - 10, txt: "📯 召唤护卫!", col: "#c084fc", life: 1.0, vy: -20 });
-                playBossCastSfx("summon", ctx.sfx);
+              } else {
+                e.x += ((target.x - e.x) / d) * e.spd * spdBoost * dt;
+                e.y += ((target.y - e.y) / d) * e.spd * spdBoost * dt;
               }
-              e.windupType = "";
-              e.windupTarget = null;
-            }
-          } else {
-            e.x += ((target.x - e.x) / d) * e.spd * dt;
-            e.y += ((target.y - e.y) / d) * e.spd * dt;
-            e.skillCd -= dt * (e.enraged ? 1.38 : 1);
-            if (e.skillCd <= 0 && d < 400 && e.spawnAnim <= 0) {
-              e.skillCd = (def.skillCd || 3.6) * (e.enraged ? 0.72 : 1) * eco.bossCdMult;
-              let sk = def.skill || "dash";
-              if (!e.usedSkill1 && def.skill1) {
-                e.usedSkill1 = true;
-                sk = def.skill1;
-              } else if (def.skill === "hybrid") {
-                const pool = ["dash", "snipe", "cone", "nova", "ring", "summon"];
-                sk = pool[(e.skillCycle || 0) % pool.length];
-                e.skillCycle = (e.skillCycle || 0) + 1;
+              e.skillCd -= dt * (e.enraged ? 1.38 : 1) * (e.isEliteBoss ? 1.25 : 1);
+              if (e.skillCd <= 0 && d < 430 && e.spawnAnim <= 0) {
+                e.skillCd = (def.skillCd || 3.6) * (e.enraged ? 0.72 : 1) * (e.isEliteBoss ? 0.76 : 1) * eco.bossCdMult;
+                let sk = def.skill || "dash";
+                if (e.isEliteBoss) {
+                  const tDef = ELITE_BOSS_TRAITS.find((x) => x.id === e.eliteTrait);
+                  const ePool = tDef?.skillPool || ["dash_chain", "snipe_fan", "multi_nova", "spiral_ring"];
+                  sk = ePool[(e.skillCycle || 0) % ePool.length];
+                  e.skillCycle = (e.skillCycle || 0) + 1;
+                } else if (!e.usedSkill1 && def.skill1) {
+                  e.usedSkill1 = true;
+                  sk = def.skill1;
+                } else if (def.skill === "hybrid") {
+                  const pool = ["dash", "snipe", "cone", "nova", "ring", "summon"];
+                  sk = pool[(e.skillCycle || 0) % pool.length];
+                  e.skillCycle = (e.skillCycle || 0) + 1;
+                }
+                startBossSkillTelegraph(e, sk, target);
               }
-              startBossSkillTelegraph(e, sk, target);
             }
           }
         } else {
@@ -3654,6 +4061,27 @@ function mountVampireVs(container, ctx) {
           shakeTime = 0.25; shakeMag = 6;
           floats.push({ x: nearest.x, y: nearest.y - 22, txt: `📿 圣光清屏 (${cleared})`, col: "#fef08a", life: 1.2, vy: -20 });
           playVsTone(1046, 0.22, "triangle", 0.09, 523, ctx.sfx);
+        } else if (pk.kind === "seal_node") {
+          let hitSeal = false;
+          for (let bi = enemies.length - 1; bi >= 0; bi--) {
+            const b = enemies[bi];
+            if (!b.isProgressBoss) continue;
+            hitSeal = true;
+            const addP = Number(pk.val) || 16;
+            b.sealProgress = Math.min(100, (b.sealProgress || 0) + addP);
+            b.flash = 0.16;
+            bossTelegraphs.push({ kind: "pulse", x: b.x, y: b.y, r: b.r + 34, col: "#c084fc", life: 0.34, maxLife: 0.34 });
+            if (b.sealProgress >= 100) {
+              b.hp = 0;
+              killEnemy(b, nearest, null);
+              enemies.splice(bi, 1);
+            }
+          }
+          nearest.hp = Math.min(nearest.maxHp, nearest.hp + 12);
+          nearest.pulse = 0.24;
+          bossTelegraphs.push({ kind: "pulse", x: pk.x, y: pk.y, r: 78, col: "#fde047", life: 0.32, maxLife: 0.32 });
+          floats.push({ x: pk.x, y: pk.y - 18, txt: hitSeal ? "⚡ 破印晶核 +16%!" : "⚡ 能量充盈 +12❤️", col: "#e879f9", life: 1.1, vy: -22 });
+          playVsTone(880, 0.14, "triangle", 0.08, 1320, ctx.sfx);
         } else if (pk.kind === "chest") {
           triggerChestHost(nearest.slot, null, pk.val || 1);
           return;
@@ -3711,7 +4139,13 @@ function mountVampireVs(container, ctx) {
     const nearEnemies = [...enemies]
       .sort((a, b) => Math.hypot(a.x - focusP.x, a.y - focusP.y) - Math.hypot(b.x - focusP.x, b.y - focusP.y))
       .slice(0, 68)
-      .map((e) => [e.id, e.t, Math.round(e.x), Math.round(e.y), Math.round(e.hp), Math.round(e.mhp), e.elite ? 1 : 0, e.flash > 0 ? 1 : 0, e.enraged ? 1 : 0, e.windup > 0 ? 1 : 0]);
+      .map((e) => [
+        e.id, e.t, Math.round(e.x), Math.round(e.y), Math.round(e.hp), Math.round(e.mhp),
+        e.elite ? 1 : 0, e.flash > 0 ? 1 : 0, e.enraged ? 1 : 0, e.windup > 0 ? 1 : 0,
+        e.isEliteBoss ? 1 : 0, e.invulnTimer > 0 ? Number(e.invulnTimer.toFixed(1)) : 0,
+        e.isProgressBoss ? 1 : 0, Math.round(e.sealProgress || 0), Math.round(e.aegisHp || 0),
+        e.isBossClone ? 1 : 0, e.eliteTrait || "", e.surgeTimer > 0 ? 1 : 0
+      ]);
     const nearPickups = pickups.slice(0, 52).map((pk) => [PICKUP_KINDS.indexOf(pk.kind), Math.round(pk.x), Math.round(pk.y), pk.val]);
     const nearProj = projectiles.slice(0, 42).map((pr) => [pr.kind, Math.round(pr.x), Math.round(pr.y), Math.round(pr.vx), Math.round(pr.vy), Math.round(pr.r)]);
     const nearZones = holyZones.slice(0, 12).map((z) => [Math.round(z.x), Math.round(z.y), Math.round(z.r), z.evo ? 1 : 0]);
@@ -3996,10 +4430,27 @@ function mountVampireVs(container, ctx) {
       }
     }
 
-    // 4. Pickups (Tiered Chest Halo)
+    // 4. Pickups (Tiered Chest Halo & Seal Nodes)
     for (const pk of pickups) {
       const sx = toSX(pk.x), sy = toSY(pk.y);
       if (sx < -26 || sx > W + 26 || sy < -26 || sy > H + 26) continue;
+      if (pk.kind === "seal_node") {
+        const pulse = 12 + Math.sin(frame * 0.25 + pk.x) * 3;
+        g.save();
+        g.fillStyle = "rgba(192, 132, 252, 0.28)";
+        g.beginPath(); g.arc(sx, sy, pulse + 4, 0, Math.PI * 2); g.fill();
+        g.strokeStyle = "#fde047";
+        g.lineWidth = 2;
+        g.beginPath(); g.arc(sx, sy, pulse, 0, Math.PI * 2); g.stroke();
+        g.translate(sx, sy);
+        g.rotate(simTime * 3);
+        g.fillStyle = "#d8b4fe";
+        g.fillRect(-6, -6, 12, 12);
+        g.fillStyle = "#fef08a";
+        g.fillRect(-3, -3, 6, 6);
+        g.restore();
+        continue;
+      }
       const pkSp = useAtlas ? VS_ATLAS.sprites[pk.kind] : null;
       if (pkSp) {
         if (pk.kind === "chest") {
@@ -4298,13 +4749,30 @@ function mountVampireVs(container, ctx) {
 
         if (e.boss || e.elite) {
           const pulse = 1 + Math.sin(simTime * (e.enraged ? 9 : 5) + e.id) * 0.08;
-          const tCol = e.enraged ? "rgba(239, 68, 68, 0.88)" : e.bossTier >= 4 ? "rgba(251, 191, 36, 0.84)" : e.bossTier === 3 ? "rgba(244, 63, 94, 0.78)" : e.bossTier === 2 ? "rgba(192, 132, 252, 0.74)" : "rgba(245, 158, 11, 0.65)";
+          const traitCol = e.eliteTrait ? (ELITE_BOSS_TRAITS.find((x) => x.id === e.eliteTrait)?.col || "#f43f5e") : "";
+          const tCol = e.isEliteBoss ? (traitCol || "rgba(244, 63, 94, 0.92)") : e.enraged ? "rgba(239, 68, 68, 0.88)" : e.bossTier >= 4 ? "rgba(251, 191, 36, 0.84)" : e.bossTier === 3 ? "rgba(244, 63, 94, 0.78)" : e.bossTier === 2 ? "rgba(192, 132, 252, 0.74)" : "rgba(245, 158, 11, 0.65)";
           g.save();
           g.beginPath();
           g.arc(sx, sy, (half + 4) * pulse, 0, Math.PI * 2);
           g.strokeStyle = tCol;
-          g.lineWidth = e.enraged ? 3 : e.boss ? 2.4 : 1.7;
+          g.lineWidth = e.isEliteBoss ? 3.2 : e.enraged ? 3 : e.boss ? 2.4 : 1.7;
           g.stroke();
+          if (e.isEliteBoss) {
+            g.setLineDash([6, 4]);
+            g.beginPath();
+            g.arc(sx, sy, half + 10, simTime * 2, simTime * 2 + Math.PI * 2);
+            g.strokeStyle = "#fde047";
+            g.lineWidth = 1.6;
+            g.stroke();
+            g.setLineDash([]);
+          }
+          if (e.surgeTimer > 0) {
+            g.beginPath();
+            g.arc(sx, sy, half + 15 + Math.sin(frame * 0.4) * 2, 0, Math.PI * 2);
+            g.strokeStyle = "rgba(251, 191, 36, 0.78)";
+            g.lineWidth = 2;
+            g.stroke();
+          }
           g.restore();
         }
 
@@ -4314,11 +4782,42 @@ function mountVampireVs(container, ctx) {
 
         const drawImg = e.flash > 0 ? (VS_ATLAS.white[`enemy_${e.t}`] || eSp) : eSp;
         g.save();
+        if (e.isBossClone) g.globalAlpha = 0.60;
         g.translate(sx + jx, sy - hop + jy);
         if (tilt) g.rotate(tilt);
         g.scale((flip ? -1 : 1) * sxMod * spScale, syMod * spScale);
         g.drawImage(drawImg, -half, -half, sz, sz);
         g.restore();
+
+        if (e.invulnTimer > 0) {
+          const hr = half + 9;
+          g.save();
+          g.translate(sx, sy - hop);
+          g.rotate(simTime * 2.2);
+          g.fillStyle = "rgba(56, 189, 248, 0.24)";
+          g.strokeStyle = "#e0f2fe";
+          g.lineWidth = 2.2;
+          g.beginPath();
+          for (let hi = 0; hi < 6; hi++) {
+            const ha = (Math.PI * 2 * hi) / 6;
+            if (hi === 0) g.moveTo(Math.cos(ha) * hr, Math.sin(ha) * hr);
+            else g.lineTo(Math.cos(ha) * hr, Math.sin(ha) * hr);
+          }
+          g.closePath();
+          g.fill();
+          g.stroke();
+          g.restore();
+        } else if (e.aegisHp > 0) {
+          g.save();
+          g.beginPath();
+          g.arc(sx, sy - hop, half + 7, 0, Math.PI * 2);
+          g.fillStyle = "rgba(244, 63, 94, 0.20)";
+          g.fill();
+          g.strokeStyle = "#fb7185";
+          g.lineWidth = 2.2;
+          g.stroke();
+          g.restore();
+        }
 
         if (motion === "caster" && e.flash <= 0) {
           g.fillStyle = def.col || "#c084fc";
@@ -4340,11 +4839,22 @@ function mountVampireVs(container, ctx) {
           g.restore();
         }
 
-        if (e.elite || e.hp < e.mhp) {
-          const bw = e.boss ? 46 : 24;
-          g.fillStyle = "#09090b"; g.fillRect(sx - bw / 2, sy - half - 7, bw, 4);
-          g.fillStyle = e.enraged ? "#ef4444" : e.boss ? "#fde047" : "#ef4444";
-          g.fillRect(sx - bw / 2, sy - half - 7, Math.max(1, (e.hp / e.mhp) * bw), 4);
+        if (e.elite || e.hp < e.mhp || e.isProgressBoss) {
+          const bw = e.isEliteBoss ? 54 : e.boss ? 46 : 24;
+          if (e.isProgressBoss) {
+            g.fillStyle = "#1e1b4b"; g.fillRect(sx - bw / 2, sy - half - 9, bw, 5);
+            g.fillStyle = "#c084fc";
+            g.fillRect(sx - bw / 2, sy - half - 9, clamp((e.sealProgress || 0) / 100, 0, 1) * bw, 5);
+            g.strokeStyle = "#fde047"; g.lineWidth = 1; g.strokeRect(sx - bw / 2, sy - half - 9, bw, 5);
+          } else {
+            g.fillStyle = "#09090b"; g.fillRect(sx - bw / 2, sy - half - 7, bw, 4);
+            g.fillStyle = e.invulnTimer > 0 ? "#38bdf8" : e.enraged ? "#ef4444" : e.isEliteBoss ? "#f43f5e" : e.boss ? "#fde047" : "#ef4444";
+            g.fillRect(sx - bw / 2, sy - half - 7, Math.max(1, (e.hp / e.mhp) * bw), 4);
+            if (e.aegisHp > 0 && e.aegisMax > 0) {
+              g.fillStyle = "#fb7185";
+              g.fillRect(sx - bw / 2, sy - half - 11, clamp(e.aegisHp / e.aegisMax, 0, 1) * bw, 3);
+            }
+          }
         }
       } else {
         const eFrame = (animIdx + (e.id & 1)) & 1;
@@ -4362,11 +4872,17 @@ function mountVampireVs(container, ctx) {
             g.fillRect(sx - Math.floor(dw / 2), sy - Math.floor(dh / 2), dw, dh);
           }
         }
-        if (e.elite || e.hp < e.mhp) {
+        if (e.elite || e.hp < e.mhp || e.isProgressBoss) {
           const bw = e.boss ? 44 : 22;
-          g.fillStyle = "#09090b"; g.fillRect(sx - bw / 2, sy - Math.floor(dh / 2) - 6, bw, 4);
-          g.fillStyle = e.boss ? "#fde047" : "#ef4444";
-          g.fillRect(sx - bw / 2, sy - Math.floor(dh / 2) - 6, Math.max(1, (e.hp / e.mhp) * bw), 4);
+          if (e.isProgressBoss) {
+            g.fillStyle = "#1e1b4b"; g.fillRect(sx - bw / 2, sy - Math.floor(dh / 2) - 7, bw, 5);
+            g.fillStyle = "#c084fc";
+            g.fillRect(sx - bw / 2, sy - Math.floor(dh / 2) - 7, clamp((e.sealProgress || 0) / 100, 0, 1) * bw, 5);
+          } else {
+            g.fillStyle = "#09090b"; g.fillRect(sx - bw / 2, sy - Math.floor(dh / 2) - 6, bw, 4);
+            g.fillStyle = e.invulnTimer > 0 ? "#38bdf8" : e.boss ? "#fde047" : "#ef4444";
+            g.fillRect(sx - bw / 2, sy - Math.floor(dh / 2) - 6, Math.max(1, (e.hp / e.mhp) * bw), 4);
+          }
         }
       }
     }
@@ -4925,8 +5441,14 @@ function mountVampireVs(container, ctx) {
 
     // 11. Off-screen Edge Indicators
     const markers = [];
-    for (const pk of pickups) if (pk.kind === "chest") markers.push({ x: pk.x, y: pk.y, icon: "🎁", col: "#facc15" });
-    for (const e of enemies) if (e.boss) markers.push({ x: e.x, y: e.y, icon: "👑", col: "#ef4444" });
+    for (const pk of pickups) {
+      if (pk.kind === "chest") markers.push({ x: pk.x, y: pk.y, icon: "🎁", col: "#facc15" });
+      else if (pk.kind === "seal_node") markers.push({ x: pk.x, y: pk.y, icon: "⚡", col: "#c084fc" });
+    }
+    for (const e of enemies) {
+      if (e.isEliteBoss) markers.push({ x: e.x, y: e.y, icon: "💀", col: "#f43f5e" });
+      else if (e.boss && !e.isBossClone) markers.push({ x: e.x, y: e.y, icon: "👑", col: "#ef4444" });
+    }
     if (isMp) {
       const ally = players[myIdx === 0 ? 1 : 0];
       if (ally && !ally.alive) markers.push({ x: ally.x, y: ally.y, icon: "🪦", col: "#4ade80" });
@@ -5064,7 +5586,18 @@ function mountVampireVs(container, ctx) {
           summaryTags: eco.summaryTags
         },
         buffCaps: me ? Object.fromEntries(Object.keys(PLAYER_BUFFS).map((id) => [id, { lv: me.buffs?.[id] || 0, cap: getBuffCap(me, id) }])) : null,
-        bossStatus: boss ? { id: boss.t, hp: Math.round(boss.hp), mhp: Math.round(boss.mhp), spawnAnim: Number(boss.spawnAnim.toFixed(2)), burstDmg: Math.round(boss.burstDmg || 0) } : null,
+        bossStatus: boss ? {
+          id: boss.t, hp: Math.round(boss.hp), mhp: Math.round(boss.mhp),
+          spawnAnim: Number(boss.spawnAnim.toFixed(2)), burstDmg: Math.round(boss.burstDmg || 0),
+          isEliteBoss: !!boss.isEliteBoss, eliteTrait: boss.eliteTrait || null,
+          invulnTimer: Number((boss.invulnTimer || 0).toFixed(2)),
+          isProgressBoss: !!boss.isProgressBoss, sealProgress: Number((boss.sealProgress || 0).toFixed(1)),
+          aegisHp: Math.round(boss.aegisHp || 0), stunTimer: Number((boss.stunTimer || 0).toFixed(2)),
+          surgeTimer: Number((boss.surgeTimer || 0).toFixed(2)),
+          bossBarName: bossNameEl.textContent, bossBarVal: bossHpTxtEl.textContent
+        } : null,
+        normalBossKills, eliteBossKills, pendingEliteBossTimer: Number(pendingEliteBossTimer.toFixed(2)),
+        sealNodeCount: pickups.filter((pk) => pk.kind === "seal_node").length,
         levelChoices: activeLevelState?.choicesBySlot?.[myIdx] || []
       };
     },
@@ -5088,6 +5621,24 @@ function mountVampireVs(container, ctx) {
         showWaveBanner(`👑 [${CHEST_TIERS[def.bossTier || 1]?.tag}] 首领「${def.name}」降临战场！`);
         updateHud();
       }
+    },
+    spawnEliteBoss: (traitId = null, dist = 230) => {
+      if (state === "play" && (!isMp || myIdx === 0)) {
+        spawnEliteBoss(traitId, dist);
+        return true;
+      }
+      return false;
+    },
+    simulateNormalBossKills: (count = 2) => {
+      if (state !== "play" || (isMp && myIdx !== 0)) return false;
+      const p = players[myIdx] || players[0];
+      for (let i = 0; i < count; i++) {
+        spawnEnemyNear(6, 0, 260, true, 1);
+        const b = enemies.pop();
+        if (b) killEnemy(b, p, "whip");
+      }
+      updateHud();
+      return { normalBossKills, pendingEliteBossTimer };
     },
     triggerBossSkill: (skillType = "snipe") => {
       if (state !== "play" || (isMp && myIdx !== 0)) return false;
@@ -5187,11 +5738,20 @@ function mountVampireVs(container, ctx) {
             nextMap.set(id, hp);
             return {
               id, t: arr[1], x: arr[2], y: arr[3],
-              r: (ENEMY_TYPES[arr[1]]?.r || 10) * (arr[6] && !ENEMY_TYPES[arr[1]]?.boss ? 1.4 : 1),
+              r: (ENEMY_TYPES[arr[1]]?.r || 10) * (arr[6] && !ENEMY_TYPES[arr[1]]?.boss ? 1.4 : 1) + (arr[10] ? 3 : 0),
               hp, mhp: arr[5], elite: !!arr[6], boss: !!ENEMY_TYPES[arr[1]]?.boss,
               bossTier: ENEMY_TYPES[arr[1]]?.bossTier || 0,
               flash: arr[7] ? 0.08 : 0, hitSquash: arr[7] ? 0.12 : 0,
-              enraged: !!arr[8], windup: arr[9] ? 0.1 : 0
+              enraged: !!arr[8], windup: arr[9] ? 0.1 : 0,
+              isEliteBoss: !!arr[10],
+              invulnTimer: Number(arr[11]) || 0,
+              isProgressBoss: !!arr[12],
+              sealProgress: Number(arr[13]) || 0,
+              aegisHp: Number(arr[14]) || 0,
+              aegisMax: Number(arr[14]) ? Math.round(arr[5] * 0.22) : 0,
+              isBossClone: !!arr[15],
+              eliteTrait: arr[16] || "",
+              surgeTimer: arr[17] ? 0.2 : 0
             };
           });
           prevEnemyHpMap = nextMap;

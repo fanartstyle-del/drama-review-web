@@ -1363,6 +1363,29 @@ input:focus, select:focus, textarea:focus {
 .vs-boss-bar.t2 { border-color: rgba(192, 132, 252, 0.72); }
 .vs-boss-bar.t3 { border-color: rgba(244, 63, 94, 0.82); }
 .vs-boss-bar.t4 { border-color: rgba(251, 191, 36, 0.92); box-shadow: 0 0 16px rgba(239, 68, 68, 0.45); }
+.vs-boss-bar.is-elite-boss {
+  border-color: #f43f5e;
+  background: linear-gradient(180deg, rgba(42, 10, 28, 0.92), rgba(14, 7, 22, 0.94));
+  box-shadow: 0 0 20px rgba(244, 63, 94, 0.55);
+}
+.vs-boss-bar.is-invuln {
+  border-color: #38bdf8;
+  box-shadow: 0 0 22px rgba(56, 189, 248, 0.75);
+}
+.vs-boss-bar.is-invuln .vs-boss-hp-fill {
+  background: linear-gradient(90deg, #0284c7, #38bdf8, #e0f2fe);
+}
+.vs-boss-bar.is-progress {
+  border-color: #c084fc;
+  box-shadow: 0 0 22px rgba(192, 132, 252, 0.65);
+}
+.vs-boss-bar.is-progress .vs-boss-hp-fill {
+  background: linear-gradient(90deg, #7e22ce, #c084fc, #fde047);
+}
+.vs-boss-bar.is-aegis {
+  border-color: #fb7185;
+  box-shadow: 0 0 20px rgba(251, 113, 133, 0.62);
+}
 .vs-boss-bar.raged { animation: vsBossRage 0.9s infinite alternate; }
 @keyframes vsBossRage {
   from { box-shadow: 0 0 10px rgba(239, 68, 68, 0.45); }
