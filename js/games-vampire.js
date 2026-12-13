@@ -206,30 +206,30 @@ const ENEMY_TYPES = [
   { id: "knight", name: "深渊重甲", r: 14, hp: 140, spd: 56, dmg: 22, xp: 14, score: 80, col: "#64748b", motion: "heavy" },
   // 18 Progressive Tiered Bosses (6-23)
   // Tier 1 (Initial Awakening)
-  { id: "boss_bat", name: "巨翼蝙蝠王", title: "初夜蝠王", r: 22, hp: 360, spd: 78, dmg: 20, xp: 35, score: 300, col: "#be123c", boss: true, bossTier: 1, motion: "fly", skill: "dash", skillCd: 4.2 },
+  { id: "boss_bat", name: "巨翼蝙蝠王", title: "初夜蝠王", r: 22, hp: 360, spd: 78, dmg: 20, xp: 35, score: 300, col: "#be123c", boss: true, bossTier: 1, motion: "fly", skill: "dash", skillLabel: "血翼俯冲", skillCd: 4.2 },
   // Tier 2 Mid-boss (legacy index 7 preserved for multiplayer compatibility)
-  { id: "boss_lord", name: "血月领主", title: "猩红伯爵", r: 25, hp: 1450, spd: 74, dmg: 28, xp: 75, score: 650, col: "#991b1b", boss: true, bossTier: 2, motion: "caster", skill: "ring", skillCd: 3.7 },
+  { id: "boss_lord", name: "血月领主", title: "猩红伯爵", r: 25, hp: 1450, spd: 74, dmg: 28, xp: 75, score: 650, col: "#991b1b", boss: true, bossTier: 2, motion: "caster", skill: "snipe", skillLabel: "猩红血矛", skillCd: 3.6 },
   // Tier 4 Final Boss (legacy index 8 preserved)
-  { id: "reaper", name: "猩红死神", title: "终焉收割者", r: 30, hp: 13000, spd: 92, dmg: 58, xp: 320, score: 3000, col: "#ef4444", boss: true, bossTier: 4, motion: "fly", skill: "hybrid", skillCd: 2.5, finalBoss: true },
+  { id: "reaper", name: "猩红死神", title: "终焉收割者", r: 30, hp: 13000, spd: 92, dmg: 58, xp: 320, score: 3000, col: "#ef4444", boss: true, bossTier: 4, motion: "fly", skill: "hybrid", skill1: "snipe", skillLabel: "终焉死镰", skillCd: 2.5, finalBoss: true },
   // T1 Bosses (9-12)
-  { id: "boss_wolf", name: "幽狼德鲁伊", title: "荒原狼王", r: 22, hp: 520, spd: 86, dmg: 22, xp: 45, score: 380, col: "#94a3b8", boss: true, bossTier: 1, motion: "walk", skill: "dash", skillCd: 4.0 },
-  { id: "boss_exec", name: "骸骨屠夫", title: "行刑暴君", r: 23, hp: 700, spd: 70, dmg: 24, xp: 52, score: 440, col: "#dc2626", boss: true, bossTier: 1, motion: "walk", skill: "ring", skillCd: 3.9 },
-  { id: "boss_green", name: "剧毒死神", title: "瘟疫毒镰", r: 23, hp: 880, spd: 68, dmg: 25, xp: 60, score: 500, col: "#22c55e", boss: true, bossTier: 1, motion: "caster", skill: "nova", skillCd: 4.1 },
-  { id: "boss_mino", name: "深渊牛头酋长", title: "角斗狂牛", r: 24, hp: 1100, spd: 76, dmg: 27, xp: 68, score: 580, col: "#b45309", boss: true, bossTier: 1, motion: "heavy", skill: "dash", skillCd: 3.8 },
+  { id: "boss_wolf", name: "幽狼德鲁伊", title: "荒原狼王", r: 22, hp: 520, spd: 86, dmg: 22, xp: 45, score: 380, col: "#94a3b8", boss: true, bossTier: 1, motion: "walk", skill: "dash", skillLabel: "狂狼突袭", skillCd: 4.0 },
+  { id: "boss_exec", name: "骸骨屠夫", title: "行刑暴君", r: 23, hp: 700, spd: 70, dmg: 24, xp: 52, score: 440, col: "#dc2626", boss: true, bossTier: 1, motion: "walk", skill: "cone", skillLabel: "血斧重劈", skillCd: 3.9 },
+  { id: "boss_green", name: "剧毒死神", title: "瘟疫毒镰", r: 23, hp: 880, spd: 68, dmg: 25, xp: 60, score: 500, col: "#22c55e", boss: true, bossTier: 1, motion: "caster", skill: "nova", skillLabel: "瘟疫毒爆", skillCd: 4.1 },
+  { id: "boss_mino", name: "深渊牛头酋长", title: "角斗狂牛", r: 24, hp: 1100, spd: 76, dmg: 27, xp: 68, score: 580, col: "#b45309", boss: true, bossTier: 1, motion: "heavy", skill: "dash", skillLabel: "蛮牛冲撞", skillCd: 3.8 },
   // T2 Bosses (13-16)
-  { id: "boss_frost", name: "寒霜巨人", title: "极寒泰坦", r: 26, hp: 1850, spd: 66, dmg: 30, xp: 88, score: 780, col: "#38bdf8", boss: true, bossTier: 2, motion: "heavy", skill: "nova", novaIce: true, skillCd: 3.7 },
-  { id: "boss_balrug", name: "烈焰巴洛格", title: "炼狱魔角", r: 26, hp: 2200, spd: 74, dmg: 32, xp: 96, score: 860, col: "#f97316", boss: true, bossTier: 2, motion: "heavy", skill: "hybrid", skillCd: 3.6 },
-  { id: "boss_hydra", name: "九头魔蛇", title: "剧毒九头", r: 27, hp: 2600, spd: 72, dmg: 33, xp: 108, score: 940, col: "#16a34a", boss: true, bossTier: 2, motion: "walk", skill: "ring", skillCd: 3.4 },
-  { id: "boss_bonedrag", name: "苍穹骨龙", title: "骸骨古龙", r: 27, hp: 3100, spd: 84, dmg: 35, xp: 120, score: 1050, col: "#cbd5e1", boss: true, bossTier: 2, motion: "fly", skill: "dash", skillCd: 3.4 },
+  { id: "boss_frost", name: "寒霜巨人", title: "极寒泰坦", r: 26, hp: 1850, spd: 66, dmg: 30, xp: 88, score: 780, col: "#38bdf8", boss: true, bossTier: 2, motion: "heavy", skill: "nova", novaIce: true, skillLabel: "极寒新星", skillCd: 3.7 },
+  { id: "boss_balrug", name: "烈焰巴洛格", title: "炼狱魔角", r: 26, hp: 2200, spd: 74, dmg: 32, xp: 96, score: 860, col: "#f97316", boss: true, bossTier: 2, motion: "heavy", skill: "cone", skillLabel: "炼狱炎息", skillCd: 3.5 },
+  { id: "boss_hydra", name: "九头魔蛇", title: "剧毒九头", r: 27, hp: 2600, spd: 72, dmg: 33, xp: 108, score: 940, col: "#16a34a", boss: true, bossTier: 2, motion: "walk", skill: "ring", skillLabel: "毒牙齐射", skillCd: 3.4 },
+  { id: "boss_bonedrag", name: "苍穹骨龙", title: "骸骨古龙", r: 27, hp: 3100, spd: 84, dmg: 35, xp: 120, score: 1050, col: "#cbd5e1", boss: true, bossTier: 2, motion: "fly", skill: "cone", skillLabel: "冥火吐息", skillCd: 3.4 },
   // T3 Bosses (17-21)
-  { id: "boss_lichking", name: "不朽巫妖王", title: "永夜法王", r: 26, hp: 3800, spd: 72, dmg: 37, xp: 140, score: 1250, col: "#818cf8", boss: true, bossTier: 3, motion: "caster", skill: "summon", skillCd: 3.3 },
-  { id: "boss_golem", name: "黑曜石魔像", title: "坚壁巨像", r: 28, hp: 4600, spd: 64, dmg: 40, xp: 155, score: 1400, col: "#64748b", boss: true, bossTier: 3, motion: "heavy", skill: "nova", skillCd: 3.2 },
-  { id: "boss_vampknight", name: "猩红吸血鬼骑士", title: "血铠统领", r: 27, hp: 5400, spd: 86, dmg: 42, xp: 170, score: 1600, col: "#e11d48", boss: true, bossTier: 3, motion: "walk", skill: "dash", skillCd: 3.0 },
-  { id: "boss_brimstone", name: "暗影狱魔领主", title: "深渊狱火", r: 28, hp: 6300, spd: 82, dmg: 44, xp: 185, score: 1800, col: "#ea580c", boss: true, bossTier: 3, motion: "fly", skill: "hybrid", skillCd: 3.0 },
-  { id: "boss_firegiant", name: "混沌炎魔巨人", title: "熔火巨神", r: 29, hp: 7300, spd: 74, dmg: 46, xp: 205, score: 2000, col: "#dc2626", boss: true, bossTier: 3, motion: "heavy", skill: "nova", skillCd: 3.1 },
+  { id: "boss_lichking", name: "不朽巫妖王", title: "永夜法王", r: 26, hp: 3800, spd: 72, dmg: 37, xp: 140, score: 1250, col: "#818cf8", boss: true, bossTier: 3, motion: "caster", skill: "summon", skillLabel: "亡灵召唤", skillCd: 3.3 },
+  { id: "boss_golem", name: "黑曜石魔像", title: "坚壁巨像", r: 28, hp: 4600, spd: 64, dmg: 40, xp: 155, score: 1400, col: "#64748b", boss: true, bossTier: 3, motion: "heavy", skill: "nova", skillLabel: "震地冲击", skillCd: 3.2 },
+  { id: "boss_vampknight", name: "猩红吸血鬼骑士", title: "血铠统领", r: 27, hp: 5400, spd: 86, dmg: 42, xp: 170, score: 1600, col: "#e11d48", boss: true, bossTier: 3, motion: "walk", skill: "snipe", skillLabel: "贯心血枪", skillCd: 3.0 },
+  { id: "boss_brimstone", name: "暗影狱魔领主", title: "深渊狱火", r: 28, hp: 6300, spd: 82, dmg: 44, xp: 185, score: 1800, col: "#ea580c", boss: true, bossTier: 3, motion: "fly", skill: "hybrid", skill1: "cone", skillLabel: "深渊喷吐", skillCd: 3.0 },
+  { id: "boss_firegiant", name: "混沌炎魔巨人", title: "熔火巨神", r: 29, hp: 7300, spd: 74, dmg: 46, xp: 205, score: 2000, col: "#dc2626", boss: true, bossTier: 3, motion: "heavy", skill: "hybrid", skill1: "nova", skillLabel: "熔岩大爆发", skillCd: 3.1 },
   // T4 Mythic Overlords (22-23 + 8)
-  { id: "boss_helllord", name: "万魔殿魔尊", title: "魔界至尊", r: 29, hp: 8800, spd: 84, dmg: 50, xp: 240, score: 2400, col: "#a855f7", boss: true, bossTier: 4, motion: "heavy", skill: "hybrid", skillCd: 2.8 },
-  { id: "boss_shadowdrag", name: "远古暗影邪龙", title: "灭世邪龙", r: 30, hp: 10500, spd: 88, dmg: 54, xp: 280, score: 2700, col: "#c026d3", boss: true, bossTier: 4, motion: "fly", skill: "hybrid", skillCd: 2.7 }
+  { id: "boss_helllord", name: "万魔殿魔尊", title: "魔界至尊", r: 29, hp: 8800, spd: 84, dmg: 50, xp: 240, score: 2400, col: "#a855f7", boss: true, bossTier: 4, motion: "heavy", skill: "hybrid", skill1: "snipe", skillLabel: "魔尊灭杀", skillCd: 2.8 },
+  { id: "boss_shadowdrag", name: "远古暗影邪龙", title: "灭世邪龙", r: 30, hp: 10500, spd: 88, dmg: 54, xp: 280, score: 2700, col: "#c026d3", boss: true, bossTier: 4, motion: "fly", skill: "hybrid", skill1: "cone", skillLabel: "灭世龙息", skillCd: 2.7 }
 ];
 
 // Progressive 18-Boss Gauntlet Order (T1 -> T2 -> T3 -> T4)
@@ -539,22 +539,147 @@ function ensureAudio(sfxCtrl) {
   return vsAudioCtx;
 }
 
-function playVsTone(freq, dur = 0.06, type = "triangle", gainVal = 0.055, freqEnd = null, sfxCtrl = null) {
+function playVsTone(freq, dur = 0.06, type = "triangle", gainVal = 0.055, freqEnd = null, sfxCtrl = null, delay = 0) {
   const ctxA = ensureAudio(sfxCtrl);
   if (!ctxA) return;
-  const t = ctxA.currentTime;
+  const t = ctxA.currentTime + delay;
   const osc = ctxA.createOscillator();
   const gain = ctxA.createGain();
   osc.type = type;
   osc.frequency.setValueAtTime(freq, t);
-  if (freqEnd) osc.frequency.exponentialRampToValueAtTime(Math.max(40, freqEnd), t + dur);
+  if (freqEnd) osc.frequency.exponentialRampToValueAtTime(Math.max(35, freqEnd), t + dur);
   gain.gain.setValueAtTime(0.0001, t);
   gain.gain.exponentialRampToValueAtTime(gainVal, t + 0.006);
   gain.gain.exponentialRampToValueAtTime(0.0001, t + dur);
   osc.connect(gain);
   gain.connect(ctxA.destination);
   osc.start(t);
-  osc.stop(t + dur + 0.01);
+  osc.stop(t + dur + 0.015);
+}
+
+let vsNoiseBuf = null;
+const vsSfxLastAt = Object.create(null);
+function sfxGate(key, minMs = 55) {
+  const now = performance.now();
+  if (vsSfxLastAt[key] && now - vsSfxLastAt[key] < minMs) return false;
+  vsSfxLastAt[key] = now;
+  return true;
+}
+
+function getNoiseBuffer(ctxA) {
+  if (vsNoiseBuf && vsNoiseBuf.sampleRate === ctxA.sampleRate) return vsNoiseBuf;
+  const len = Math.floor(ctxA.sampleRate * 0.4);
+  const buf = ctxA.createBuffer(1, len, ctxA.sampleRate);
+  const data = buf.getChannelData(0);
+  for (let i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
+  vsNoiseBuf = buf;
+  return buf;
+}
+
+function playVsNoise(dur, filterType, fStart, fEnd, gainVal, sfxCtrl, delay = 0, qVal = 1.5) {
+  const ctxA = ensureAudio(sfxCtrl);
+  if (!ctxA) return;
+  const t = ctxA.currentTime + delay;
+  const src = ctxA.createBufferSource();
+  src.buffer = getNoiseBuffer(ctxA);
+  const flt = ctxA.createBiquadFilter();
+  flt.type = filterType;
+  flt.Q.setValueAtTime(qVal, t);
+  flt.frequency.setValueAtTime(fStart, t);
+  if (fEnd) flt.frequency.exponentialRampToValueAtTime(Math.max(40, fEnd), t + dur);
+  const gain = ctxA.createGain();
+  gain.gain.setValueAtTime(0.0001, t);
+  gain.gain.exponentialRampToValueAtTime(gainVal, t + 0.008);
+  gain.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  src.connect(flt);
+  flt.connect(gain);
+  gain.connect(ctxA.destination);
+  src.start(t);
+  src.stop(t + dur + 0.02);
+}
+
+// Antonio Whip: 3-stage supersonic whip crack + small explosion boom
+function playWhipSonicSfx(evo, sfxCtrl) {
+  if (!sfxGate("whip", 70)) return;
+  playVsNoise(0.055, "bandpass", 620, 2450, 0.065, sfxCtrl, 0, 2.2);
+  playVsNoise(0.045, "highpass", 3400, 1200, evo ? 0.11 : 0.09, sfxCtrl, 0.042, 1.0);
+  playVsTone(1850, 0.048, "sawtooth", evo ? 0.07 : 0.055, 130, sfxCtrl, 0.042);
+  playVsTone(evo ? 175 : 150, 0.12, "triangle", evo ? 0.095 : 0.075, 42, sfxCtrl, 0.048);
+  playVsNoise(0.11, "lowpass", 420, 95, evo ? 0.085 : 0.065, sfxCtrl, 0.048, 0.9);
+}
+
+function playArcaneSfx(evo, sfxCtrl) {
+  if (!sfxGate("wand", 65)) return;
+  playVsTone(evo ? 980 : 740, 0.055, "sine", 0.036, 1320, sfxCtrl, 0);
+  playVsTone(evo ? 1480 : 1120, 0.06, "triangle", 0.025, 1760, sfxCtrl, 0.02);
+}
+
+function playBladeSfx(evo, sfxCtrl) {
+  if (!sfxGate("knife", 55)) return;
+  playVsNoise(0.045, "highpass", 2800, 1400, 0.042, sfxCtrl, 0, 1.4);
+  playVsTone(evo ? 1280 : 960, 0.04, "triangle", 0.032, 460, sfxCtrl, 0);
+}
+
+function playHolyChimeSfx(sfxCtrl) {
+  if (!sfxGate("bible", 260)) return;
+  playVsTone(880, 0.09, "sine", 0.022, 1318, sfxCtrl, 0);
+}
+
+function playAxeWhooshSfx(evo, sfxCtrl) {
+  if (!sfxGate("axe", 90)) return;
+  playVsNoise(0.09, "bandpass", 360, 920, 0.055, sfxCtrl, 0, 1.8);
+  playVsTone(evo ? 310 : 225, 0.10, "sawtooth", 0.042, 115, sfxCtrl, 0.01);
+}
+
+function playFlaskShatterSfx(evo, sfxCtrl) {
+  if (!sfxGate("water", 110)) return;
+  playVsNoise(0.065, "highpass", 3100, 950, 0.065, sfxCtrl, 0, 1.2);
+  playVsTone(evo ? 1180 : 880, 0.06, "sine", 0.038, 420, sfxCtrl, 0.015);
+}
+
+function playFireBlastSfx(evo, sfxCtrl) {
+  if (!sfxGate("fire", 85)) return;
+  playVsNoise(0.13, "lowpass", 780, 140, evo ? 0.09 : 0.07, sfxCtrl, 0, 0.9);
+  playVsTone(evo ? 155 : 210, 0.11, "sawtooth", 0.05, 62, sfxCtrl, 0);
+}
+
+function playThunderCrackSfx(evo, sfxCtrl) {
+  if (!sfxGate("bolt", 85)) return;
+  playVsNoise(0.14, "bandpass", 2200, 260, evo ? 0.095 : 0.075, sfxCtrl, 0, 1.1);
+  playVsTone(165, 0.13, "square", 0.05, 48, sfxCtrl, 0.01);
+}
+
+function playBossWarnSfx(category, sfxCtrl) {
+  if (!sfxGate(`bw_${category}`, 180)) return;
+  if (category === "single") {
+    playVsTone(540, 0.08, "triangle", 0.065, 760, sfxCtrl, 0);
+    playVsTone(680, 0.09, "triangle", 0.065, 960, sfxCtrl, 0.11);
+  } else {
+    playVsTone(145, 0.28, "sawtooth", 0.05, 390, sfxCtrl, 0);
+    playVsNoise(0.24, "bandpass", 280, 880, 0.045, sfxCtrl, 0.02, 2.0);
+  }
+}
+
+function playBossCastSfx(skillType, sfxCtrl) {
+  if (!sfxGate(`bc_${skillType}`, 140)) return;
+  if (skillType === "dash") {
+    playVsNoise(0.15, "bandpass", 520, 1900, 0.075, sfxCtrl, 0, 1.4);
+    playVsTone(195, 0.14, "sawtooth", 0.06, 75, sfxCtrl, 0);
+  } else if (skillType === "snipe") {
+    playVsTone(1320, 0.09, "sawtooth", 0.06, 260, sfxCtrl, 0);
+    playVsNoise(0.08, "highpass", 2400, 700, 0.065, sfxCtrl, 0, 1.2);
+  } else if (skillType === "cone") {
+    playVsNoise(0.22, "bandpass", 920, 240, 0.09, sfxCtrl, 0, 1.0);
+    playVsTone(170, 0.20, "sawtooth", 0.06, 58, sfxCtrl, 0);
+  } else if (skillType === "nova") {
+    playVsNoise(0.20, "lowpass", 650, 95, 0.10, sfxCtrl, 0, 0.8);
+    playVsTone(125, 0.18, "square", 0.065, 42, sfxCtrl, 0);
+  } else if (skillType === "summon") {
+    playVsTone(250, 0.18, "sine", 0.055, 540, sfxCtrl, 0);
+    playVsTone(375, 0.18, "triangle", 0.04, 720, sfxCtrl, 0.06);
+  } else {
+    playVsTone(330, 0.11, "triangle", 0.05, 165, sfxCtrl, 0);
+  }
 }
 
 // Gothic minor Baroque arpeggio sequence (MIDI notes, 16-step bar @ 132 BPM)
@@ -1995,8 +2120,10 @@ function mountVampireVs(container, ctx) {
           const cx = p.x + cosA * (reach * 0.52);
           const cy = p.y + sinA * (reach * 0.52);
           const sign = cosA >= 0 ? 1 : -1;
-          slashedFx.push({ x: cx, y: cy, w: reach, h: thick, ang, evo, life: 0.25, maxLife: 0.25, sign });
-          if (isMp && netVfxQueue.length < 14) netVfxQueue.push([0, Math.round(cx), Math.round(cy), Math.round(reach), Math.round(thick), evo ? 1 : 0, sign, Number(ang.toFixed(2))]);
+          slashedFx.push({ x: cx, y: cy, ox: p.x, oy: p.y, w: reach, h: thick, ang, evo, seed: Math.random() * 6.28, life: 0.30, maxLife: 0.30, sign });
+          if (isMp && netVfxQueue.length < 14) netVfxQueue.push([0, Math.round(cx), Math.round(cy), Math.round(reach), Math.round(thick), evo ? 1 : 0, sign, Number(ang.toFixed(2)), Math.round(p.x), Math.round(p.y)]);
+          pushSkillFlash({ kind: "whip_pop", x: p.x + cosA * (reach * 0.96), y: p.y + sinA * (reach * 0.96), r: evo ? 28 : 21, col: evo ? "#f43f5e" : "#dc2626", ang, life: 0.24, maxLife: 0.24 });
+          let hitPops = 0;
           for (let i = enemies.length - 1; i >= 0; i--) {
             const e = enemies[i];
             const dx = e.x - cx, dy = e.y - cy;
@@ -2004,13 +2131,17 @@ function mountVampireVs(container, ctx) {
             const perp = -dx * sinA + dy * cosA;
             if (Math.abs(along) <= reach * 0.56 + e.r && Math.abs(perp) <= thick * 0.68 + e.r) {
               const died = damageEnemy(e, dmg, p, "whip", evo ? 155 : 120, p.x, p.y, evo);
+              if (hitPops < 3) {
+                hitPops++;
+                pushSkillFlash({ kind: "whip_pop", x: e.x, y: e.y, r: evo ? 22 : 16, col: evo ? "#be123c" : "#991b1b", ang, life: 0.20, maxLife: 0.20 });
+              }
               if (evo && Math.random() < 0.36) p.hp = Math.min(p.maxHp, p.hp + 2);
               if (died) enemies.splice(i, 1);
             }
           }
           breakBraziersInCircle(cx, cy, reach * 0.45);
         }
-        playVsTone(evo ? 240 : 185, 0.08, "sawtooth", 0.04, 95, ctx.sfx);
+        playWhipSonicSfx(evo, ctx.sfx);
       }
     }
 
@@ -2035,9 +2166,9 @@ function mountVampireVs(container, ctx) {
             pierce: evo ? 3 : 1, homing: evo ? 8.2 : 6.5, trail: [{ x: p.x, y: p.y }],
             hitIds: new Set(), life: 1.45
           });
-          if (k === 0) pushSkillFlash({ kind: "cast", x: p.x + Math.cos(ang) * 14, y: p.y + Math.sin(ang) * 14, r: evo ? 14 : 10, col: evo ? "#facc15" : "#38bdf8", life: 0.14, maxLife: 0.14 });
+          if (k === 0) pushSkillFlash({ kind: "cast_arcane", x: p.x + Math.cos(ang) * 14, y: p.y + Math.sin(ang) * 14, r: evo ? 17 : 13, col: evo ? "#facc15" : "#38bdf8", ang, life: 0.20, maxLife: 0.20 });
         }
-        if (sorted.length > 0) playVsTone(evo ? 960 : 720, 0.04, "sine", 0.03, 1180, ctx.sfx);
+        if (sorted.length > 0) playArcaneSfx(evo, ctx.sfx);
       }
     }
 
@@ -2067,8 +2198,8 @@ function mountVampireVs(container, ctx) {
             hitIds: new Set(), life: 1.08
           });
         }
-        pushSkillFlash({ kind: "cast", x: p.x + Math.cos(baseAng) * 15, y: p.y + Math.sin(baseAng) * 15, r: 9, col: evo ? "#34d399" : "#e2e8f0", life: 0.12, maxLife: 0.12 });
-        playVsTone(evo ? 1120 : 860, 0.035, "triangle", 0.03, 420, ctx.sfx);
+        pushSkillFlash({ kind: "cast_blade", x: p.x + Math.cos(baseAng) * 15, y: p.y + Math.sin(baseAng) * 15, r: evo ? 18 : 13, col: evo ? "#34d399" : "#e2e8f0", ang: baseAng, life: 0.16, maxLife: 0.16 });
+        playBladeSfx(evo, ctx.sfx);
       }
     }
 
@@ -2106,6 +2237,7 @@ function mountVampireVs(container, ctx) {
       const spinSpd = evo ? 4.5 : 3.0 + lv * 0.22;
       const dmg = (16 + lv * 5) * st.might * lb.dmgMult * (evo ? 1.65 : 1);
       if (frame % 7 === 0) {
+        let bibleHit = false;
         for (let bi = 0; bi < count; bi++) {
           const ang = simTime * spinSpd + (Math.PI * 2 * bi) / count;
           const bx = p.x + Math.cos(ang) * orbitR;
@@ -2113,12 +2245,17 @@ function mountVampireVs(container, ctx) {
           for (let i = enemies.length - 1; i >= 0; i--) {
             const e = enemies[i];
             if (Math.hypot(e.x - bx, e.y - by) <= 19 + e.r) {
+              if (!bibleHit) {
+                bibleHit = true;
+                pushSkillFlash({ kind: "hit_holy", x: bx, y: by, r: evo ? 19 : 14, col: evo ? "#fb7185" : "#fbbf24", ang, life: 0.18, maxLife: 0.18 });
+              }
               const died = damageEnemy(e, dmg, p, "bible", 92, p.x, p.y);
               if (died) enemies.splice(i, 1);
             }
           }
           breakBraziersInCircle(bx, by, 20);
         }
+        if (bibleHit) playHolyChimeSfx(ctx.sfx);
       }
     }
 
@@ -2151,7 +2288,7 @@ function mountVampireVs(container, ctx) {
         }
         shakeTime = 0.08;
         shakeMag = 2.5;
-        playVsTone(165, 0.11, "square", 0.045, 55, ctx.sfx);
+        playThunderCrackSfx(evo, ctx.sfx);
       }
     }
 
@@ -2192,7 +2329,8 @@ function mountVampireVs(container, ctx) {
             });
           }
         }
-        playVsTone(evo ? 320 : 230, 0.09, "sawtooth", 0.04, 140, ctx.sfx);
+        pushSkillFlash({ kind: "cast_cleave", x: p.x, y: p.y, r: evo ? 26 : 18, col: evo ? "#f43f5e" : "#fb923c", ang: simTime * 2.5, life: 0.22, maxLife: 0.22 });
+        playAxeWhooshSfx(evo, ctx.sfx);
       }
     }
 
@@ -2219,7 +2357,8 @@ function mountVampireVs(container, ctx) {
             crit: evo, pierce: 99, trail: [], hitIds: new Set(), life: 2.05
           });
         }
-        playVsTone(evo ? 920 : 680, 0.07, "triangle", 0.04, 520, ctx.sfx);
+        pushSkillFlash({ kind: "cast_arcane", x: p.x + Math.cos(baseA) * 14, y: p.y + Math.sin(baseA) * 14, r: evo ? 18 : 14, col: evo ? "#fef08a" : "#38bdf8", ang: baseA, life: 0.18, maxLife: 0.18 });
+        playHolyChimeSfx(ctx.sfx);
       }
     }
 
@@ -2249,7 +2388,7 @@ function mountVampireVs(container, ctx) {
             });
           }
         }
-        playVsTone(evo ? 480 : 390, 0.07, "sine", 0.035, 290, ctx.sfx);
+        playVsTone(evo ? 480 : 390, 0.06, "sine", 0.03, 290, ctx.sfx);
       }
     }
 
@@ -2275,8 +2414,8 @@ function mountVampireVs(container, ctx) {
             hitIds: new Set(), life: 1.85
           });
         }
-        pushSkillFlash({ kind: "cast", x: p.x + Math.cos(baseA) * 16, y: p.y + Math.sin(baseA) * 16, r: evo ? 18 : 13, col: evo ? "#ef4444" : "#f97316", life: 0.16, maxLife: 0.16 });
-        playVsTone(evo ? 140 : 210, 0.11, "sawtooth", 0.045, 70, ctx.sfx);
+        pushSkillFlash({ kind: "cast_arcane", x: p.x + Math.cos(baseA) * 16, y: p.y + Math.sin(baseA) * 16, r: evo ? 18 : 13, col: evo ? "#ef4444" : "#f97316", ang: baseA, life: 0.16, maxLife: 0.16 });
+        playFireBlastSfx(evo, ctx.sfx);
       }
     }
   }
@@ -2367,6 +2506,54 @@ function mountVampireVs(container, ctx) {
       }
     }
     return false;
+  }
+
+  function startBossSkillTelegraph(e, sk, target) {
+    if (!e || !target) return false;
+    const def = ENEMY_TYPES[e.t] || ENEMY_TYPES[6];
+    const tier = e.bossTier || 1;
+    const chosen = sk || def.skill1 || def.skill || "dash";
+    e.windupType = chosen;
+    if (def.skillLabel) {
+      const isSingle = chosen === "dash" || chosen === "snipe";
+      floats.push({ x: e.x, y: e.y - e.r - 16, txt: def.skillLabel, col: isSingle ? "#fca5a5" : "#fdba74", life: 1.05, vy: -18 });
+    }
+    if (chosen === "dash") {
+      e.windup = 0.68;
+      e.windupTarget = { x: target.x, y: target.y };
+      if (bossTelegraphs.length < 16) bossTelegraphs.push({ kind: "line", x: e.x, y: e.y, tx: target.x, ty: target.y, col: "#ef4444", life: 0.68, maxLife: 0.68 });
+      playBossWarnSfx("single", ctx.sfx);
+    } else if (chosen === "snipe") {
+      e.windup = 0.72;
+      const sAng = Math.atan2(target.y - e.y, target.x - e.x);
+      e.windupTarget = { x: target.x, y: target.y, ang: sAng };
+      if (bossTelegraphs.length < 16) bossTelegraphs.push({ kind: "snipe", x: e.x, y: e.y, tx: target.x, ty: target.y, ang: sAng, r: 440, col: "#dc2626", life: 0.72, maxLife: 0.72 });
+      playBossWarnSfx("single", ctx.sfx);
+    } else if (chosen === "cone") {
+      e.windup = 0.78;
+      const cAng = Math.atan2(target.y - e.y, target.x - e.x);
+      const cr = 155 + tier * 18;
+      const spread = 1.22;
+      e.windupTarget = { ang: cAng, r: cr, spread };
+      if (bossTelegraphs.length < 16) bossTelegraphs.push({ kind: "cone", x: e.x, y: e.y, r: cr, ang: cAng, spread, col: def.novaIce ? "#38bdf8" : "#f97316", life: 0.78, maxLife: 0.78 });
+      playBossWarnSfx("aoe", ctx.sfx);
+    } else if (chosen === "ring") {
+      e.windup = 0.58;
+      if (bossTelegraphs.length < 16) bossTelegraphs.push({ kind: "ring", x: e.x, y: e.y, r: e.r + 34, col: def.col || "#ef4444", life: 0.58, maxLife: 0.58 });
+      playBossWarnSfx("aoe", ctx.sfx);
+    } else if (chosen === "nova") {
+      e.windup = 0.82;
+      const nr = 96 + tier * 15;
+      e.windupTarget = { x: e.x, y: e.y, r: nr };
+      if (bossTelegraphs.length < 16) bossTelegraphs.push({ kind: "nova", x: e.x, y: e.y, r: nr, col: def.novaIce ? "#38bdf8" : "#ef4444", life: 0.82, maxLife: 0.82 });
+      playBossWarnSfx("aoe", ctx.sfx);
+    } else {
+      e.windupType = "summon";
+      e.windup = 0.62;
+      if (bossTelegraphs.length < 16) bossTelegraphs.push({ kind: "summon", x: e.x, y: e.y, r: e.r + 38, col: "#a855f7", life: 0.62, maxLife: 0.62 });
+      playBossWarnSfx("aoe", ctx.sfx);
+    }
+    return true;
   }
 
   // ===== Step Host Simulation =====
@@ -2574,8 +2761,9 @@ function mountVampireVs(container, ctx) {
             evo: fl.evo, life: fl.evo ? 3.8 : 2.6, tickCd: 0
           });
         }
-        pushSkillFlash({ kind: "splash", x: fl.tx, y: fl.ty, r: fl.r * 0.72, col: fl.evo ? "#38bdf8" : "#60a5fa", life: 0.28, maxLife: 0.28 });
+        pushSkillFlash({ kind: "splash_burst", x: fl.tx, y: fl.ty, r: fl.r * 0.78, col: fl.evo ? "#38bdf8" : "#60a5fa", life: 0.30, maxLife: 0.30 });
         spawnBurstParticles(fl.tx, fl.ty, fl.evo ? "#bae6fd" : "#60a5fa", 7);
+        playFlaskShatterSfx(fl.evo, ctx.sfx);
       }
     }
 
@@ -2626,9 +2814,14 @@ function mountVampireVs(container, ctx) {
             pushSkillFlash({ kind: "hit_slash", x: pr.x, y: pr.y, ang: Math.atan2(pr.vy, pr.vx), col: pr.kind === 3 ? "#34d399" : "#f8fafc", life: 0.16, maxLife: 0.16 });
           } else if (pr.wId === "firewand") {
             pushSkillFlash({ kind: "hit_fire", x: pr.x, y: pr.y, r: pr.r * 1.9, col: pr.kind === 9 ? "#ef4444" : "#f97316", life: 0.22, maxLife: 0.22 });
+          } else if (pr.wId === "wand") {
+            pushSkillFlash({ kind: "hit_arcane", x: pr.x, y: pr.y, r: Math.max(13, pr.r * 1.8), col: pr.kind === 1 ? "#facc15" : "#38bdf8", life: 0.20, maxLife: 0.20 });
+          } else if (pr.wId === "axe") {
+            pushSkillFlash({ kind: "hit_cleave", x: pr.x, y: pr.y, r: Math.max(15, pr.r * 1.7), ang: simTime * 6, col: pr.kind === 5 ? "#f43f5e" : "#fb923c", life: 0.20, maxLife: 0.20 });
+          } else if (pr.wId === "cross") {
+            pushSkillFlash({ kind: "hit_holy", x: pr.x, y: pr.y, r: Math.max(14, pr.r * 1.6), col: "#fde047", life: 0.18, maxLife: 0.18 });
           } else {
-            const rCol = pr.wId === "cross" ? "#fde047" : pr.wId === "axe" ? "#c084fc" : (pr.kind === 1 ? "#facc15" : "#38bdf8");
-            pushSkillFlash({ kind: "hit_ring", x: pr.x, y: pr.y, r: Math.max(12, pr.r * 1.6), col: rCol, life: 0.18, maxLife: 0.18 });
+            pushSkillFlash({ kind: "hit_ring", x: pr.x, y: pr.y, r: Math.max(12, pr.r * 1.6), col: "#38bdf8", life: 0.18, maxLife: 0.18 });
           }
           const died = damageEnemy(e, pr.dmg, owner, pr.wId, 70, pr.x, pr.y, !!pr.crit);
           if (died) enemies.splice(ei, 1);
@@ -2644,6 +2837,9 @@ function mountVampireVs(container, ctx) {
     for (let i = enemyProjectiles.length - 1; i >= 0; i--) {
       const ep = enemyProjectiles[i];
       ep.life -= dt;
+      if (!ep.trail) ep.trail = [];
+      ep.trail.push({ x: ep.x, y: ep.y });
+      if (ep.trail.length > (ep.isSnipe ? 7 : 4)) ep.trail.shift();
       ep.x += ep.vx * dt;
       ep.y += ep.vy * dt;
       if (ep.life <= 0) { enemyProjectiles.splice(i, 1); continue; }
@@ -2694,12 +2890,22 @@ function mountVampireVs(container, ctx) {
             }
           }
 
+          if (e.dashTrail && e.dashTrail.length) {
+            for (let ti = e.dashTrail.length - 1; ti >= 0; ti--) {
+              e.dashTrail[ti].life -= dt;
+              if (e.dashTrail[ti].life <= 0) e.dashTrail.splice(ti, 1);
+            }
+          }
+
           if (e.dashTimer > 0) {
             e.dashTimer -= dt;
             e.x += e.dashVx * dt;
             e.y += e.dashVy * dt;
-            if (frame % 2 === 0 && particles.length < 180) {
-              particles.push({ x: e.x, y: e.y, vx: 0, vy: 0, col: def.col || "#ef4444", life: 0.22 });
+            if (frame % 2 === 0) {
+              if (!e.dashTrail) e.dashTrail = [];
+              e.dashTrail.push({ x: e.x, y: e.y, life: 0.24 });
+              if (e.dashTrail.length > 6) e.dashTrail.shift();
+              if (particles.length < 180) particles.push({ x: e.x, y: e.y, vx: 0, vy: 0, col: def.col || "#ef4444", life: 0.22 });
             }
           } else if (e.windup > 0) {
             e.windup -= dt;
@@ -2708,11 +2914,50 @@ function mountVampireVs(container, ctx) {
               if (e.windupType === "dash") {
                 const wt = e.windupTarget || target;
                 const ang = Math.atan2(wt.y - e.y, wt.x - e.x);
-                const dSpd = 275 + tier * 36 + (e.enraged ? 45 : 0);
+                const dSpd = 285 + tier * 36 + (e.enraged ? 45 : 0);
                 e.dashVx = Math.cos(ang) * dSpd;
                 e.dashVy = Math.sin(ang) * dSpd;
                 e.dashTimer = 0.42;
-                playVsTone(180, 0.12, "sawtooth", 0.05, 80, ctx.sfx);
+                playBossCastSfx("dash", ctx.sfx);
+              } else if (e.windupType === "snipe") {
+                const wt = e.windupTarget || target;
+                const ang = wt.ang !== undefined ? wt.ang : Math.atan2(wt.y - e.y, wt.x - e.x);
+                const sSpd = 420 + tier * 24 + (e.enraged ? 40 : 0);
+                if (enemyProjectiles.length < 62) {
+                  enemyProjectiles.push({
+                    x: e.x + Math.cos(ang) * (e.r * 0.6), y: e.y + Math.sin(ang) * (e.r * 0.6),
+                    vx: Math.cos(ang) * sSpd, vy: Math.sin(ang) * sSpd,
+                    r: 8 + Math.min(4, tier), dmg: Math.round(e.dmg * 1.15), col: "#dc2626",
+                    isSnipe: true, trail: [], life: 1.9
+                  });
+                }
+                pushSkillFlash({ kind: "cast_blade", x: e.x + Math.cos(ang) * e.r, y: e.y + Math.sin(ang) * e.r, r: 22, col: "#dc2626", ang, life: 0.20, maxLife: 0.20 });
+                playBossCastSfx("snipe", ctx.sfx);
+              } else if (e.windupType === "cone") {
+                const wt = e.windupTarget || { ang: Math.atan2(target.y - e.y, target.x - e.x), r: 155 + tier * 18, spread: 1.22 };
+                const waveCol = def.novaIce ? "#38bdf8" : "#f97316";
+                bossTelegraphs.push({ kind: "cone_wave", x: e.x, y: e.y, r: wt.r, ang: wt.ang, spread: wt.spread, col: waveCol, life: 0.34, maxLife: 0.34 });
+                for (let k = -2; k <= 2 && enemyProjectiles.length < 60; k++) {
+                  const ea = wt.ang + k * (wt.spread * 0.21);
+                  const eSpd = 145 + tier * 14;
+                  enemyProjectiles.push({
+                    x: e.x + Math.cos(ea) * (e.r * 0.7), y: e.y + Math.sin(ea) * (e.r * 0.7),
+                    vx: Math.cos(ea) * eSpd, vy: Math.sin(ea) * eSpd,
+                    r: 5 + Math.min(3, tier), dmg: Math.round(e.dmg * 0.58), col: waveCol, trail: [], life: 1.05
+                  });
+                }
+                for (const p of alivePs) {
+                  const pd = Math.hypot(p.x - e.x, p.y - e.y);
+                  if (pd <= wt.r + 10) {
+                    const pa = Math.atan2(p.y - e.y, p.x - e.x);
+                    const diff = Math.abs(Math.atan2(Math.sin(pa - wt.ang), Math.cos(pa - wt.ang)));
+                    if (diff <= wt.spread * 0.52) {
+                      if (def.novaIce) p.slowTimer = Math.max(p.slowTimer || 0, 1.4);
+                      if (damagePlayer(p, Math.round(e.dmg * 0.88))) return;
+                    }
+                  }
+                }
+                playBossCastSfx("cone", ctx.sfx);
               } else if (e.windupType === "ring") {
                 const count = 6 + tier * 2 + (e.enraged ? 2 : 0);
                 const pSpd = 150 + tier * 22;
@@ -2720,13 +2965,13 @@ function mountVampireVs(container, ctx) {
                   const a = (Math.PI * 2 * k) / count + simTime * 0.4;
                   enemyProjectiles.push({
                     x: e.x, y: e.y, vx: Math.cos(a) * pSpd, vy: Math.sin(a) * pSpd,
-                    r: 6 + tier, dmg: Math.round(e.dmg * 0.72), col: def.col || "#ef4444", life: 2.8
+                    r: 6 + tier, dmg: Math.round(e.dmg * 0.72), col: def.col || "#ef4444", trail: [], life: 2.8
                   });
                 }
-                playVsTone(310, 0.1, "triangle", 0.045, 160, ctx.sfx);
+                playBossCastSfx("ring", ctx.sfx);
               } else if (e.windupType === "nova") {
                 const wt = e.windupTarget || { x: e.x, y: e.y, r: 96 + tier * 14 };
-                bossTelegraphs.push({ kind: "pulse", x: wt.x, y: wt.y, r: wt.r, col: def.novaIce ? "#38bdf8" : "#ef4444", life: 0.30, maxLife: 0.30 });
+                bossTelegraphs.push({ kind: "pulse", x: wt.x, y: wt.y, r: wt.r, col: def.novaIce ? "#38bdf8" : "#ef4444", life: 0.34, maxLife: 0.34 });
                 spawnBurstParticles(wt.x, wt.y, def.novaIce ? "#67e8f9" : "#f97316", 14);
                 for (const p of alivePs) {
                   if (Math.hypot(p.x - wt.x, p.y - wt.y) <= wt.r + 8) {
@@ -2734,7 +2979,7 @@ function mountVampireVs(container, ctx) {
                     if (damagePlayer(p, Math.round(e.dmg * 0.85))) return;
                   }
                 }
-                playVsTone(115, 0.14, "square", 0.055, 55, ctx.sfx);
+                playBossCastSfx("nova", ctx.sfx);
               } else if (e.windupType === "summon") {
                 const gType = clamp(tier + 1, 0, 5);
                 const cnt = 3 + tier;
@@ -2742,8 +2987,9 @@ function mountVampireVs(container, ctx) {
                   const a = (Math.PI * 2 * k) / cnt;
                   spawnEnemyNear(gType, a, 125 + Math.random() * 35, tier >= 3 && k === 0);
                 }
+                bossTelegraphs.push({ kind: "summon_pillar", x: e.x, y: e.y, r: e.r + 36, col: "#a855f7", life: 0.48, maxLife: 0.48 });
                 floats.push({ x: e.x, y: e.y - e.r - 10, txt: "📯 召唤护卫!", col: "#c084fc", life: 1.0, vy: -20 });
-                playVsTone(260, 0.14, "sine", 0.05, 520, ctx.sfx);
+                playBossCastSfx("summon", ctx.sfx);
               }
               e.windupType = "";
               e.windupTarget = null;
@@ -2752,29 +2998,19 @@ function mountVampireVs(container, ctx) {
             e.x += ((target.x - e.x) / d) * e.spd * dt;
             e.y += ((target.y - e.y) / d) * e.spd * dt;
             e.skillCd -= dt * (e.enraged ? 1.38 : 1);
-            if (e.skillCd <= 0 && d < 390 && e.spawnAnim <= 0) {
+            if (e.skillCd <= 0 && d < 400 && e.spawnAnim <= 0) {
               const tier = e.bossTier || 1;
               e.skillCd = (def.skillCd || 3.6) * (e.enraged ? 0.72 : 1);
-              const sk = def.skill === "hybrid"
-                ? ["dash", "ring", "nova", "summon"][(e.id + Math.floor(simTime)) % 4]
-                : (def.skill || "dash");
-              e.windupType = sk;
-              if (sk === "dash") {
-                e.windup = 0.68;
-                e.windupTarget = { x: target.x, y: target.y };
-                if (bossTelegraphs.length < 16) bossTelegraphs.push({ kind: "line", x: e.x, y: e.y, tx: target.x, ty: target.y, col: "#ef4444", life: 0.68, maxLife: 0.68 });
-              } else if (sk === "ring") {
-                e.windup = 0.55;
-                if (bossTelegraphs.length < 16) bossTelegraphs.push({ kind: "ring", x: e.x, y: e.y, r: e.r + 30, col: def.col || "#ef4444", life: 0.55, maxLife: 0.55 });
-              } else if (sk === "nova") {
-                e.windup = 0.82;
-                const nr = 92 + tier * 14;
-                e.windupTarget = { x: e.x, y: e.y, r: nr };
-                if (bossTelegraphs.length < 16) bossTelegraphs.push({ kind: "nova", x: e.x, y: e.y, r: nr, col: def.novaIce ? "#38bdf8" : "#ef4444", life: 0.82, maxLife: 0.82 });
-              } else if (sk === "summon") {
-                e.windup = 0.60;
-                if (bossTelegraphs.length < 16) bossTelegraphs.push({ kind: "ring", x: e.x, y: e.y, r: e.r + 34, col: "#a855f7", life: 0.60, maxLife: 0.60 });
+              let sk = def.skill || "dash";
+              if (!e.usedSkill1 && def.skill1) {
+                e.usedSkill1 = true;
+                sk = def.skill1;
+              } else if (def.skill === "hybrid") {
+                const pool = ["dash", "snipe", "cone", "nova", "ring", "summon"];
+                sk = pool[(e.skillCycle || 0) % pool.length];
+                e.skillCycle = (e.skillCycle || 0) + 1;
               }
+              startBossSkillTelegraph(e, sk, target);
             }
           }
         } else {
@@ -2929,8 +3165,8 @@ function mountVampireVs(container, ctx) {
     const nearProj = projectiles.slice(0, 42).map((pr) => [pr.kind, Math.round(pr.x), Math.round(pr.y), Math.round(pr.vx), Math.round(pr.vy), Math.round(pr.r)]);
     const nearZones = holyZones.slice(0, 12).map((z) => [Math.round(z.x), Math.round(z.y), Math.round(z.r), z.evo ? 1 : 0]);
     const nearBraz = braziers.slice(0, 14).map((b) => [Math.round(b.x), Math.round(b.y)]);
-    const nearEp = enemyProjectiles.slice(0, 28).map((ep) => [Math.round(ep.x), Math.round(ep.y), Math.round(ep.vx), Math.round(ep.vy), Math.round(ep.r), ep.col]);
-    const nearTg = bossTelegraphs.slice(0, 10).map((tg) => [tg.kind, Math.round(tg.x), Math.round(tg.y), Math.round(tg.r || 0), Math.round(tg.tx || 0), Math.round(tg.ty || 0), tg.col, Number(tg.life.toFixed(2)), Number(tg.maxLife.toFixed(2))]);
+    const nearEp = enemyProjectiles.slice(0, 28).map((ep) => [Math.round(ep.x), Math.round(ep.y), Math.round(ep.vx), Math.round(ep.vy), Math.round(ep.r), ep.col, ep.isSnipe ? 1 : 0]);
+    const nearTg = bossTelegraphs.slice(0, 10).map((tg) => [tg.kind, Math.round(tg.x), Math.round(tg.y), Math.round(tg.r || 0), Math.round(tg.tx || 0), Math.round(tg.ty || 0), tg.col, Number(tg.life.toFixed(2)), Number(tg.maxLife.toFixed(2)), Number((tg.ang || 0).toFixed(2)), Number((tg.spread || 0).toFixed(2))]);
     const fxOut = netVfxQueue.length ? netVfxQueue : undefined;
     netVfxQueue = [];
 
@@ -3265,34 +3501,145 @@ function mountVampireVs(container, ctx) {
     for (const tg of bossTelegraphs) {
       const prog = clamp(1 - tg.life / Math.max(0.01, tg.maxLife), 0, 1);
       const sx = toSX(tg.x), sy = toSY(tg.y);
+      const isIce = tg.col === "#38bdf8";
       g.save();
       if (tg.kind === "line") {
         const tx = toSX(tg.tx), ty = toSY(tg.ty);
-        g.strokeStyle = `rgba(239, 68, 68, ${0.45 + Math.sin(frame * 0.5) * 0.25})`;
-        g.lineWidth = 4;
+        const a = Math.atan2(ty - sy, tx - sx);
+        const len = Math.max(110, Math.hypot(tx - sx, ty - sy) + 34);
+        g.save();
+        g.translate(sx, sy);
+        g.rotate(a);
+        g.fillStyle = `rgba(239, 68, 68, ${0.14 + prog * 0.16})`;
+        g.fillRect(0, -17, len, 34);
+        g.strokeStyle = `rgba(248, 113, 113, ${0.65 + Math.sin(frame * 0.45) * 0.25})`;
+        g.lineWidth = 1.8;
+        g.strokeRect(0, -17, len, 34);
+        g.strokeStyle = "rgba(254, 240, 138, 0.85)";
+        g.lineWidth = 2;
         g.setLineDash([8, 6]);
-        g.beginPath(); g.moveTo(sx, sy); g.lineTo(tx, ty); g.stroke();
+        g.beginPath(); g.moveTo(0, 0); g.lineTo(len, 0); g.stroke();
         g.setLineDash([]);
+        // Scrolling chevron arrows along charge lane
+        const off = (frame * 3.5) % 28;
+        g.strokeStyle = `rgba(254, 202, 202, ${0.45 + prog * 0.45})`;
+        g.lineWidth = 2.2;
+        for (let d = 16 + off; d < len - 12; d += 28) {
+          g.beginPath(); g.moveTo(d - 6, -8); g.lineTo(d + 2, 0); g.lineTo(d - 6, 8); g.stroke();
+        }
+        g.restore();
         g.strokeStyle = "#fde047";
         g.lineWidth = 2;
-        g.beginPath(); g.arc(tx, ty, 12 + (1 - prog) * 8, 0, Math.PI * 2); g.stroke();
+        g.beginPath(); g.arc(tx, ty, 10 + (1 - prog) * 10, 0, Math.PI * 2); g.stroke();
+      } else if (tg.kind === "snipe") {
+        const a = tg.ang !== undefined ? tg.ang : Math.atan2((tg.ty || tg.y) - tg.y, (tg.tx || tg.x) - tg.x);
+        const len = tg.r || 420;
+        const ex = sx + Math.cos(a) * len, ey = sy + Math.sin(a) * len;
+        g.strokeStyle = `rgba(220, 38, 38, ${0.28 + prog * 0.36})`;
+        g.lineWidth = Math.max(2, 9 * (1 - prog * 0.55));
+        g.beginPath(); g.moveTo(sx, sy); g.lineTo(ex, ey); g.stroke();
+        g.strokeStyle = prog > 0.72 ? "#ffffff" : "#fca5a5";
+        g.lineWidth = 1.6 + prog * 1.1;
+        g.beginPath(); g.moveTo(sx, sy); g.lineTo(ex, ey); g.stroke();
+        if (tg.tx !== undefined && tg.ty !== undefined) {
+          const lx = toSX(tg.tx), ly = toSY(tg.ty);
+          const lr = 7 + (1 - prog) * 18;
+          g.translate(lx, ly);
+          g.rotate(simTime * 3.5);
+          g.strokeStyle = prog > 0.7 ? "#fef08a" : "#ef4444";
+          g.lineWidth = 2;
+          g.beginPath();
+          for (let ci = 0; ci < 3; ci++) {
+            const ca = (Math.PI * 2 * ci) / 3;
+            if (ci === 0) g.moveTo(Math.cos(ca) * lr, Math.sin(ca) * lr);
+            else g.lineTo(Math.cos(ca) * lr, Math.sin(ca) * lr);
+          }
+          g.closePath();
+          g.stroke();
+        }
+      } else if (tg.kind === "cone") {
+        const r = tg.r || 160;
+        const ang = tg.ang || 0;
+        const halfSp = (tg.spread || 1.22) * 0.5;
+        g.fillStyle = isIce ? "rgba(56, 189, 248, 0.16)" : "rgba(249, 115, 22, 0.17)";
+        g.beginPath(); g.moveTo(sx, sy); g.arc(sx, sy, r, ang - halfSp, ang + halfSp); g.closePath(); g.fill();
+        g.fillStyle = isIce ? "rgba(103, 232, 249, 0.34)" : "rgba(239, 68, 68, 0.34)";
+        g.beginPath(); g.moveTo(sx, sy); g.arc(sx, sy, Math.max(8, r * prog), ang - halfSp, ang + halfSp); g.closePath(); g.fill();
+        g.strokeStyle = tg.col || "#f97316";
+        g.lineWidth = 2.2;
+        g.beginPath(); g.moveTo(sx, sy); g.arc(sx, sy, r, ang - halfSp, ang + halfSp); g.closePath(); g.stroke();
+      } else if (tg.kind === "cone_wave") {
+        const r = tg.r || 160;
+        const ang = tg.ang || 0;
+        const halfSp = (tg.spread || 1.22) * 0.5;
+        g.globalAlpha = clamp(1 - prog, 0, 1);
+        g.fillStyle = isIce ? "rgba(186, 230, 253, 0.38)" : "rgba(251, 146, 60, 0.42)";
+        g.beginPath(); g.moveTo(sx, sy); g.arc(sx, sy, r * (0.3 + prog * 0.8), ang - halfSp, ang + halfSp); g.closePath(); g.fill();
+        g.strokeStyle = isIce ? "#e0f2fe" : "#fef08a";
+        g.lineWidth = 4;
+        g.beginPath(); g.arc(sx, sy, r * (0.3 + prog * 0.8), ang - halfSp, ang + halfSp); g.stroke();
       } else if (tg.kind === "nova") {
-        g.fillStyle = tg.col === "#38bdf8" ? "rgba(56, 189, 248, 0.16)" : "rgba(239, 68, 68, 0.16)";
+        g.fillStyle = isIce ? "rgba(56, 189, 248, 0.16)" : "rgba(239, 68, 68, 0.16)";
         g.beginPath(); g.arc(sx, sy, tg.r, 0, Math.PI * 2); g.fill();
         g.strokeStyle = tg.col || "#ef4444";
-        g.lineWidth = 2;
+        g.lineWidth = 2.2;
+        g.setLineDash([7, 5]);
         g.beginPath(); g.arc(sx, sy, tg.r, 0, Math.PI * 2); g.stroke();
-        g.fillStyle = tg.col === "#38bdf8" ? "rgba(103, 232, 249, 0.30)" : "rgba(248, 113, 113, 0.32)";
+        g.setLineDash([]);
+        g.fillStyle = isIce ? "rgba(103, 232, 249, 0.34)" : "rgba(248, 113, 113, 0.34)";
         g.beginPath(); g.arc(sx, sy, Math.max(4, tg.r * prog), 0, Math.PI * 2); g.fill();
-      } else if (tg.kind === "ring") {
-        g.strokeStyle = tg.col || "#a855f7";
-        g.lineWidth = 2.4;
-        g.beginPath(); g.arc(sx, sy, tg.r * (0.75 + prog * 0.35), 0, Math.PI * 2); g.stroke();
       } else if (tg.kind === "pulse") {
-        g.globalAlpha = clamp(1 - prog, 0, 1);
+        const fade = clamp(1 - prog, 0, 1);
+        g.globalAlpha = fade;
         g.strokeStyle = tg.col || "#f97316";
-        g.lineWidth = 4;
-        g.beginPath(); g.arc(sx, sy, tg.r * (0.4 + prog * 0.6), 0, Math.PI * 2); g.stroke();
+        g.lineWidth = 4.5;
+        g.beginPath(); g.arc(sx, sy, tg.r * (0.4 + prog * 0.62), 0, Math.PI * 2); g.stroke();
+        g.strokeStyle = "#fef08a";
+        g.lineWidth = 2.2;
+        g.beginPath(); g.arc(sx, sy, tg.r * (0.2 + prog * 0.82), 0, Math.PI * 2); g.stroke();
+        if (prog < 0.45) {
+          g.globalAlpha = (1 - prog / 0.45) * 0.35;
+          g.fillStyle = isIce ? "#bae6fd" : "#fed7aa";
+          g.beginPath(); g.arc(sx, sy, tg.r * (0.55 + prog * 0.45), 0, Math.PI * 2); g.fill();
+        }
+      } else if (tg.kind === "ring") {
+        const rr = tg.r * (0.82 + prog * 0.28);
+        g.strokeStyle = tg.col || "#ef4444";
+        g.lineWidth = 2.2;
+        g.beginPath(); g.arc(sx, sy, rr, 0, Math.PI * 2); g.stroke();
+        g.translate(sx, sy);
+        g.rotate(simTime * 2.2);
+        // Hexagram + 8 radial trajectory preview rays
+        g.strokeStyle = "rgba(254, 240, 138, 0.72)";
+        g.lineWidth = 1.4;
+        for (let k = 0; k < 8; k++) {
+          const ra = (Math.PI * 2 * k) / 8;
+          g.beginPath();
+          g.moveTo(Math.cos(ra) * (rr * 0.65), Math.sin(ra) * (rr * 0.65));
+          g.lineTo(Math.cos(ra) * (rr * 1.45), Math.sin(ra) * (rr * 1.45));
+          g.stroke();
+        }
+      } else if (tg.kind === "summon") {
+        const rr = tg.r * (0.85 + Math.sin(frame * 0.35) * 0.08);
+        g.strokeStyle = "#a855f7";
+        g.lineWidth = 2.4;
+        g.setLineDash([6, 4]);
+        g.beginPath(); g.arc(sx, sy, rr, 0, Math.PI * 2); g.stroke();
+        g.setLineDash([]);
+        g.strokeStyle = "rgba(216, 180, 254, 0.75)";
+        g.lineWidth = 1.6;
+        g.beginPath(); g.arc(sx, sy, rr * (1 - prog * 0.45), 0, Math.PI * 2); g.stroke();
+      } else if (tg.kind === "summon_pillar") {
+        const fade = clamp(1 - prog, 0, 1);
+        g.globalAlpha = fade;
+        const grad = g.createLinearGradient(sx, sy - 135, sx, sy + 10);
+        grad.addColorStop(0, "rgba(192, 132, 252, 0)");
+        grad.addColorStop(1, "rgba(168, 85, 247, 0.58)");
+        g.fillStyle = grad;
+        g.fillRect(sx - tg.r * 0.42, sy - 135, tg.r * 0.84, 145);
+        g.strokeStyle = "#e9d5ff";
+        g.lineWidth = 2.6;
+        g.beginPath(); g.arc(sx, sy, tg.r * (0.4 + prog * 0.75), 0, Math.PI * 2); g.stroke();
       }
       g.restore();
     }
@@ -3332,6 +3679,18 @@ function mountVampireVs(container, ctx) {
         const sz = e.boss ? clamp(Math.round(e.r * 2.15), 48, 56) : e.elite ? 38 : clamp(Math.round(e.r * 2.7), 30, 34);
         const half = Math.floor(sz / 2);
         const flip = targetP && targetP.x < e.x;
+        if (e.boss && Array.isArray(e.dashTrail) && e.dashTrail.length > 0) {
+          for (let ti = 0; ti < e.dashTrail.length; ti++) {
+            const dtPt = e.dashTrail[ti];
+            const dAlpha = clamp(dtPt.life / 0.24, 0, 1) * 0.42;
+            g.save();
+            g.globalAlpha = dAlpha;
+            g.translate(toSX(dtPt.x), toSY(dtPt.y));
+            if (flip) g.scale(-1, 1);
+            g.drawImage(VS_ATLAS.white[`enemy_${e.t}`] || eSp, -half, -half, sz, sz);
+            g.restore();
+          }
+        }
         const speedRate = motion === "fly" ? 9.5 : motion === "heavy" ? 5.2 : 7.4;
         const phase = simTime * speedRate + e.id * 1.37;
 
@@ -3629,10 +3988,15 @@ function mountVampireVs(container, ctx) {
 
       if (pr.kind === 0 || pr.kind === 1) {
         const wSp = useAtlas ? VS_ATLAS.sprites[pr.kind === 1 ? "evo_wand" : "fx_orb"] : null;
+        const hCol = pr.kind === 1 ? "#fef08a" : "#7dd3fc";
+        const hOrb = Math.sin(frame * 0.38 + pr.x * 0.06) * 5;
+        g.fillStyle = hCol;
+        g.fillRect(sx - 1.5, sy + hOrb - 1.5, 3, 3);
+        g.fillRect(sx - 1.5, sy - hOrb - 1.5, 3, 3);
         if (wSp) {
           const sz = pr.kind === 1 ? 24 : 20;
-          g.fillStyle = pr.kind === 1 ? "rgba(250, 204, 21, 0.30)" : "rgba(56, 189, 248, 0.30)";
-          g.beginPath(); g.arc(sx, sy, sz * 0.56, 0, Math.PI * 2); g.fill();
+          g.fillStyle = pr.kind === 1 ? "rgba(250, 204, 21, 0.32)" : "rgba(56, 189, 248, 0.32)";
+          g.beginPath(); g.arc(sx, sy, sz * 0.58, 0, Math.PI * 2); g.fill();
           g.save(); g.translate(sx, sy); g.rotate(frame * 0.24 + pr.x * 0.04);
           g.drawImage(wSp, -sz / 2, -sz / 2, sz, sz);
           g.restore();
@@ -3644,6 +4008,13 @@ function mountVampireVs(container, ctx) {
       } else if (pr.kind === 2 || pr.kind === 3) {
         const kSp = useAtlas ? VS_ATLAS.sprites[pr.kind === 3 ? "evo_knife" : "wpn_knife"] : null;
         const ang = Math.atan2(pr.vy, pr.vx);
+        g.save();
+        g.translate(sx, sy);
+        g.rotate(ang);
+        g.strokeStyle = pr.kind === 3 ? "rgba(52, 211, 153, 0.65)" : "rgba(226, 232, 240, 0.55)";
+        g.lineWidth = 2;
+        g.beginPath(); g.moveTo(-14, 0); g.lineTo(6, 0); g.stroke();
+        g.restore();
         if (kSp) {
           g.save(); g.translate(sx, sy); g.rotate(ang + Math.PI * 0.25);
           g.drawImage(kSp, -11, -11, 22, 22);
@@ -3658,10 +4029,11 @@ function mountVampireVs(container, ctx) {
         const aSp = useAtlas ? VS_ATLAS.sprites[pr.kind === 5 ? "evo_axe" : "wpn_axe"] : null;
         if (aSp) {
           const sz = pr.kind === 5 ? 34 : 28;
-          g.save(); g.translate(sx, sy); g.rotate(frame * 0.32 + pr.x * 0.05);
-          g.strokeStyle = pr.kind === 5 ? "rgba(192, 132, 252, 0.55)" : "rgba(226, 232, 240, 0.42)";
-          g.lineWidth = 2.5;
-          g.beginPath(); g.arc(0, 0, sz * 0.48, -0.8, 1.4); g.stroke();
+          g.save(); g.translate(sx, sy); g.rotate(frame * 0.34 + pr.x * 0.05);
+          g.strokeStyle = pr.kind === 5 ? "rgba(244, 63, 94, 0.68)" : "rgba(251, 146, 60, 0.58)";
+          g.lineWidth = 2.8;
+          g.beginPath(); g.arc(0, 0, sz * 0.50, -0.9, 1.3); g.stroke();
+          g.beginPath(); g.arc(0, 0, sz * 0.50, 2.2, 4.4); g.stroke();
           g.drawImage(aSp, -sz / 2, -sz / 2, sz, sz);
           g.restore();
         } else {
@@ -3714,13 +4086,41 @@ function mountVampireVs(container, ctx) {
     // 8.5 Boss Enemy Projectiles & Thrown Santa Water Flasks
     for (const ep of enemyProjectiles) {
       const sx = toSX(ep.x), sy = toSY(ep.y);
-      if (sx < -24 || sx > W + 24 || sy < -24 || sy > H + 24) continue;
-      g.fillStyle = "rgba(15, 23, 42, 0.72)";
-      g.beginPath(); g.arc(sx, sy, ep.r + 3, 0, Math.PI * 2); g.fill();
-      g.fillStyle = ep.col || "#ef4444";
-      g.beginPath(); g.arc(sx, sy, ep.r, 0, Math.PI * 2); g.fill();
-      g.fillStyle = "#fef08a";
-      g.beginPath(); g.arc(sx, sy, Math.max(2, ep.r * 0.42), 0, Math.PI * 2); g.fill();
+      if (sx < -32 || sx > W + 32 || sy < -32 || sy > H + 32) continue;
+      if (Array.isArray(ep.trail) && ep.trail.length > 0) {
+        g.save();
+        g.strokeStyle = ep.col || "#ef4444";
+        g.lineCap = "round";
+        for (let ti = 0; ti < ep.trail.length; ti++) {
+          const n0 = ep.trail[ti];
+          const n1 = ti + 1 < ep.trail.length ? ep.trail[ti + 1] : ep;
+          const frac = (ti + 1) / (ep.trail.length + 1);
+          g.globalAlpha = frac * (ep.isSnipe ? 0.72 : 0.45);
+          g.lineWidth = Math.max(2, ep.r * (ep.isSnipe ? 1.05 : 0.75) * frac);
+          g.beginPath(); g.moveTo(toSX(n0.x), toSY(n0.y)); g.lineTo(toSX(n1.x), toSY(n1.y)); g.stroke();
+        }
+        g.restore();
+      }
+      if (ep.isSnipe) {
+        const ang = Math.atan2(ep.vy, ep.vx);
+        g.save();
+        g.translate(sx, sy);
+        g.rotate(ang);
+        g.fillStyle = "rgba(127, 29, 29, 0.75)";
+        g.beginPath(); g.ellipse(0, 0, ep.r * 2.1, ep.r * 0.9, 0, 0, Math.PI * 2); g.fill();
+        g.fillStyle = "#dc2626";
+        g.beginPath(); g.moveTo(ep.r * 2.2, 0); g.lineTo(-ep.r * 1.4, -ep.r * 0.75); g.lineTo(-ep.r * 0.8, 0); g.lineTo(-ep.r * 1.4, ep.r * 0.75); g.closePath(); g.fill();
+        g.fillStyle = "#fecaca";
+        g.beginPath(); g.moveTo(ep.r * 1.6, 0); g.lineTo(-ep.r * 0.5, -ep.r * 0.3); g.lineTo(-ep.r * 0.5, ep.r * 0.3); g.closePath(); g.fill();
+        g.restore();
+      } else {
+        g.fillStyle = "rgba(15, 23, 42, 0.72)";
+        g.beginPath(); g.arc(sx, sy, ep.r + 3, 0, Math.PI * 2); g.fill();
+        g.fillStyle = ep.col || "#ef4444";
+        g.beginPath(); g.arc(sx, sy, ep.r, 0, Math.PI * 2); g.fill();
+        g.fillStyle = "#fef08a";
+        g.beginPath(); g.arc(sx, sy, Math.max(2, ep.r * 0.42), 0, Math.PI * 2); g.fill();
+      }
     }
 
     for (const fl of waterFlasks) {
@@ -3732,6 +4132,13 @@ function mountVampireVs(container, ctx) {
       g.strokeStyle = fl.evo ? "rgba(56, 189, 248, 0.55)" : "rgba(96, 165, 250, 0.45)";
       g.lineWidth = 2;
       g.beginPath(); g.moveTo(toSX(fl.sx), toSY(fl.sy)); g.lineTo(sx, sy); g.stroke();
+      for (let si = 1; si <= 2; si++) {
+        const spP = Math.max(0, prg - si * 0.12);
+        const px0 = toSX(fl.sx + (fl.tx - fl.sx) * spP);
+        const py0 = toSY(fl.sy + (fl.ty - fl.sy) * spP - Math.sin(spP * Math.PI) * 58);
+        g.fillStyle = fl.evo ? "#bae6fd" : "#93c5fd";
+        g.fillRect(px0 - 1.5, py0 - 1.5, 3, 3);
+      }
       const wSp = useAtlas ? VS_ATLAS.sprites[fl.evo ? "evo_water" : "wpn_water"] : null;
       if (wSp) {
         g.translate(sx, sy);
@@ -3743,34 +4150,94 @@ function mountVampireVs(container, ctx) {
       g.restore();
     }
 
-    // 9. Multi-Layer Whip Slashes, Multi-Fork Sky Lightning & Skill Impact Flashes
+    // 9. Dark-Red Waving Whip & Sonic Boom Mini-Explosion, Sky Lightning & Hero Skill Flashes
     for (const sl of slashedFx) {
-      const alpha = clamp(sl.life / sl.maxLife, 0, 1);
-      const sx = toSX(sl.x), sy = toSY(sl.y);
+      const prog = clamp(1 - sl.life / Math.max(0.01, sl.maxLife), 0, 1);
       const ang = sl.ang !== undefined ? sl.ang : (sl.sign >= 0 ? 0 : Math.PI);
+      const ox = sl.ox !== undefined ? sl.ox : (sl.x - Math.cos(ang) * sl.w * 0.5);
+      const oy = sl.oy !== undefined ? sl.oy : (sl.y - Math.sin(ang) * sl.w * 0.5);
+      const osx = toSX(ox), osy = toSY(oy);
+      const reach = Math.max(60, sl.w);
+      const thick = Math.max(22, sl.h);
+      const ext = clamp(prog / 0.40, 0.12, 1.0);
+      const lashAlpha = clamp(1 - Math.max(0, prog - 0.34) * 1.55, 0, 1);
+      const waveSign = sl.sign || 1;
+      const seed = sl.seed || 0;
+      const pts = [];
+      for (let i = 0; i <= 8; i++) {
+        const u = i / 8;
+        const px = u * reach * ext;
+        const env = Math.sin(u * Math.PI * 0.92);
+        const py = Math.sin(u * Math.PI * 2.3 - prog * 12 + seed) * (thick * 0.44) * env * waveSign;
+        pts.push({ x: px, y: py });
+      }
+      const tip = pts[pts.length - 1];
+
       g.save();
-      g.translate(sx, sy);
+      g.translate(osx, osy);
       g.rotate(ang);
-      g.globalAlpha = alpha;
-      // Outer glowing crescent wave
-      g.strokeStyle = sl.evo ? "#f43f5e" : "#bae6fd";
-      g.lineWidth = Math.max(8, sl.h * 0.36);
-      g.beginPath();
-      g.ellipse(0, 0, sl.w * 0.52, sl.h * 0.50, 0, -0.78, 0.78);
-      g.stroke();
-      // Sharp bright core arc
-      g.strokeStyle = sl.evo ? "#fda4af" : "#ffffff";
-      g.lineWidth = 3.5;
-      g.beginPath();
-      g.ellipse(2, 0, sl.w * 0.48, sl.h * 0.42, 0, -0.65, 0.65);
-      g.stroke();
-      // Central whip snap line + arc sparks
-      g.strokeStyle = "#fde047";
-      g.lineWidth = 2.6;
-      g.beginPath(); g.moveTo(-sl.w * 0.44, 0); g.lineTo(sl.w * 0.48, 0); g.stroke();
-      g.fillStyle = "#fef08a";
-      g.fillRect(sl.w * 0.42, -Math.round(sl.h * 0.25), 3, 3);
-      g.fillRect(sl.w * 0.38, Math.round(sl.h * 0.22), 3, 3);
+      g.lineCap = "round";
+      g.lineJoin = "round";
+
+      if (lashAlpha > 0.02) {
+        const strokeWave = (col, lw, a) => {
+          g.globalAlpha = a;
+          g.strokeStyle = col;
+          g.lineWidth = lw;
+          g.beginPath();
+          g.moveTo(pts[0].x, pts[0].y);
+          for (let i = 1; i < pts.length; i++) g.lineTo(pts[i].x, pts[i].y);
+          g.stroke();
+        };
+        strokeWave(sl.evo ? "#4c0519" : "#450a0a", Math.max(8, thick * 0.34) * (1 - prog * 0.45), lashAlpha * 0.85);
+        strokeWave(sl.evo ? "#be123c" : "#991b1b", Math.max(5, thick * 0.20) * (1 - prog * 0.35), lashAlpha);
+        strokeWave(sl.evo ? "#f43f5e" : "#dc2626", 2.8, lashAlpha);
+        if (prog < 0.58) strokeWave("#fecdd3", 1.15, lashAlpha * 0.9);
+      }
+
+      // Tip supersonic crack & crimson mini-explosion
+      if (prog >= 0.14) {
+        const bp = clamp((prog - 0.14) / 0.86, 0, 1);
+        const boomFade = clamp(1 - bp, 0, 1);
+        const boomR = thick * (0.42 + bp * 1.15);
+        g.save();
+        g.translate(tip.x, tip.y);
+        // Dark-red outer shockwave ring + sharp white-rose sonic crack ring
+        g.globalAlpha = boomFade * 0.72;
+        g.strokeStyle = sl.evo ? "#be123c" : "#991b1b";
+        g.lineWidth = 4.2 * (1 - bp * 0.5);
+        g.beginPath(); g.arc(0, 0, boomR, 0, Math.PI * 2); g.stroke();
+        g.globalAlpha = boomFade * 0.92;
+        g.strokeStyle = sl.evo ? "#fda4af" : "#fecaca";
+        g.lineWidth = 1.8;
+        g.beginPath(); g.arc(0, 0, boomR * 0.76, 0, Math.PI * 2); g.stroke();
+        // Fiery crimson core micro-blast in first 55% of explosion
+        if (bp < 0.58) {
+          const coreF = 1 - bp / 0.58;
+          g.globalAlpha = coreF * 0.88;
+          g.fillStyle = sl.evo ? "#f43f5e" : "#dc2626";
+          g.beginPath();
+          for (let sp = 0; sp < 10; sp++) {
+            const sa = (Math.PI * 2 * sp) / 10 + seed;
+            const sr = (sp % 2 === 0 ? 0.62 : 0.28) * boomR * (0.7 + bp * 0.5);
+            if (sp === 0) g.moveTo(Math.cos(sa) * sr, Math.sin(sa) * sr);
+            else g.lineTo(Math.cos(sa) * sr, Math.sin(sa) * sr);
+          }
+          g.closePath();
+          g.fill();
+          g.fillStyle = "#ffe4e6";
+          g.beginPath(); g.arc(0, 0, Math.max(3, boomR * 0.24 * coreF), 0, Math.PI * 2); g.fill();
+        }
+        // Flying dark-red & glowing sparks
+        g.globalAlpha = boomFade;
+        for (let k = 0; k < 6; k++) {
+          const ka = (Math.PI * 2 * k) / 6 + seed * 1.7;
+          const kd = boomR * (0.35 + bp * 0.92);
+          g.fillStyle = k % 2 === 0 ? "#dc2626" : "#fda4af";
+          g.fillRect(Math.cos(ka) * kd - 2, Math.sin(ka) * kd - 2, 4, 4);
+        }
+        g.restore();
+      }
       g.restore();
     }
 
@@ -3807,9 +4274,73 @@ function mountVampireVs(container, ctx) {
     for (const sf of skillFlashes) {
       const prog = clamp(1 - sf.life / Math.max(0.01, sf.maxLife), 0, 1);
       const sx = toSX(sf.x), sy = toSY(sf.y);
+      const rr = (sf.r || 15) * (0.45 + prog * 0.72);
       g.save();
       g.globalAlpha = clamp(1 - prog, 0, 1);
-      if (sf.kind === "hit_slash") {
+      if (sf.kind === "whip_pop") {
+        g.fillStyle = "rgba(153, 27, 27, 0.35)";
+        g.beginPath(); g.arc(sx, sy, rr * 0.72, 0, Math.PI * 2); g.fill();
+        g.strokeStyle = sf.col || "#dc2626";
+        g.lineWidth = 2.6;
+        g.beginPath(); g.arc(sx, sy, rr, 0, Math.PI * 2); g.stroke();
+        g.strokeStyle = "#fecaca";
+        g.lineWidth = 1.4;
+        g.beginPath(); g.arc(sx, sy, rr * 0.58, 0, Math.PI * 2); g.stroke();
+      } else if (sf.kind === "cast_arcane" || sf.kind === "hit_arcane") {
+        g.translate(sx, sy);
+        g.rotate((sf.ang || 0) + prog * 2.2);
+        const cr = (sf.r || 14) * (sf.kind === "cast_arcane" ? (0.7 + prog * 0.35) : (0.5 + prog * 0.65));
+        g.strokeStyle = sf.col || "#38bdf8";
+        g.lineWidth = 1.8;
+        for (let tri = 0; tri < 2; tri++) {
+          g.beginPath();
+          for (let k = 0; k < 3; k++) {
+            const a = (Math.PI * 2 * k) / 3 + tri * (Math.PI / 3);
+            if (k === 0) g.moveTo(Math.cos(a) * cr, Math.sin(a) * cr);
+            else g.lineTo(Math.cos(a) * cr, Math.sin(a) * cr);
+          }
+          g.closePath();
+          g.stroke();
+        }
+        g.fillStyle = "#ffffff";
+        g.beginPath(); g.arc(0, 0, Math.max(2, cr * 0.22 * (1 - prog)), 0, Math.PI * 2); g.fill();
+      } else if (sf.kind === "cast_blade") {
+        g.translate(sx, sy);
+        g.rotate(sf.ang || 0);
+        const cone = (sf.r || 14) * (0.7 + prog * 0.55);
+        g.strokeStyle = sf.col || "#e2e8f0";
+        g.lineWidth = 2.4;
+        g.beginPath(); g.moveTo(-cone * 0.5, -cone * 0.55); g.lineTo(cone * 0.65, 0); g.lineTo(-cone * 0.5, cone * 0.55); g.stroke();
+      } else if (sf.kind === "hit_holy") {
+        g.translate(sx, sy);
+        g.rotate(prog * 1.4);
+        const hr = (sf.r || 14) * (0.55 + prog * 0.55);
+        g.strokeStyle = sf.col || "#fbbf24";
+        g.lineWidth = 2;
+        g.beginPath(); g.moveTo(-hr, 0); g.lineTo(hr, 0); g.moveTo(0, -hr); g.lineTo(0, hr); g.stroke();
+        g.beginPath(); g.arc(0, 0, hr * 0.65, 0, Math.PI * 2); g.stroke();
+      } else if (sf.kind === "cast_cleave" || sf.kind === "hit_cleave") {
+        g.translate(sx, sy);
+        g.rotate((sf.ang || 0) + prog * 4.5);
+        const ar = (sf.r || 18) * (0.55 + prog * 0.65);
+        g.strokeStyle = sf.col || "#fb923c";
+        g.lineWidth = 3;
+        g.beginPath(); g.arc(0, 0, ar, -0.9, 1.3); g.stroke();
+        g.beginPath(); g.arc(0, 0, ar, 2.2, 4.4); g.stroke();
+      } else if (sf.kind === "splash_burst") {
+        g.strokeStyle = sf.col || "#60a5fa";
+        g.lineWidth = 2.4;
+        g.beginPath(); g.arc(sx, sy, rr, 0, Math.PI * 2); g.stroke();
+        g.strokeStyle = "#e0f2fe";
+        g.lineWidth = 1.6;
+        g.beginPath(); g.arc(sx, sy, rr * 0.62, 0, Math.PI * 2); g.stroke();
+        g.fillStyle = "#bae6fd";
+        for (let di = 0; di < 4; di++) {
+          const da = (Math.PI * 0.5) * di + 0.4;
+          const dd = rr * 0.85;
+          g.fillRect(sx + Math.cos(da) * dd - 1.5, sy + Math.sin(da) * dd - 1.5 - prog * 8, 3, 3);
+        }
+      } else if (sf.kind === "hit_slash") {
         g.translate(sx, sy);
         g.rotate(sf.ang || 0);
         g.strokeStyle = sf.col || "#f8fafc";
@@ -3824,7 +4355,7 @@ function mountVampireVs(container, ctx) {
       } else {
         g.strokeStyle = sf.col || "#38bdf8";
         g.lineWidth = sf.kind === "garlic_wave" ? 2.6 : 2.2;
-        g.beginPath(); g.arc(sx, sy, (sf.r || 14) * (0.45 + prog * 0.72), 0, Math.PI * 2); g.stroke();
+        g.beginPath(); g.arc(sx, sy, rr, 0, Math.PI * 2); g.stroke();
       }
       g.restore();
     }
@@ -3972,6 +4503,19 @@ function mountVampireVs(container, ctx) {
         updateHud();
       }
     },
+    triggerBossSkill: (skillType = "snipe") => {
+      if (state !== "play" || (isMp && myIdx !== 0)) return false;
+      let boss = enemies.find((e) => e.boss);
+      if (!boss) {
+        spawnEnemyNear(12, 0, 210, true, 1);
+        boss = enemies.find((e) => e.boss);
+      }
+      if (!boss) return false;
+      boss.spawnAnim = 0;
+      boss.dashTimer = 0;
+      const p = players[myIdx] || players[0];
+      return startBossSkillTelegraph(boss, skillType, p);
+    },
     giveTestKit: (wList = ["whip", "wand", "knife", "garlic", "bible", "lightning", "axe", "cross", "water", "firewand"], evo = false) => {
       const me = players[myIdx] || players[0];
       if (!me) return;
@@ -4063,14 +4607,14 @@ function mountVampireVs(container, ctx) {
         }
         if (Array.isArray(p.pk)) pickups = p.pk.map((a) => ({ kind: PICKUP_KINDS[a[0]] || "gem_b", x: a[1], y: a[2], val: a[3] }));
         if (Array.isArray(p.pr)) projectiles = p.pr.map((a) => ({ kind: a[0], x: a[1], y: a[2], vx: a[3], vy: a[4], r: a[5] }));
-        if (Array.isArray(p.ep)) enemyProjectiles = p.ep.map((a) => ({ x: a[0], y: a[1], vx: a[2], vy: a[3], r: a[4], col: a[5] || "#ef4444" }));
-        if (Array.isArray(p.tg)) bossTelegraphs = p.tg.map((a) => ({ kind: a[0], x: a[1], y: a[2], r: a[3], tx: a[4], ty: a[5], col: a[6], life: a[7], maxLife: a[8] }));
+        if (Array.isArray(p.ep)) enemyProjectiles = p.ep.map((a) => ({ x: a[0], y: a[1], vx: a[2], vy: a[3], r: a[4], col: a[5] || "#ef4444", isSnipe: !!a[6] }));
+        if (Array.isArray(p.tg)) bossTelegraphs = p.tg.map((a) => ({ kind: a[0], x: a[1], y: a[2], r: a[3], tx: a[4], ty: a[5], col: a[6], life: a[7], maxLife: a[8], ang: a[9] || 0, spread: a[10] || 0 }));
         if (Array.isArray(p.hz)) holyZones = p.hz.map((a) => ({ x: a[0], y: a[1], r: a[2], evo: !!a[3] }));
         if (Array.isArray(p.bz)) braziers = p.bz.map((a, idx) => ({ id: `rb_${idx}`, x: a[0], y: a[1] }));
         if (Array.isArray(p.fx)) {
           for (const fxItem of p.fx) {
-            if (fxItem[0] === 0) slashedFx.push({ x: fxItem[1], y: fxItem[2], w: fxItem[3], h: fxItem[4], evo: !!fxItem[5], sign: fxItem[6] || 1, ang: fxItem[7], life: 0.2, maxLife: 0.2 });
-            else if (fxItem[0] === 1) lightningFx.push({ x: fxItem[1], y: fxItem[2], r: fxItem[3], evo: !!fxItem[4], seed: fxItem[1], life: 0.24, maxLife: 0.24 });
+            if (fxItem[0] === 0) slashedFx.push({ x: fxItem[1], y: fxItem[2], w: fxItem[3], h: fxItem[4], evo: !!fxItem[5], sign: fxItem[6] || 1, ang: fxItem[7], ox: fxItem[8], oy: fxItem[9], seed: (fxItem[1] + fxItem[2]) * 0.05, life: 0.30, maxLife: 0.30 });
+            else if (fxItem[0] === 1) lightningFx.push({ x: fxItem[1], y: fxItem[2], r: fxItem[3], evo: !!fxItem[4], seed: fxItem[1], life: 0.30, maxLife: 0.30 });
           }
         }
         const totalScore = kills * 10 + Math.floor(simTime) * 5;
