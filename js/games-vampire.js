@@ -708,6 +708,8 @@ function mountVampireVs(container, ctx) {
   let braziers = [];
   let slashedFx = [];
   let lightningFx = [];
+  let waterFlasks = [];
+  let skillFlashes = [];
   let deathPops = [];
   let particles = [];
   let floats = [];
@@ -810,6 +812,7 @@ function mountVampireVs(container, ctx) {
       slowTimer: 0,
       relicNovaCd: 2.0,
       relicFrostCd: 2.8,
+      lockTargetId: null,
       damageDone: d,
       cooldowns: { whip: 0.35, wand: 0.45, knife: 0.3, garlic: 0.2, lightning: 0.9, axe: 0.6, cross: 0.7, water: 0.5, firewand: 0.8 },
       whipStep: 0
@@ -917,6 +920,8 @@ function mountVampireVs(container, ctx) {
     braziers = [];
     slashedFx = [];
     lightningFx = [];
+    waterFlasks = [];
+    skillFlashes = [];
     deathPops = [];
     particles = [];
     floats = [];
@@ -1899,11 +1904,38 @@ function mountVampireVs(container, ctx) {
     }
   }
 
-  // ===== All 10 Auto-Attacking Weapons + Relic Auras & Limit Break =====
+  function pushSkillFlash(item) {
+    if (skillFlashes.length >= 36) skillFlashes.shift();
+    skillFlashes.push(item);
+  }
+
+  function findAutoTargets(p, maxDist = 460, count = 1, preferBoss = false) {
+    if (!p || enemies.length === 0) return [];
+    const cand = [];
+    for (let i = 0; i < enemies.length; i++) {
+      const e = enemies[i];
+      if (e.hp <= 0) continue;
+      const d = Math.hypot(e.x - p.x, e.y - p.y);
+      if (d <= maxDist) {
+        const score = preferBoss
+          ? (e.boss && d < 320 ? d * 0.55 : e.elite && d < 280 ? d * 0.72 : d)
+          : d;
+        cand.push({ e, d, score });
+      }
+    }
+    if (cand.length === 0) return [];
+    cand.sort((a, b) => a.score - b.score);
+    return cand.slice(0, count).map((x) => x.e);
+  }
+
+  // ===== All 10 Auto-Locking & VFX-Enhanced Weapons + Relic Auras =====
   function stepWeaponsForPlayer(p, dt) {
-    if (!p.alive) return;
+    if (!p.alive) { p.lockTargetId = null; return; }
     const st = getPlayerStats(p);
     if (st.regen > 0 && p.hp < p.maxHp) p.hp = Math.min(p.maxHp, p.hp + st.regen * dt);
+
+    const primaryLock = findAutoTargets(p, 460, 1, true)[0];
+    p.lockTargetId = primaryLock ? primaryLock.id : null;
 
     // Relic T3 Passive Pulses: Dragon Heart (Fiery Wave) & Frost Core (Frost Nova)
     if ((p.relics?.dragon_heart || 0) > 0) {
@@ -1939,7 +1971,7 @@ function mountVampireVs(container, ctx) {
       }
     }
 
-    // 1. Whip / Bloody Tear
+    // 1. Whip / Bloody Tear (360° Auto-Lock Crescent Slash)
     if (p.weapons.whip) {
       const lv = p.weapons.whip;
       const evo = !!p.evos.whip;
@@ -1949,31 +1981,40 @@ function mountVampireVs(container, ctx) {
         p.cooldowns.whip = (evo ? 0.88 : Math.max(0.82, 1.32 - lv * 0.09)) * st.cooldownMult;
         p.pulse = Math.max(p.pulse || 0, 0.14);
         const strikes = evo ? (2 + Math.min(2, lb.extraAmt)) : (lv >= 3 ? 2 : 1);
-        const dirSign = p.fx >= 0 ? 1 : -1;
         const reach = (122 + lv * 11) * st.area * lb.areaMult * (evo ? 1.24 : 1);
         const thick = (36 + lv * 3) * st.area * lb.areaMult * (evo ? 1.25 : 1);
         const dmg = (22 + lv * 8) * st.might * lb.dmgMult * (evo ? 1.8 : 1);
+        const tgts = findAutoTargets(p, Math.max(220, reach + 95), strikes, true);
+        const fallbackAng = Math.atan2(p.fy, p.fx);
         for (let sIdx = 0; sIdx < strikes; sIdx++) {
-          const sign = sIdx % 2 === 0 ? dirSign : -dirSign;
-          const cx = p.x + sign * (reach * 0.52);
-          const cy = p.y - Math.floor(sIdx / 2) * 16 - (sIdx % 2) * 10;
-          slashedFx.push({ x: cx, y: cy, w: reach, h: thick, evo, life: 0.24, maxLife: 0.24, sign });
-          if (isMp && netVfxQueue.length < 14) netVfxQueue.push([0, Math.round(cx), Math.round(cy), Math.round(reach), Math.round(thick), evo ? 1 : 0, sign]);
+          const tgt = tgts[sIdx] || tgts[0];
+          const ang = tgt
+            ? Math.atan2(tgt.y - p.y, tgt.x - p.x) + (tgts.length === 1 && sIdx % 2 === 1 ? Math.PI : 0)
+            : fallbackAng + (sIdx % 2 === 1 ? Math.PI : 0);
+          const cosA = Math.cos(ang), sinA = Math.sin(ang);
+          const cx = p.x + cosA * (reach * 0.52);
+          const cy = p.y + sinA * (reach * 0.52);
+          const sign = cosA >= 0 ? 1 : -1;
+          slashedFx.push({ x: cx, y: cy, w: reach, h: thick, ang, evo, life: 0.25, maxLife: 0.25, sign });
+          if (isMp && netVfxQueue.length < 14) netVfxQueue.push([0, Math.round(cx), Math.round(cy), Math.round(reach), Math.round(thick), evo ? 1 : 0, sign, Number(ang.toFixed(2))]);
           for (let i = enemies.length - 1; i >= 0; i--) {
             const e = enemies[i];
-            if (Math.abs(e.x - cx) <= reach * 0.56 + e.r && Math.abs(e.y - cy) <= thick * 0.65 + e.r) {
+            const dx = e.x - cx, dy = e.y - cy;
+            const along = dx * cosA + dy * sinA;
+            const perp = -dx * sinA + dy * cosA;
+            if (Math.abs(along) <= reach * 0.56 + e.r && Math.abs(perp) <= thick * 0.68 + e.r) {
               const died = damageEnemy(e, dmg, p, "whip", evo ? 155 : 120, p.x, p.y, evo);
               if (evo && Math.random() < 0.36) p.hp = Math.min(p.maxHp, p.hp + 2);
               if (died) enemies.splice(i, 1);
             }
           }
-          breakBraziersInBox(cx, cy, reach * 0.55, thick * 0.65);
+          breakBraziersInCircle(cx, cy, reach * 0.45);
         }
         playVsTone(evo ? 240 : 185, 0.08, "sawtooth", 0.04, 95, ctx.sfx);
       }
     }
 
-    // 2. Magic Wand / Holy Wand
+    // 2. Magic Wand / Holy Wand (Auto-Lock + Smooth Homing)
     if (p.weapons.wand) {
       const lv = p.weapons.wand;
       const evo = !!p.evos.wand;
@@ -1982,24 +2023,25 @@ function mountVampireVs(container, ctx) {
       if (p.cooldowns.wand <= 0 && enemies.length > 0) {
         p.cooldowns.wand = (evo ? 0.13 : Math.max(0.4, 1.0 - lv * 0.11)) * st.cooldownMult;
         const count = (evo ? 1 : (1 + Math.floor(lv / 3) + st.amount)) + lb.extraAmt;
-        const sorted = [...enemies].filter((e) => Math.hypot(e.x - p.x, e.y - p.y) < 460)
-          .sort((a, b) => Math.hypot(a.x - p.x, a.y - p.y) - Math.hypot(b.x - p.x, b.y - p.y));
-        for (let k = 0; k < Math.min(count, sorted.length); k++) {
+        const sorted = findAutoTargets(p, 480, count, false);
+        for (let k = 0; k < sorted.length; k++) {
           const tgt = sorted[k];
           const ang = Math.atan2(tgt.y - p.y, tgt.x - p.x);
-          const spd = 350 * st.projSpeed * (evo ? 1.35 : 1);
+          const spd = 355 * st.projSpeed * (evo ? 1.35 : 1);
           projectiles.push({
             kind: evo ? 1 : 0, owner: p.slot, wId: "wand",
             x: p.x, y: p.y, vx: Math.cos(ang) * spd, vy: Math.sin(ang) * spd,
             r: (evo ? 8 : 6) * lb.areaMult, dmg: (16 + lv * 6) * st.might * lb.dmgMult * (evo ? 1.4 : 1),
-            pierce: evo ? 3 : 1, hitIds: new Set(), life: 1.4
+            pierce: evo ? 3 : 1, homing: evo ? 8.2 : 6.5, trail: [{ x: p.x, y: p.y }],
+            hitIds: new Set(), life: 1.45
           });
+          if (k === 0) pushSkillFlash({ kind: "cast", x: p.x + Math.cos(ang) * 14, y: p.y + Math.sin(ang) * 14, r: evo ? 14 : 10, col: evo ? "#facc15" : "#38bdf8", life: 0.14, maxLife: 0.14 });
         }
         if (sorted.length > 0) playVsTone(evo ? 960 : 720, 0.04, "sine", 0.03, 1180, ctx.sfx);
       }
     }
 
-    // 3. Knife / Thousand Edge
+    // 3. Knife / Thousand Edge (Auto-Lock Even When Kiting Away!)
     if (p.weapons.knife) {
       const lv = p.weapons.knife;
       const evo = !!p.evos.knife;
@@ -2008,24 +2050,29 @@ function mountVampireVs(container, ctx) {
       if (p.cooldowns.knife <= 0) {
         p.cooldowns.knife = (evo ? 0.09 : Math.max(0.3, 0.82 - lv * 0.09)) * st.cooldownMult;
         const count = (evo ? 2 : (1 + Math.floor(lv / 2) + st.amount)) + lb.extraAmt;
-        const baseAng = Math.atan2(p.fy, p.fx);
+        const tgts = findAutoTargets(p, 460, Math.max(1, count), true);
+        const baseAng = tgts[0] ? Math.atan2(tgts[0].y - p.y, tgts[0].x - p.x) : Math.atan2(p.fy, p.fx);
         for (let i = 0; i < count; i++) {
-          const spread = count > 1 ? ((i - (count - 1) / 2) * (evo ? 0.05 : 0.09)) : 0;
-          const ang = baseAng + spread + (evo ? (Math.random() - 0.5) * 0.06 : 0);
-          const spd = 470 * st.projSpeed * (evo ? 1.3 : 1);
+          const tgt = tgts[i % Math.max(1, tgts.length)];
+          const tgtAng = tgt ? Math.atan2(tgt.y - p.y, tgt.x - p.x) : baseAng;
+          const spread = count > 1 ? ((i - (count - 1) / 2) * (evo ? 0.05 : 0.08)) : 0;
+          const ang = (tgts.length > 1 ? tgtAng : baseAng) + spread + (evo ? (Math.random() - 0.5) * 0.05 : 0);
+          const spd = 475 * st.projSpeed * (evo ? 1.3 : 1);
           projectiles.push({
             kind: evo ? 3 : 2, owner: p.slot, wId: "knife",
             x: p.x + Math.cos(ang) * 10, y: p.y + Math.sin(ang) * 10,
             vx: Math.cos(ang) * spd, vy: Math.sin(ang) * spd,
             r: 5 * lb.areaMult, dmg: (15 + lv * 5) * st.might * lb.dmgMult * (evo ? 1.32 : 1),
-            pierce: evo ? 3 : (lv >= 4 ? 2 : 1), hitIds: new Set(), life: 1.05
+            pierce: evo ? 3 : (lv >= 4 ? 2 : 1), homing: evo ? 4.2 : 3.2, trail: [{ x: p.x, y: p.y }],
+            hitIds: new Set(), life: 1.08
           });
         }
+        pushSkillFlash({ kind: "cast", x: p.x + Math.cos(baseAng) * 15, y: p.y + Math.sin(baseAng) * 15, r: 9, col: evo ? "#34d399" : "#e2e8f0", life: 0.12, maxLife: 0.12 });
         playVsTone(evo ? 1120 : 860, 0.035, "triangle", 0.03, 420, ctx.sfx);
       }
     }
 
-    // 4. Garlic / Soul Eater
+    // 4. Garlic / Soul Eater (Rotating Rune Aura + Impact Ripples)
     if (p.weapons.garlic) {
       const lv = p.weapons.garlic;
       const evo = !!p.evos.garlic;
@@ -2035,13 +2082,16 @@ function mountVampireVs(container, ctx) {
         p.cooldowns.garlic = evo ? 0.24 : 0.35;
         const radius = (64 + lv * 10) * st.area * lb.areaMult * (evo ? 1.36 : 1);
         const dmg = (9 + lv * 4) * st.might * lb.dmgMult * (evo ? 2.1 : 1);
+        let hitAny = false;
         for (let i = enemies.length - 1; i >= 0; i--) {
           const e = enemies[i];
           if (Math.hypot(e.x - p.x, e.y - p.y) <= radius + e.r) {
+            hitAny = true;
             const died = damageEnemy(e, dmg, p, "garlic", evo ? 75 : 54, p.x, p.y);
             if (died) enemies.splice(i, 1);
           }
         }
+        if (hitAny) pushSkillFlash({ kind: "garlic_wave", x: p.x, y: p.y, r: radius, col: evo ? "#c084fc" : "#fde047", life: 0.24, maxLife: 0.24 });
         breakBraziersInCircle(p.x, p.y, radius);
       }
     }
@@ -2072,7 +2122,7 @@ function mountVampireVs(container, ctx) {
       }
     }
 
-    // 6. Lightning Ring / Thunder Loop
+    // 6. Lightning Ring / Thunder Loop (Auto-Lock High-Threat Targets)
     if (p.weapons.lightning) {
       const lv = p.weapons.lightning;
       const evo = !!p.evos.lightning;
@@ -2081,14 +2131,14 @@ function mountVampireVs(container, ctx) {
       if (p.cooldowns.lightning <= 0 && enemies.length > 0) {
         p.cooldowns.lightning = (evo ? 1.3 : Math.max(1.5, 2.8 - lv * 0.22)) * st.cooldownMult;
         const strikes = (evo ? 4 : 1 + Math.ceil(lv * 0.6)) + st.amount + lb.extraAmt;
-        const inView = enemies.filter((e) => Math.abs(e.x - p.x) < W * 0.55 && Math.abs(e.y - p.y) < H * 0.56);
-        const candidates = inView.length > 0 ? inView : enemies;
+        const candidates = findAutoTargets(p, 410, strikes * 2, true);
+        const pool = candidates.length > 0 ? candidates : enemies;
         const blastR = (50 + lv * 6) * st.area * lb.areaMult * (evo ? 1.38 : 1);
         const dmg = (32 + lv * 10) * st.might * lb.dmgMult * (evo ? 1.65 : 1);
-        for (let k = 0; k < Math.min(strikes, candidates.length); k++) {
-          const tgt = candidates[Math.floor(Math.random() * candidates.length)];
+        for (let k = 0; k < Math.min(strikes, pool.length); k++) {
+          const tgt = pool[k % pool.length];
           const tx = tgt.x, ty = tgt.y;
-          lightningFx.push({ x: tx, y: ty, r: blastR, evo, life: 0.28, maxLife: 0.28 });
+          lightningFx.push({ x: tx, y: ty, px: p.x, py: p.y, r: blastR, evo, seed: Math.random() * 100, life: 0.30, maxLife: 0.30 });
           if (isMp && netVfxQueue.length < 14) netVfxQueue.push([1, Math.round(tx), Math.round(ty), Math.round(blastR), evo ? 1 : 0]);
           for (let i = enemies.length - 1; i >= 0; i--) {
             const e = enemies[i];
@@ -2105,7 +2155,7 @@ function mountVampireVs(container, ctx) {
       }
     }
 
-    // 7. Axe / Death Spiral (kinds: 4 axe, 5 spiral scythe)
+    // 7. Axe / Death Spiral (Auto-Targeted Parabolic Throw)
     if (p.weapons.axe) {
       const lv = p.weapons.axe;
       const evo = !!p.evos.axe;
@@ -2121,18 +2171,24 @@ function mountVampireVs(container, ctx) {
             projectiles.push({
               kind: 5, owner: p.slot, wId: "axe",
               x: p.x, y: p.y, vx: Math.cos(a) * spd, vy: Math.sin(a) * spd,
-              r: 14 * st.area * lb.areaMult, dmg: 52 * st.might * lb.dmgMult, pierce: 99, hitIds: new Set(), life: 1.75
+              r: 14 * st.area * lb.areaMult, dmg: 52 * st.might * lb.dmgMult, pierce: 99, trail: [], hitIds: new Set(), life: 1.75
             });
           }
         } else {
           const cnt = 1 + Math.floor(lv / 2) + st.amount + lb.extraAmt;
+          const tgts = findAutoTargets(p, 380, cnt, true);
           for (let i = 0; i < cnt; i++) {
-            const vx = (i % 2 === 0 ? 1 : -1) * (65 + Math.random() * 85) * st.projSpeed;
-            const vy = -(290 + Math.random() * 60) * st.projSpeed;
+            const tgt = tgts[i % Math.max(1, tgts.length)];
+            const vx = tgt
+              ? clamp((tgt.x - p.x) / 0.56 + (i - (cnt - 1) / 2) * 28, -240, 240) * st.projSpeed
+              : (i % 2 === 0 ? 1 : -1) * (65 + Math.random() * 85) * st.projSpeed;
+            const vy = tgt
+              ? clamp((tgt.y - p.y - 145) / 0.44, -360, -230) * st.projSpeed
+              : -(290 + Math.random() * 60) * st.projSpeed;
             projectiles.push({
               kind: 4, owner: p.slot, wId: "axe", grav: 520,
               x: p.x, y: p.y - 8, vx, vy,
-              r: 11 * st.area * lb.areaMult, dmg: (26 + lv * 8) * st.might * lb.dmgMult, pierce: 3 + lv, hitIds: new Set(), life: 1.55
+              r: 11 * st.area * lb.areaMult, dmg: (26 + lv * 8) * st.might * lb.dmgMult, pierce: 3 + lv, trail: [], hitIds: new Set(), life: 1.55
             });
           }
         }
@@ -2140,7 +2196,7 @@ function mountVampireVs(container, ctx) {
       }
     }
 
-    // 8. Cross / Heaven Sword (kinds: 6 cross, 7 heaven sword)
+    // 8. Cross / Heaven Sword (Auto-Lock High-Threat Target)
     if (p.weapons.cross) {
       const lv = p.weapons.cross;
       const evo = !!p.evos.cross;
@@ -2149,24 +2205,25 @@ function mountVampireVs(container, ctx) {
       if (p.cooldowns.cross <= 0 && enemies.length > 0) {
         p.cooldowns.cross = (evo ? 0.95 : Math.max(1.05, 1.85 - lv * 0.13)) * st.cooldownMult;
         const cnt = (evo ? 2 : 1 + Math.floor(lv / 3)) + st.amount + lb.extraAmt;
-        const nearest = [...enemies].sort((a, b) => Math.hypot(a.x - p.x, a.y - p.y) - Math.hypot(b.x - p.x, b.y - p.y))[0];
-        const baseA = nearest ? Math.atan2(nearest.y - p.y, nearest.x - p.x) : 0;
+        const tgts = findAutoTargets(p, 450, Math.max(1, cnt), true);
+        const baseA = tgts[0] ? Math.atan2(tgts[0].y - p.y, tgts[0].x - p.x) : Math.atan2(p.fy, p.fx);
         for (let i = 0; i < cnt; i++) {
-          const a = baseA + (i - (cnt - 1) / 2) * 0.28;
-          const spd = 290 * st.projSpeed * (evo ? 1.25 : 1);
+          const tgt = tgts[i % Math.max(1, tgts.length)];
+          const a = (tgts.length > 1 && tgt ? Math.atan2(tgt.y - p.y, tgt.x - p.x) : baseA) + (i - (cnt - 1) / 2) * 0.24;
+          const spd = 295 * st.projSpeed * (evo ? 1.25 : 1);
           projectiles.push({
             kind: evo ? 7 : 6, owner: p.slot, wId: "cross", boomerang: true,
             bx: Math.cos(a) * -460, by: Math.sin(a) * -460,
             x: p.x, y: p.y, vx: Math.cos(a) * spd, vy: Math.sin(a) * spd,
             r: (evo ? 15 : 10) * st.area * lb.areaMult, dmg: (22 + lv * 8) * st.might * lb.dmgMult * (evo ? 1.9 : 1),
-            crit: evo, pierce: 99, hitIds: new Set(), life: 2.05
+            crit: evo, pierce: 99, trail: [], hitIds: new Set(), life: 2.05
           });
         }
         playVsTone(evo ? 920 : 680, 0.07, "triangle", 0.04, 520, ctx.sfx);
       }
     }
 
-    // 9. Santa Water / La Borra (creates holyZones)
+    // 9. Santa Water / La Borra (Auto-Targeted Thrown Flasks -> Holy Pools)
     if (p.weapons.water) {
       const lv = p.weapons.water;
       const evo = !!p.evos.water;
@@ -2175,19 +2232,20 @@ function mountVampireVs(container, ctx) {
       if (p.cooldowns.water <= 0) {
         p.cooldowns.water = (evo ? 1.35 : Math.max(1.6, 2.7 - lv * 0.18)) * st.cooldownMult;
         const cnt = (evo ? 3 : 1 + Math.floor(lv / 2)) + st.amount + lb.extraAmt;
+        const tgts = findAutoTargets(p, 300, cnt, true);
         for (let i = 0; i < cnt; i++) {
-          const a = rng() * Math.PI * 2;
-          const dist = 65 + rng() * 115;
-          if (holyZones.length < 18) {
-            holyZones.push({
+          const tgt = tgts[i % Math.max(1, tgts.length)];
+          const tx = tgt ? tgt.x + (Math.random() - 0.5) * 18 : p.x + Math.cos(rng() * Math.PI * 2) * (70 + rng() * 90);
+          const ty = tgt ? tgt.y + (Math.random() - 0.5) * 18 : p.y + Math.sin(rng() * Math.PI * 2) * (70 + rng() * 90);
+          if (waterFlasks.length < 18) {
+            waterFlasks.push({
               owner: p.slot,
-              x: p.x + Math.cos(a) * dist,
-              y: p.y + Math.sin(a) * dist,
+              sx: p.x, sy: p.y, tx, ty,
               r: (42 + lv * 6) * st.area * lb.areaMult * (evo ? 1.45 : 1),
               dmg: (10 + lv * 4) * st.might * lb.dmgMult * (evo ? 1.7 : 1),
               evo,
-              life: evo ? 3.8 : 2.6,
-              tickCd: 0
+              t: 0,
+              dur: 0.30
             });
           }
         }
@@ -2195,7 +2253,7 @@ function mountVampireVs(container, ctx) {
       }
     }
 
-    // 10. Fire Wand / Hellfire (kinds: 8 fireball, 9 meteor)
+    // 10. Fire Wand / Hellfire (Auto-Lock + Mild Homing + Comet Trails)
     if (p.weapons.firewand) {
       const lv = p.weapons.firewand;
       const evo = !!p.evos.firewand;
@@ -2204,18 +2262,20 @@ function mountVampireVs(container, ctx) {
       if (p.cooldowns.firewand <= 0 && enemies.length > 0) {
         p.cooldowns.firewand = (evo ? 1.2 : Math.max(1.35, 2.2 - lv * 0.14)) * st.cooldownMult;
         const cnt = (evo ? 3 : 2 + Math.floor(lv / 2)) + st.amount + lb.extraAmt;
-        const tgt = enemies[Math.floor(Math.random() * enemies.length)];
-        const baseA = Math.atan2(tgt.y - p.y, tgt.x - p.x);
+        const tgts = findAutoTargets(p, 460, Math.max(1, cnt), true);
+        const baseA = tgts[0] ? Math.atan2(tgts[0].y - p.y, tgts[0].x - p.x) : Math.atan2(p.fy, p.fx);
         for (let i = 0; i < cnt; i++) {
-          const a = baseA + (i - (cnt - 1) / 2) * 0.17;
-          const spd = 255 * st.projSpeed * (evo ? 1.18 : 1);
+          const a = baseA + (i - (cnt - 1) / 2) * 0.16;
+          const spd = 265 * st.projSpeed * (evo ? 1.18 : 1);
           projectiles.push({
             kind: evo ? 9 : 8, owner: p.slot, wId: "firewand",
             x: p.x, y: p.y, vx: Math.cos(a) * spd, vy: Math.sin(a) * spd,
             r: (evo ? 14 : 9) * st.area * lb.areaMult, dmg: (28 + lv * 10) * st.might * lb.dmgMult * (evo ? 1.85 : 1),
-            pierce: evo ? 99 : 2, hitIds: new Set(), life: 1.85
+            pierce: evo ? 99 : 2, homing: evo ? 3.2 : 2.6, trail: [{ x: p.x, y: p.y }],
+            hitIds: new Set(), life: 1.85
           });
         }
+        pushSkillFlash({ kind: "cast", x: p.x + Math.cos(baseA) * 16, y: p.y + Math.sin(baseA) * 16, r: evo ? 18 : 13, col: evo ? "#ef4444" : "#f97316", life: 0.16, maxLife: 0.16 });
         playVsTone(evo ? 140 : 210, 0.11, "sawtooth", 0.045, 70, ctx.sfx);
       }
     }
@@ -2502,10 +2562,50 @@ function mountVampireVs(container, ctx) {
       }
     }
 
-    // Move Projectiles (including gravity Axe & boomerang Cross)
+    // Step Thrown Santa Water Flasks -> Land into Holy Zones & Splash VFX
+    for (let wi = waterFlasks.length - 1; wi >= 0; wi--) {
+      const fl = waterFlasks[wi];
+      fl.t += dt;
+      if (fl.t >= fl.dur) {
+        waterFlasks.splice(wi, 1);
+        if (holyZones.length < 18) {
+          holyZones.push({
+            owner: fl.owner, x: fl.tx, y: fl.ty, r: fl.r, dmg: fl.dmg,
+            evo: fl.evo, life: fl.evo ? 3.8 : 2.6, tickCd: 0
+          });
+        }
+        pushSkillFlash({ kind: "splash", x: fl.tx, y: fl.ty, r: fl.r * 0.72, col: fl.evo ? "#38bdf8" : "#60a5fa", life: 0.28, maxLife: 0.28 });
+        spawnBurstParticles(fl.tx, fl.ty, fl.evo ? "#bae6fd" : "#60a5fa", 7);
+      }
+    }
+
+    // Move Projectiles (including smooth Homing, Gravity Axe, Boomerang Cross, Ribbon Trails & Hit Flashes)
     for (let i = projectiles.length - 1; i >= 0; i--) {
       const pr = projectiles[i];
       pr.life -= dt;
+      if (!pr.trail) pr.trail = [];
+      pr.trail.push({ x: pr.x, y: pr.y });
+      if (pr.trail.length > 5) pr.trail.shift();
+
+      if (pr.homing > 0 && enemies.length > 0) {
+        let bestE = null, bestD = 360;
+        for (let ei = 0; ei < enemies.length; ei++) {
+          const e = enemies[ei];
+          if (e.hp <= 0 || pr.hitIds.has(e.id)) continue;
+          const d = Math.hypot(e.x - pr.x, e.y - pr.y);
+          if (d < bestD) { bestD = d; bestE = e; }
+        }
+        if (bestE) {
+          const curA = Math.atan2(pr.vy, pr.vx);
+          const spd = Math.hypot(pr.vx, pr.vy) || 1;
+          const tgtA = Math.atan2(bestE.y - pr.y, bestE.x - pr.x);
+          const diff = Math.atan2(Math.sin(tgtA - curA), Math.cos(tgtA - curA));
+          const stepA = clamp(diff, -pr.homing * dt, pr.homing * dt);
+          const nextA = curA + stepA;
+          pr.vx = Math.cos(nextA) * spd;
+          pr.vy = Math.sin(nextA) * spd;
+        }
+      }
       if (pr.grav) pr.vy += pr.grav * dt;
       if (pr.boomerang) {
         pr.vx += pr.bx * dt;
@@ -2522,6 +2622,14 @@ function mountVampireVs(container, ctx) {
         if (pr.hitIds.has(e.id)) continue;
         if (Math.hypot(e.x - pr.x, e.y - pr.y) <= e.r + pr.r) {
           pr.hitIds.add(e.id);
+          if (pr.wId === "knife") {
+            pushSkillFlash({ kind: "hit_slash", x: pr.x, y: pr.y, ang: Math.atan2(pr.vy, pr.vx), col: pr.kind === 3 ? "#34d399" : "#f8fafc", life: 0.16, maxLife: 0.16 });
+          } else if (pr.wId === "firewand") {
+            pushSkillFlash({ kind: "hit_fire", x: pr.x, y: pr.y, r: pr.r * 1.9, col: pr.kind === 9 ? "#ef4444" : "#f97316", life: 0.22, maxLife: 0.22 });
+          } else {
+            const rCol = pr.wId === "cross" ? "#fde047" : pr.wId === "axe" ? "#c084fc" : (pr.kind === 1 ? "#facc15" : "#38bdf8");
+            pushSkillFlash({ kind: "hit_ring", x: pr.x, y: pr.y, r: Math.max(12, pr.r * 1.6), col: rCol, life: 0.18, maxLife: 0.18 });
+          }
           const died = damageEnemy(e, pr.dmg, owner, pr.wId, 70, pr.x, pr.y, !!pr.crit);
           if (died) enemies.splice(ei, 1);
           pr.pierce--;
@@ -2787,6 +2895,7 @@ function mountVampireVs(container, ctx) {
   function decayVfx(dt) {
     for (let i = slashedFx.length - 1; i >= 0; i--) { slashedFx[i].life -= dt; if (slashedFx[i].life <= 0) slashedFx.splice(i, 1); }
     for (let i = lightningFx.length - 1; i >= 0; i--) { lightningFx[i].life -= dt; if (lightningFx[i].life <= 0) lightningFx.splice(i, 1); }
+    for (let i = skillFlashes.length - 1; i >= 0; i--) { skillFlashes[i].life -= dt; if (skillFlashes[i].life <= 0) skillFlashes.splice(i, 1); }
     for (let i = bossTelegraphs.length - 1; i >= 0; i--) { bossTelegraphs[i].life -= dt; if (bossTelegraphs[i].life <= 0) bossTelegraphs.splice(i, 1); }
     for (let i = deathPops.length - 1; i >= 0; i--) { deathPops[i].life -= dt; if (deathPops[i].life <= 0) deathPops.splice(i, 1); }
     for (let i = particles.length - 1; i >= 0; i--) {
@@ -2867,7 +2976,12 @@ function mountVampireVs(container, ctx) {
       if (mDef.boundedY) me.y = clamp(me.y, -LIB_HALF_H + 18, LIB_HALF_H - 18);
       me.fx = inp.mx; me.fy = inp.my;
     }
-    for (const pr of projectiles) { pr.x += pr.vx * dt; pr.y += pr.vy * dt; }
+    for (const pr of projectiles) {
+      if (!pr.trail) pr.trail = [];
+      pr.trail.push({ x: pr.x, y: pr.y });
+      if (pr.trail.length > 5) pr.trail.shift();
+      pr.x += pr.vx * dt; pr.y += pr.vy * dt;
+    }
     for (const ep of enemyProjectiles) { ep.x += ep.vx * dt; ep.y += ep.vy * dt; }
     decayVfx(dt);
     if (activeLevelState && state === "levelup") activeLevelState.timer = Math.max(0, activeLevelState.timer - dt);
@@ -2993,7 +3107,7 @@ function mountVampireVs(container, ctx) {
       }
     }
 
-    // 2. Garlic Aura & Santa Water / La Borra Pools
+    // 2. Garlic Rotating Rune Aura & Santa Water / La Borra Swirling Pools
     for (const z of holyZones) {
       const sx = toSX(z.x), sy = toSY(z.y);
       if (sx < -z.r - 20 || sx > W + z.r + 20) continue;
@@ -3001,11 +3115,29 @@ function mountVampireVs(container, ctx) {
       g.save();
       g.beginPath();
       g.arc(sx, sy, z.r * pulse, 0, Math.PI * 2);
-      g.fillStyle = z.evo ? "rgba(56, 189, 248, 0.24)" : "rgba(59, 130, 246, 0.20)";
+      g.fillStyle = z.evo ? "rgba(56, 189, 248, 0.25)" : "rgba(59, 130, 246, 0.20)";
       g.fill();
       g.lineWidth = 2;
-      g.strokeStyle = z.evo ? "rgba(125, 211, 252, 0.72)" : "rgba(96, 165, 250, 0.55)";
+      g.strokeStyle = z.evo ? "rgba(125, 211, 252, 0.78)" : "rgba(96, 165, 250, 0.60)";
       g.stroke();
+
+      // Inner swirling ring & rising blue-flame bubbles
+      g.strokeStyle = z.evo ? "rgba(186, 230, 253, 0.50)" : "rgba(147, 197, 253, 0.42)";
+      g.lineWidth = 1.4;
+      const rot = simTime * (z.evo ? 3.2 : 2.1) + z.x * 0.05;
+      g.beginPath(); g.arc(sx, sy, z.r * 0.62, rot, rot + Math.PI * 1.15); g.stroke();
+      g.beginPath(); g.arc(sx, sy, z.r * 0.62, rot + Math.PI, rot + Math.PI * 2.15); g.stroke();
+
+      g.fillStyle = z.evo ? "rgba(224, 242, 254, 0.85)" : "rgba(186, 230, 253, 0.75)";
+      for (let bi = 0; bi < 4; bi++) {
+        const bProg = ((simTime * 1.4 + bi * 0.25 + Math.abs(z.x) * 0.01) % 1);
+        const bx = sx + Math.cos(bi * 1.7 + z.y) * (z.r * 0.48);
+        const by = sy + 8 - bProg * 20;
+        g.globalAlpha = (1 - bProg) * 0.75;
+        g.beginPath(); g.arc(bx, by, 2 + (1 - bProg) * 2, 0, Math.PI * 2); g.fill();
+      }
+      g.globalAlpha = 1;
+
       const wSp = useAtlas ? VS_ATLAS.sprites[z.evo ? "evo_water" : "wpn_water"] : null;
       if (wSp) {
         g.globalAlpha = 0.72;
@@ -3013,10 +3145,6 @@ function mountVampireVs(container, ctx) {
         const oy = Math.cos(frame * 0.14 + z.x) * (z.r * 0.28);
         g.drawImage(wSp, sx + ox - 7, sy + oy - 7, 14, 14);
         g.drawImage(wSp, sx - ox - 7, sy - oy - 7, 14, 14);
-      } else {
-        g.fillStyle = z.evo ? "#bae6fd" : "#93c5fd";
-        g.fillRect(sx - 6 + Math.sin(frame * 0.2 + z.y) * 8, sy - 4, 4, 4);
-        g.fillRect(sx + 5, sy + 4 + Math.cos(frame * 0.2 + z.x) * 6, 4, 4);
       }
       g.restore();
     }
@@ -3024,16 +3152,38 @@ function mountVampireVs(container, ctx) {
     for (const p of players) {
       if (!p.alive || !p.weapons.garlic) continue;
       const st = getPlayerStats(p), lv = p.weapons.garlic, evo = !!p.evos.garlic;
-      const radius = (64 + lv * 10) * st.area * (evo ? 1.36 : 1);
+      const lb = getWeaponLimitBonus(p, "garlic");
+      const radius = (64 + lv * 10) * st.area * lb.areaMult * (evo ? 1.36 : 1);
       const px = toSX(p.x), py = toSY(p.y);
+      const breathe = 0.96 + Math.sin(simTime * 4.2 + p.slot) * 0.04;
       g.save();
       g.beginPath();
-      g.arc(px, py, radius, 0, Math.PI * 2);
+      g.arc(px, py, radius * breathe, 0, Math.PI * 2);
       g.fillStyle = evo ? "rgba(147, 51, 234, 0.18)" : "rgba(253, 224, 71, 0.09)";
       g.fill();
-      g.lineWidth = evo ? 2.5 : 1.5;
-      g.strokeStyle = evo ? "rgba(192, 132, 252, 0.6)" : "rgba(250, 204, 21, 0.38)";
+      g.lineWidth = evo ? 2.4 : 1.6;
+      g.strokeStyle = evo ? "rgba(192, 132, 252, 0.65)" : "rgba(250, 204, 21, 0.42)";
       g.stroke();
+
+      // Rotating 8 sacred rune ticks
+      g.strokeStyle = evo ? "rgba(216, 180, 254, 0.58)" : "rgba(254, 240, 138, 0.48)";
+      g.lineWidth = 1.6;
+      for (let ri = 0; ri < 8; ri++) {
+        const ra = simTime * (evo ? -1.8 : 1.2) + (Math.PI * 2 * ri) / 8;
+        g.beginPath();
+        g.moveTo(px + Math.cos(ra) * (radius * 0.84), py + Math.sin(ra) * (radius * 0.84));
+        g.lineTo(px + Math.cos(ra) * (radius * 0.98), py + Math.sin(ra) * (radius * 0.98));
+        g.stroke();
+      }
+      if (evo) {
+        g.fillStyle = "rgba(192, 132, 252, 0.65)";
+        for (let si = 0; si < 4; si++) {
+          const prog = (simTime * 1.1 + si * 0.25) % 1;
+          const sa = simTime * 2 + (Math.PI * 2 * si) / 4;
+          const sd = radius * (1 - prog * 0.85);
+          g.fillRect(px + Math.cos(sa) * sd - 1.5, py + Math.sin(sa) * sd - 1.5, 3, 3);
+        }
+      }
       g.restore();
     }
 
@@ -3309,7 +3459,33 @@ function mountVampireVs(container, ctx) {
       }
     }
 
-    // 7. Players + Dash Trails + Squash-Stretch + Orbiting King Bibles w/ Limit Break
+    // 6.5 Dynamic Auto-Lock Target Reticle
+    if (targetP && targetP.alive && targetP.lockTargetId) {
+      const lockE = enemies.find((x) => x.id === targetP.lockTargetId);
+      if (lockE) {
+        const lx = toSX(lockE.x), ly = toSY(lockE.y);
+        if (lx > -30 && lx < W + 30 && ly > -30 && ly < H + 30) {
+          const rRet = lockE.r + 8 + Math.sin(simTime * 7) * 1.5;
+          g.save();
+          g.translate(lx, ly);
+          g.rotate(simTime * 1.6);
+          g.strokeStyle = "rgba(250, 204, 21, 0.72)";
+          g.lineWidth = 1.6;
+          for (let ci = 0; ci < 4; ci++) {
+            const ca = (Math.PI * 0.5) * ci;
+            const cx = Math.cos(ca), cy = Math.sin(ca);
+            g.beginPath();
+            g.moveTo((cx * rRet) - cy * 5, (cy * rRet) + cx * 5);
+            g.lineTo(cx * rRet, cy * rRet);
+            g.lineTo((cx * rRet) + cy * 5, (cy * rRet) - cx * 5);
+            g.stroke();
+          }
+          g.restore();
+        }
+      }
+    }
+
+    // 7. Players + Dash Trails + Squash-Stretch + Orbiting King Bibles w/ 3-Ghost Trails & Arc
     for (const p of players) {
       const sx = toSX(p.x), sy = toSY(p.y);
       if (!p.alive) {
@@ -3344,18 +3520,32 @@ function mountVampireVs(container, ctx) {
         const orbitR = (78 + lv * 4) * st.area * lb.areaMult * (evo ? 1.15 : 1);
         const spinSpd = evo ? 4.5 : 3.0 + lv * 0.22;
         const bSp = useAtlas ? VS_ATLAS.sprites[evo ? "evo_bible" : "wpn_bible"] : null;
+
+        // Luminous circular mana track
+        g.save();
+        g.strokeStyle = evo ? "rgba(244, 63, 94, 0.25)" : "rgba(96, 165, 250, 0.22)";
+        g.lineWidth = evo ? 3.5 : 2.2;
+        g.beginPath(); g.arc(sx, sy, orbitR, 0, Math.PI * 2); g.stroke();
+        g.restore();
+
         for (let bi = 0; bi < count; bi++) {
           const ang = simTime * spinSpd + (Math.PI * 2 * bi) / count;
           const bx = toSX(p.x + Math.cos(ang) * orbitR), by = toSY(p.y + Math.sin(ang) * orbitR);
-          const tx = toSX(p.x + Math.cos(ang - 0.16) * orbitR), ty = toSY(p.y + Math.sin(ang - 0.16) * orbitR);
           if (bSp) {
             g.save();
-            g.globalAlpha = 0.28;
-            g.drawImage(bSp, tx - 11, ty - 11, 22, 22);
+            for (let gIdx = 3; gIdx >= 1; gIdx--) {
+              const ga = ang - gIdx * 0.14;
+              const gx = toSX(p.x + Math.cos(ga) * orbitR), gy = toSY(p.y + Math.sin(ga) * orbitR);
+              g.globalAlpha = 0.28 / gIdx;
+              g.drawImage(bSp, gx - 10, gy - 10, 20, 20);
+            }
             g.globalAlpha = 1;
-            g.drawImage(bSp, bx - 11, by - 11, 22, 22);
+            g.translate(bx, by);
+            g.rotate(Math.sin(simTime * 8 + bi) * 0.14);
+            g.drawImage(bSp, -11, -11, 22, 22);
             g.restore();
           } else {
+            const tx = toSX(p.x + Math.cos(ang - 0.16) * orbitR), ty = toSY(p.y + Math.sin(ang - 0.16) * orbitR);
             g.fillStyle = evo ? "rgba(220, 38, 38, 0.3)" : "rgba(59, 130, 246, 0.28)";
             g.fillRect(tx - 5, ty - 7, 10, 14);
             g.fillStyle = evo ? "#dc2626" : "#3b82f6"; g.fillRect(bx - 7, by - 9, 14, 18);
@@ -3407,17 +3597,43 @@ function mountVampireVs(container, ctx) {
       }
     }
 
-    // 8. Projectiles (10 distinct pixel silhouettes / fallback)
+    // 8. Projectiles + Dynamic Ribbon Trails
     for (const pr of projectiles) {
       const sx = toSX(pr.x), sy = toSY(pr.y);
-      if (sx < -34 || sx > W + 34 || sy < -34 || sy > H + 34) continue;
+      if (sx < -42 || sx > W + 42 || sy < -42 || sy > H + 42) continue;
+
+      if (Array.isArray(pr.trail) && pr.trail.length > 0) {
+        const trailCol = pr.kind === 1 ? "rgba(250, 204, 21, 0.55)"
+          : pr.kind === 0 ? "rgba(56, 189, 248, 0.55)"
+          : pr.kind === 3 ? "rgba(52, 211, 153, 0.55)"
+          : pr.kind === 2 ? "rgba(226, 232, 240, 0.45)"
+          : pr.kind === 5 ? "rgba(192, 132, 252, 0.50)"
+          : pr.kind === 4 ? "rgba(226, 232, 240, 0.38)"
+          : pr.kind === 7 ? "rgba(253, 224, 71, 0.62)"
+          : pr.kind === 6 ? "rgba(56, 189, 248, 0.45)"
+          : pr.kind === 9 ? "rgba(239, 68, 68, 0.65)"
+          : "rgba(249, 115, 22, 0.58)";
+        g.save();
+        g.strokeStyle = trailCol;
+        g.lineCap = "round";
+        for (let ti = 0; ti < pr.trail.length; ti++) {
+          const n0 = pr.trail[ti];
+          const n1 = ti + 1 < pr.trail.length ? pr.trail[ti + 1] : pr;
+          const frac = (ti + 1) / (pr.trail.length + 1);
+          g.globalAlpha = frac * 0.75;
+          g.lineWidth = Math.max(2, (pr.r * 0.9) * frac);
+          g.beginPath(); g.moveTo(toSX(n0.x), toSY(n0.y)); g.lineTo(toSX(n1.x), toSY(n1.y)); g.stroke();
+        }
+        g.restore();
+      }
+
       if (pr.kind === 0 || pr.kind === 1) {
         const wSp = useAtlas ? VS_ATLAS.sprites[pr.kind === 1 ? "evo_wand" : "fx_orb"] : null;
         if (wSp) {
           const sz = pr.kind === 1 ? 24 : 20;
-          g.fillStyle = pr.kind === 1 ? "rgba(250, 204, 21, 0.28)" : "rgba(56, 189, 248, 0.28)";
+          g.fillStyle = pr.kind === 1 ? "rgba(250, 204, 21, 0.30)" : "rgba(56, 189, 248, 0.30)";
           g.beginPath(); g.arc(sx, sy, sz * 0.56, 0, Math.PI * 2); g.fill();
-          g.save(); g.translate(sx, sy); g.rotate(frame * 0.2 + pr.x * 0.04);
+          g.save(); g.translate(sx, sy); g.rotate(frame * 0.24 + pr.x * 0.04);
           g.drawImage(wSp, -sz / 2, -sz / 2, sz, sz);
           g.restore();
         } else {
@@ -3442,7 +3658,10 @@ function mountVampireVs(container, ctx) {
         const aSp = useAtlas ? VS_ATLAS.sprites[pr.kind === 5 ? "evo_axe" : "wpn_axe"] : null;
         if (aSp) {
           const sz = pr.kind === 5 ? 34 : 28;
-          g.save(); g.translate(sx, sy); g.rotate(frame * 0.28 + pr.x * 0.05);
+          g.save(); g.translate(sx, sy); g.rotate(frame * 0.32 + pr.x * 0.05);
+          g.strokeStyle = pr.kind === 5 ? "rgba(192, 132, 252, 0.55)" : "rgba(226, 232, 240, 0.42)";
+          g.lineWidth = 2.5;
+          g.beginPath(); g.arc(0, 0, sz * 0.48, -0.8, 1.4); g.stroke();
           g.drawImage(aSp, -sz / 2, -sz / 2, sz, sz);
           g.restore();
         } else {
@@ -3456,9 +3675,12 @@ function mountVampireVs(container, ctx) {
         const cSp = useAtlas ? VS_ATLAS.sprites[pr.kind === 7 ? "evo_cross" : "wpn_cross"] : null;
         if (cSp) {
           const sz = pr.kind === 7 ? 32 : 26;
-          g.fillStyle = pr.kind === 7 ? "rgba(250, 204, 21, 0.24)" : "rgba(56, 189, 248, 0.2)";
-          g.beginPath(); g.arc(sx, sy, sz * 0.56, 0, Math.PI * 2); g.fill();
-          g.save(); g.translate(sx, sy); g.rotate(frame * 0.34);
+          g.fillStyle = pr.kind === 7 ? "rgba(250, 204, 21, 0.26)" : "rgba(56, 189, 248, 0.22)";
+          g.beginPath(); g.arc(sx, sy, sz * 0.58, 0, Math.PI * 2); g.fill();
+          g.save(); g.translate(sx, sy); g.rotate(frame * 0.36);
+          g.strokeStyle = pr.kind === 7 ? "rgba(254, 240, 138, 0.72)" : "rgba(125, 211, 252, 0.55)";
+          g.lineWidth = 1.6;
+          g.beginPath(); g.moveTo(-sz * 0.45, 0); g.lineTo(sz * 0.45, 0); g.moveTo(0, -sz * 0.45); g.lineTo(0, sz * 0.45); g.stroke();
           g.drawImage(cSp, -sz / 2, -sz / 2, sz, sz);
           g.restore();
         } else {
@@ -3473,8 +3695,8 @@ function mountVampireVs(container, ctx) {
         const fSp = useAtlas ? VS_ATLAS.sprites[pr.kind === 9 ? "fx_flame" : "wpn_firewand"] : null;
         if (fSp) {
           const sz = pr.kind === 9 ? 32 : 26;
-          g.fillStyle = pr.kind === 9 ? "rgba(239, 68, 68, 0.32)" : "rgba(249, 115, 22, 0.28)";
-          g.beginPath(); g.arc(sx, sy, sz * 0.58, 0, Math.PI * 2); g.fill();
+          g.fillStyle = pr.kind === 9 ? "rgba(239, 68, 68, 0.35)" : "rgba(249, 115, 22, 0.30)";
+          g.beginPath(); g.arc(sx, sy, sz * 0.62, 0, Math.PI * 2); g.fill();
           g.save(); g.translate(sx, sy); g.rotate(Math.atan2(pr.vy, pr.vx) + Math.PI * 0.25);
           g.drawImage(fSp, -sz / 2, -sz / 2, sz, sz);
           g.restore();
@@ -3489,7 +3711,7 @@ function mountVampireVs(container, ctx) {
       }
     }
 
-    // 8.5 Boss Enemy Projectiles
+    // 8.5 Boss Enemy Projectiles & Thrown Santa Water Flasks
     for (const ep of enemyProjectiles) {
       const sx = toSX(ep.x), sy = toSY(ep.y);
       if (sx < -24 || sx > W + 24 || sy < -24 || sy > H + 24) continue;
@@ -3501,40 +3723,109 @@ function mountVampireVs(container, ctx) {
       g.beginPath(); g.arc(sx, sy, Math.max(2, ep.r * 0.42), 0, Math.PI * 2); g.fill();
     }
 
-    // 9. Whip Crescent Slash & Branching Sky Lightning VFX
+    for (const fl of waterFlasks) {
+      const prg = clamp(fl.t / Math.max(0.01, fl.dur), 0, 1);
+      const wx = fl.sx + (fl.tx - fl.sx) * prg;
+      const wy = fl.sy + (fl.ty - fl.sy) * prg - Math.sin(prg * Math.PI) * 58;
+      const sx = toSX(wx), sy = toSY(wy);
+      g.save();
+      g.strokeStyle = fl.evo ? "rgba(56, 189, 248, 0.55)" : "rgba(96, 165, 250, 0.45)";
+      g.lineWidth = 2;
+      g.beginPath(); g.moveTo(toSX(fl.sx), toSY(fl.sy)); g.lineTo(sx, sy); g.stroke();
+      const wSp = useAtlas ? VS_ATLAS.sprites[fl.evo ? "evo_water" : "wpn_water"] : null;
+      if (wSp) {
+        g.translate(sx, sy);
+        g.rotate(prg * Math.PI * 3);
+        g.drawImage(wSp, -11, -11, 22, 22);
+      } else {
+        g.fillStyle = "#38bdf8"; g.beginPath(); g.arc(sx, sy, 6, 0, Math.PI * 2); g.fill();
+      }
+      g.restore();
+    }
+
+    // 9. Multi-Layer Whip Slashes, Multi-Fork Sky Lightning & Skill Impact Flashes
     for (const sl of slashedFx) {
       const alpha = clamp(sl.life / sl.maxLife, 0, 1);
       const sx = toSX(sl.x), sy = toSY(sl.y);
+      const ang = sl.ang !== undefined ? sl.ang : (sl.sign >= 0 ? 0 : Math.PI);
       g.save();
+      g.translate(sx, sy);
+      g.rotate(ang);
       g.globalAlpha = alpha;
-      g.strokeStyle = sl.evo ? "#f43f5e" : "#f8fafc";
-      g.lineWidth = Math.max(6, sl.h * 0.32);
+      // Outer glowing crescent wave
+      g.strokeStyle = sl.evo ? "#f43f5e" : "#bae6fd";
+      g.lineWidth = Math.max(8, sl.h * 0.36);
       g.beginPath();
-      g.ellipse(sx, sy, sl.w * 0.52, sl.h * 0.48, 0, sl.sign > 0 ? -0.6 : Math.PI - 0.6, sl.sign > 0 ? 0.6 : Math.PI + 0.6);
+      g.ellipse(0, 0, sl.w * 0.52, sl.h * 0.50, 0, -0.78, 0.78);
       g.stroke();
+      // Sharp bright core arc
+      g.strokeStyle = sl.evo ? "#fda4af" : "#ffffff";
+      g.lineWidth = 3.5;
+      g.beginPath();
+      g.ellipse(2, 0, sl.w * 0.48, sl.h * 0.42, 0, -0.65, 0.65);
+      g.stroke();
+      // Central whip snap line + arc sparks
       g.strokeStyle = "#fde047";
-      g.lineWidth = 3;
-      g.beginPath();
-      g.moveTo(sx - sl.w * 0.48, sy); g.lineTo(sx + sl.w * 0.48, sy);
-      g.stroke();
+      g.lineWidth = 2.6;
+      g.beginPath(); g.moveTo(-sl.w * 0.44, 0); g.lineTo(sl.w * 0.48, 0); g.stroke();
+      g.fillStyle = "#fef08a";
+      g.fillRect(sl.w * 0.42, -Math.round(sl.h * 0.25), 3, 3);
+      g.fillRect(sl.w * 0.38, Math.round(sl.h * 0.22), 3, 3);
       g.restore();
     }
 
     for (const lb of lightningFx) {
       const alpha = clamp(lb.life / lb.maxLife, 0, 1);
       const sx = toSX(lb.x), sy = toSY(lb.y);
+      const jitter = Math.sin((lb.seed || 0) + frame * 1.3) * 10;
       g.save();
-      g.strokeStyle = lb.evo ? `rgba(192, 132, 252, ${alpha})` : `rgba(250, 204, 21, ${alpha})`;
-      g.lineWidth = lb.evo ? 4 : 3;
+      // Outer glow bolt
+      g.strokeStyle = lb.evo ? `rgba(192, 132, 252, ${alpha * 0.6})` : `rgba(250, 204, 21, ${alpha * 0.55})`;
+      g.lineWidth = lb.evo ? 8 : 6;
       g.beginPath();
-      g.moveTo(sx + 10, 0); g.lineTo(sx - 12, sy * 0.35); g.lineTo(sx + 8, sy * 0.68); g.lineTo(sx, sy);
+      g.moveTo(sx + jitter, 0); g.lineTo(sx - 14 + jitter * 0.5, sy * 0.34); g.lineTo(sx + 10 - jitter * 0.4, sy * 0.67); g.lineTo(sx, sy);
       g.stroke();
-      g.lineWidth = 1.8;
-      g.beginPath(); g.moveTo(sx - 12, sy * 0.35); g.lineTo(sx - 28, sy * 0.58); g.stroke();
-      g.fillStyle = lb.evo ? `rgba(192, 132, 252, ${0.3 * alpha})` : `rgba(250, 204, 21, ${0.26 * alpha})`;
-      g.beginPath(); g.arc(sx, sy, lb.r, 0, Math.PI * 2); g.fill();
-      g.strokeStyle = lb.evo ? `rgba(216, 180, 254, ${0.75 * alpha})` : `rgba(254, 240, 138, ${0.7 * alpha})`;
+      // White hot core bolt + 2 forks
+      g.strokeStyle = `rgba(255, 255, 255, ${alpha})`;
+      g.lineWidth = 2.2;
       g.stroke();
+      g.strokeStyle = lb.evo ? `rgba(216, 180, 254, ${alpha * 0.85})` : `rgba(254, 240, 138, ${alpha * 0.85})`;
+      g.lineWidth = 1.6;
+      g.beginPath();
+      g.moveTo(sx - 14 + jitter * 0.5, sy * 0.34); g.lineTo(sx - 34, sy * 0.56);
+      g.moveTo(sx + 10 - jitter * 0.4, sy * 0.67); g.lineTo(sx + 26, sy * 0.82);
+      g.stroke();
+      // Dual EM ground rings
+      g.fillStyle = lb.evo ? `rgba(192, 132, 252, ${0.28 * alpha})` : `rgba(250, 204, 21, ${0.24 * alpha})`;
+      g.beginPath(); g.arc(sx, sy, lb.r * (0.75 + (1 - alpha) * 0.25), 0, Math.PI * 2); g.fill();
+      g.strokeStyle = lb.evo ? `rgba(233, 213, 255, ${0.85 * alpha})` : `rgba(254, 240, 138, ${0.82 * alpha})`;
+      g.lineWidth = 2;
+      g.stroke();
+      g.restore();
+    }
+
+    for (const sf of skillFlashes) {
+      const prog = clamp(1 - sf.life / Math.max(0.01, sf.maxLife), 0, 1);
+      const sx = toSX(sf.x), sy = toSY(sf.y);
+      g.save();
+      g.globalAlpha = clamp(1 - prog, 0, 1);
+      if (sf.kind === "hit_slash") {
+        g.translate(sx, sy);
+        g.rotate(sf.ang || 0);
+        g.strokeStyle = sf.col || "#f8fafc";
+        g.lineWidth = 2.4;
+        g.beginPath(); g.moveTo(-11, -7); g.lineTo(11, 7); g.moveTo(-11, 7); g.lineTo(11, -7); g.stroke();
+      } else if (sf.kind === "hit_fire") {
+        g.fillStyle = sf.col || "#f97316";
+        g.beginPath(); g.arc(sx, sy, (sf.r || 20) * (0.45 + prog * 0.65), 0, Math.PI * 2); g.fill();
+        g.strokeStyle = "#fef08a";
+        g.lineWidth = 2;
+        g.stroke();
+      } else {
+        g.strokeStyle = sf.col || "#38bdf8";
+        g.lineWidth = sf.kind === "garlic_wave" ? 2.6 : 2.2;
+        g.beginPath(); g.arc(sx, sy, (sf.r || 14) * (0.45 + prog * 0.72), 0, Math.PI * 2); g.stroke();
+      }
       g.restore();
     }
 
@@ -3647,9 +3938,12 @@ function mountVampireVs(container, ctx) {
       simTime: Number(simTime.toFixed(2)), frame, level, xp, nextXp, kills, bossKills, endlessMode, runGold,
       enemyCount: enemies.length, bossCount: enemies.filter((e) => e.boss).length,
       epCount: enemyProjectiles.length, tgCount: bossTelegraphs.length,
+      flaskCount: waterFlasks.length, flashCount: skillFlashes.length,
       pickupCount: pickups.length, zoneCount: holyZones.length, playerCount: players.length,
+      projectiles: projectiles.slice(0, 12).map((pr) => ({ wId: pr.wId, vx: Math.round(pr.vx), vy: Math.round(pr.vy) })),
       me: players[myIdx] ? {
-        x: Math.round(players[myIdx].x), y: Math.round(players[myIdx].y), hp: Math.round(players[myIdx].hp),
+        x: Math.round(players[myIdx].x), y: Math.round(players[myIdx].y), fx: Number(players[myIdx].fx.toFixed(2)), hp: Math.round(players[myIdx].hp),
+        lockTargetId: players[myIdx].lockTargetId ?? null,
         weapons: { ...players[myIdx].weapons }, passives: { ...players[myIdx].passives }, evos: { ...players[myIdx].evos },
         relics: { ...players[myIdx].relics }, limitBreak: { ...players[myIdx].limitBreak }
       } : null,
@@ -3670,13 +3964,24 @@ function mountVampireVs(container, ctx) {
         triggerChestHost(0, count, chestTier);
       }
     },
-    spawnBoss: (typeIdx = 12, hpMult = 1) => {
+    spawnBoss: (typeIdx = 12, hpMult = 1, angle = 0, dist = 210) => {
       if (state === "play" && (!isMp || myIdx === 0)) {
         const def = ENEMY_TYPES[typeIdx] || ENEMY_TYPES[6];
-        spawnEnemyNear(typeIdx, 0, 210, true, hpMult);
+        spawnEnemyNear(typeIdx, angle, dist, true, hpMult);
         showWaveBanner(`👑 [${CHEST_TIERS[def.bossTier || 1]?.tag}] 首领「${def.name}」降临战场！`);
         updateHud();
       }
+    },
+    giveTestKit: (wList = ["whip", "wand", "knife", "garlic", "bible", "lightning", "axe", "cross", "water", "firewand"], evo = false) => {
+      const me = players[myIdx] || players[0];
+      if (!me) return;
+      for (const w of wList) {
+        if (!WEAPONS[w]) continue;
+        me.weapons[w] = 5;
+        if (me.damageDone[w] === undefined) me.damageDone[w] = 0;
+        if (evo) me.evos[w] = true;
+      }
+      updateHud();
     }
   };
 
@@ -3764,8 +4069,8 @@ function mountVampireVs(container, ctx) {
         if (Array.isArray(p.bz)) braziers = p.bz.map((a, idx) => ({ id: `rb_${idx}`, x: a[0], y: a[1] }));
         if (Array.isArray(p.fx)) {
           for (const fxItem of p.fx) {
-            if (fxItem[0] === 0) slashedFx.push({ x: fxItem[1], y: fxItem[2], w: fxItem[3], h: fxItem[4], evo: !!fxItem[5], sign: fxItem[6] || 1, life: 0.2, maxLife: 0.2 });
-            else if (fxItem[0] === 1) lightningFx.push({ x: fxItem[1], y: fxItem[2], r: fxItem[3], evo: !!fxItem[4], life: 0.24, maxLife: 0.24 });
+            if (fxItem[0] === 0) slashedFx.push({ x: fxItem[1], y: fxItem[2], w: fxItem[3], h: fxItem[4], evo: !!fxItem[5], sign: fxItem[6] || 1, ang: fxItem[7], life: 0.2, maxLife: 0.2 });
+            else if (fxItem[0] === 1) lightningFx.push({ x: fxItem[1], y: fxItem[2], r: fxItem[3], evo: !!fxItem[4], seed: fxItem[1], life: 0.24, maxLife: 0.24 });
           }
         }
         const totalScore = kills * 10 + Math.floor(simTime) * 5;
