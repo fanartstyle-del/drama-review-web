@@ -529,8 +529,13 @@ input:focus, select:focus, textarea:focus {
 /* ===== v5.0 会员登录/注册 + 虚拟局域网在线条 + 好友/私聊弹窗 ===== */
 .auth-card { width: min(440px, 94vw); }
 .auth-cloud-status {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  text-align: left;
   margin: -8px 0 14px;
-  padding: 6px 10px;
+  padding: 7px 10px;
   border-radius: 8px;
   font-size: 12px;
   background: rgba(148, 163, 184, 0.12);
@@ -547,6 +552,52 @@ input:focus, select:focus, textarea:focus {
   color: #fbbf24;
   border-color: rgba(245, 158, 11, 0.35);
 }
+.auth-retry-btn {
+  flex-shrink: 0;
+  padding: 3px 9px;
+  border-radius: 6px;
+  font-size: 11px;
+  border: 1px solid rgba(251, 191, 36, 0.45);
+  background: rgba(245, 158, 11, 0.16);
+  color: #fde68a;
+  cursor: pointer;
+}
+.auth-retry-btn:hover { background: rgba(245, 158, 11, 0.28); }
+.auth-offline-btn {
+  width: 100%;
+  padding: 9px 12px;
+  border-radius: 8px;
+  font-size: 12.5px;
+  font-weight: 600;
+  background: rgba(56, 189, 248, 0.10);
+  border: 1px solid rgba(56, 189, 248, 0.32);
+  color: #7dd3fc;
+  cursor: pointer;
+}
+.auth-offline-btn:hover { background: rgba(56, 189, 248, 0.20); }
+.auth-cloud-cfg {
+  margin-top: 10px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: rgba(15, 23, 42, 0.55);
+  border: 1px solid rgba(148, 163, 184, 0.18);
+  text-align: left;
+  font-size: 11.5px;
+  color: var(--muted);
+}
+.auth-cloud-cfg summary { cursor: pointer; user-select: none; }
+.auth-cloud-cfg .b-row { margin-top: 8px; }
+.auth-cloud-cfg input { font-size: 11.5px; padding: 6px 8px; }
+.auth-cloud-cfg .small-btn {
+  padding: 6px 9px;
+  border-radius: 6px;
+  font-size: 11.5px;
+  background: rgba(148, 163, 184, 0.14);
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  color: #e2e8f0;
+  cursor: pointer;
+}
+.auth-cloud-cfg .small-btn:hover { background: rgba(148, 163, 184, 0.25); }
 .auth-tabs {
   display: flex;
   gap: 8px;

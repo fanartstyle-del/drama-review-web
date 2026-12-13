@@ -1,11 +1,38 @@
 import { hashBattlePass } from "./battle-auth.js?v=8.4";
 import { BATTLE_SITE_SIG, VLAN_ROOT } from "./battle-net.js?v=8.4";
 
-const CLOUD_API_BASE = "https://drama-battle-cloud.guangzhizhitianguangzhi.workers.dev";
+const DEFAULT_CLOUD_API_BASE = "https://drama-battle-cloud.guangzhizhitianguangzhi.workers.dev";
+const CLOUD_API_OVERRIDE_KEY = "drama_battle_cloud_api_v119";
 const MEMBERS_KEY = "drama_battle_members_v5";
 const SESSION_USER_KEY = "drama_battle_member_session_v5";
 const SESSION_TOKEN_KEY = "drama_battle_cloud_token_v84";
 const SOCIAL_DATA_PREFIX = "drama_battle_social_v5_";
+
+function getCloudApiBase() {
+  try {
+    const custom = String(localStorage.getItem(CLOUD_API_OVERRIDE_KEY) || "").trim().replace(/\/+$/, "");
+    if (/^https?:\/\/[A-Za-z0-9.-]+(?::\d+)?(?:\/.*)?$/.test(custom)) return custom;
+  } catch (_e) {}
+  return DEFAULT_CLOUD_API_BASE;
+}
+
+function setCloudApiBase(url = "") {
+  const clean = String(url || "").trim().replace(/\/+$/, "");
+  try {
+    if (!clean) {
+      localStorage.removeItem(CLOUD_API_OVERRIDE_KEY);
+      return DEFAULT_CLOUD_API_BASE;
+    }
+    if (!/^https?:\/\/[A-Za-z0-9.-]+(?::\d+)?(?:\/.*)?$/.test(clean)) {
+      throw new Error("请输入以 https:// 或 http:// 开头的合法加速域名");
+    }
+    localStorage.setItem(CLOUD_API_OVERRIDE_KEY, clean);
+    return clean;
+  } catch (err) {
+    if (err?.message?.includes("合法")) throw err;
+    return DEFAULT_CLOUD_API_BASE;
+  }
+}
 
 function isStaticHostingOrigin() {
   try {
@@ -78,14 +105,14 @@ export function createBattleSocial(opts = {}) {
   const emitFriendRejected = (info) => opts.onFriendRejected?.(info);
   const emitIncomingDm = (peerLower, msg) => opts.onIncomingDm?.(peerLower, msg);
 
-  async function cloudFetch(path, { method = "GET", body = null, auth = false, timeoutMs = 8000 } = {}) {
+  async function cloudFetch(path, { method = "GET", body = null, auth = false, timeoutMs = 10000 } = {}) {
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), timeoutMs);
     try {
       const headers = {};
       if (body !== null) headers["Content-Type"] = "application/json";
       if (auth && cloudToken) headers["Authorization"] = `Bearer ${cloudToken}`;
-      const res = await fetch(`${CLOUD_API_BASE}${path}`, {
+      const res = await fetch(`${getCloudApiBase()}${path}`, {
         method,
         headers,
         body: body !== null ? JSON.stringify(body) : undefined,
@@ -535,12 +562,77 @@ export function createBattleSocial(opts = {}) {
     } catch (_e) {}
   }
 
+  let upgradeInFlight = null;
+  async function tryUpgradeOfflineCloudSession() {
+    if (!currentMember || cloudToken || !currentMember.passHash) return false;
+    if (upgradeInFlight) return upgradeInFlight;
+    upgradeInFlight = (async () => {
+      try {
+        const res = await cloudFetch("/api/auth/login", {
+          method: "POST",
+          body: {
+            siteSig: BATTLE_SITE_SIG,
+            username: currentMember.username,
+            passHash: currentMember.passHash
+          }
+        });
+        let authData = null;
+        if (res.ok && res.data?.ok) {
+          authData = res.data;
+        } else if (res.status === 404 && currentMember.offlinePendingCloudSync) {
+          const regRes = await cloudFetch("/api/auth/register", {
+            method: "POST",
+            body: {
+              siteSig: BATTLE_SITE_SIG,
+              username: currentMember.username,
+              nick: currentMember.nick || currentMember.username,
+              avatar: currentMember.avatar || "⚡",
+              passHash: currentMember.passHash
+            }
+          });
+          if (regRes.ok && regRes.data?.ok) authData = regRes.data;
+        }
+        if (!authData) return false;
+        cloudToken = authData.token || "";
+        saveToken(cloudToken);
+        const key = normUser(currentMember.username);
+        const upgraded = {
+          ...(authData.member || {}),
+          username: authData.member?.username || currentMember.username,
+          nick: authData.member?.nick || currentMember.nick,
+          avatar: authData.member?.avatar || currentMember.avatar,
+          passHash: currentMember.passHash
+        };
+        delete upgraded.offlinePendingCloudSync;
+        delete upgraded.offlineTemp;
+        currentMember = upgraded;
+        membersMap.set(key, upgraded);
+        persistLocalMembers();
+        saveJson(SESSION_USER_KEY, upgraded);
+        if (authData.social) mergeSnapshotIntoLocal(authData.social);
+        const maxId = applyCloudEvents(authData.events);
+        if (maxId > 0) {
+          cloudFetch(`/api/social/pull?ackUpTo=${maxId}`, { auth: true }).catch(() => null);
+        }
+        pushCloudSocial();
+        refreshCloudMembers("");
+        emitChange();
+        return true;
+      } catch (_e) {
+        return false;
+      }
+    })().finally(() => {
+      upgradeInFlight = null;
+    });
+    return upgradeInFlight;
+  }
+
   function startCloudPoll() {
     if (cloudPollTimer) clearInterval(cloudPollTimer);
     cloudPollTimer = setInterval(() => {
-      if (currentMember && cloudToken && document.visibilityState === "visible") {
-        pullCloudSocial();
-      }
+      if (!currentMember || document.visibilityState !== "visible") return;
+      if (cloudToken) pullCloudSocial();
+      else if (currentMember.passHash) tryUpgradeOfflineCloudSession();
     }, 20000);
   }
 
@@ -557,7 +649,14 @@ export function createBattleSocial(opts = {}) {
 
   if (typeof window !== "undefined") {
     window.addEventListener("focus", () => {
-      if (currentMember && cloudToken) pullCloudSocial();
+      if (!currentMember) return;
+      if (cloudToken) pullCloudSocial();
+      else if (currentMember.passHash) tryUpgradeOfflineCloudSession();
+    });
+    window.addEventListener("online", () => {
+      if (!currentMember) return;
+      if (cloudToken) pullCloudSocial();
+      else if (currentMember.passHash) tryUpgradeOfflineCloudSession();
     });
   }
 
@@ -570,13 +669,25 @@ export function createBattleSocial(opts = {}) {
       if (currentMember) subscribeMemberChannels();
     },
 
+    getCloudApiBase,
+    setCloudApiBase,
+
     async checkCloudHealth() {
-      const t0 = Date.now();
+      const apiBase = getCloudApiBase();
+      const attempt = async () => {
+        const t0 = Date.now();
+        const res = await cloudFetch("/health", { timeoutMs: 7500 });
+        return { ok: !!(res.ok && res.data?.ok), latencyMs: Date.now() - t0, apiBase };
+      };
       try {
-        const res = await cloudFetch("/health", { timeoutMs: 4500 });
-        return { ok: !!(res.ok && res.data?.ok), latencyMs: Date.now() - t0 };
+        const first = await attempt();
+        if (first.ok) return first;
+      } catch (_e) {}
+      await new Promise((r) => setTimeout(r, 300));
+      try {
+        return await attempt();
       } catch (_e) {
-        return { ok: false, latencyMs: null };
+        return { ok: false, latencyMs: null, apiBase };
       }
     },
 
@@ -713,7 +824,13 @@ export function createBattleSocial(opts = {}) {
         // Network unreachable fallback (offline solo / local LAN dev)
         await syncServerMembers();
         const found = membersMap.get(key);
-        if (!found) throw new Error(`未找到会员账号「${cleanUser}」，请先注册`);
+        if (!found) {
+          const offlineErr = new Error(
+            `暂无法连接云端验证「${cleanUser}」（当前网络未能连通 *.workers.dev），且本机暂无缓存；请开启/切换代理后点「重试连接」，或点下方「离线/局域网快速进入」直接游玩。`
+          );
+          offlineErr.isCloudOffline = true;
+          throw offlineErr;
+        }
         if (found.passHash !== expected) throw new Error("账号密码不正确");
         member = found;
       }
@@ -740,6 +857,52 @@ export function createBattleSocial(opts = {}) {
       refreshCloudMembers("");
       emitChange();
       return { ...member };
+    },
+
+    async loginOfflineTemp({ username = "", password = "" } = {}) {
+      let cleanUser = String(username || "").trim();
+      if (!cleanUser) {
+        cleanUser = `玩家${Math.floor(1000 + Math.random() * 9000)}`;
+      } else if (!/^[\u4e00-\u9fa5A-Za-z0-9_]{2,16}$/.test(cleanUser)) {
+        throw new Error("账号名需为 2~16 位中英文、数字或下划线");
+      }
+      const key = normUser(cleanUser);
+      const pass = String(password || "").trim();
+      const existing = membersMap.get(key);
+      const now = Date.now();
+      let member;
+      if (existing) {
+        member = { ...existing, updatedAt: now };
+      } else if (pass.length >= 4) {
+        member = {
+          username: cleanUser,
+          nick: cleanUser,
+          avatar: "⚡",
+          passHash: hashBattlePass(`${key}::${pass}`),
+          createdAt: now,
+          updatedAt: now,
+          offlinePendingCloudSync: true
+        };
+        membersMap.set(key, member);
+        persistLocalMembers();
+      } else {
+        member = {
+          username: cleanUser,
+          nick: cleanUser,
+          avatar: "⚡",
+          passHash: "",
+          createdAt: now,
+          updatedAt: now,
+          offlineTemp: true
+        };
+      }
+      currentMember = member;
+      saveJson(SESSION_USER_KEY, member);
+      loadSocialState(key);
+      subscribeMemberChannels();
+      startCloudPoll();
+      emitChange();
+      return { ...member, offlineMode: true };
     },
 
     async updateCurrentProfile({ nick, avatar }) {

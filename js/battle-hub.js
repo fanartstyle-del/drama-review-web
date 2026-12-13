@@ -6,7 +6,7 @@ import {
 } from "./battle-auth.js?v=8.9";
 import { sfx } from "./battle-sfx.js?v=8.9";
 import { createBattleNet } from "./battle-net.js?v=8.9";
-import { createBattleSocial } from "./battle-social.js?v=8.9";
+import { createBattleSocial } from "./battle-social.js?v=11.9";
 import { SOLO_GAMES } from "./games-solo.js?v=11.1";
 import { MP_GAMES } from "./games-mp.js?v=8.9";
 import { GAMES_3D } from "./games-3d.js?v=8.9";
@@ -1287,21 +1287,50 @@ async function enterArcadeWorkspace() {
 }
 
 let cloudHealthCheckSeq = 0;
+let lastCloudOk = null;
+const authCloudStatusTxtEl = document.getElementById("auth-cloud-status-txt");
+const btnCloudRetryEl = document.getElementById("btn-auth-cloud-retry");
+const btnOfflineEnterEl = document.getElementById("btn-member-offline-enter");
+const authCloudUrlInputEl = document.getElementById("auth-cloud-url-input");
+const btnCloudSaveEl = document.getElementById("btn-auth-cloud-save");
+const btnCloudResetEl = document.getElementById("btn-auth-cloud-reset");
+
+function applyCloudStatusState(ok, label) {
+  lastCloudOk = ok;
+  if (authCloudStatusEl) {
+    authCloudStatusEl.className = ok === true ? "auth-cloud-status ok" : ok === false ? "auth-cloud-status warn" : "auth-cloud-status";
+  }
+  if (authCloudStatusTxtEl) authCloudStatusTxtEl.textContent = label;
+  else if (authCloudStatusEl) authCloudStatusEl.textContent = label;
+  if (btnCloudRetryEl) btnCloudRetryEl.hidden = ok !== false;
+  if (btnOfflineEnterEl) btnOfflineEnterEl.hidden = ok !== false;
+}
+
 async function refreshAuthCloudStatus() {
   if (!authCloudStatusEl || !social?.checkCloudHealth) return;
   const seq = ++cloudHealthCheckSeq;
-  authCloudStatusEl.className = "auth-cloud-status";
-  authCloudStatusEl.textContent = "⏳ 正在检测云端会员库连接...";
+  applyCloudStatusState(null, "⏳ 正在检测云端会员库连接...");
+  if (authCloudUrlInputEl && social.getCloudApiBase) {
+    const curBase = social.getCloudApiBase();
+    if (curBase && !curBase.includes("workers.dev")) authCloudUrlInputEl.value = curBase;
+  }
   const res = await social.checkCloudHealth();
   if (seq !== cloudHealthCheckSeq) return;
   if (res.ok) {
-    authCloudStatusEl.className = "auth-cloud-status ok";
-    authCloudStatusEl.textContent = `☁️ 云端会员库已连接（Cloudflare D1 · 跨设备永久保存${res.latencyMs != null ? ` · ${res.latencyMs}ms` : ""}）`;
+    applyCloudStatusState(true, `☁️ 云端会员库已连接（Cloudflare D1 · 跨设备永久保存${res.latencyMs != null ? ` · ${res.latencyMs}ms` : ""}）`);
   } else {
-    authCloudStatusEl.className = "auth-cloud-status warn";
-    authCloudStatusEl.textContent = "⚠️ 暂无法连接云端会员库，当前将使用本机缓存降级登录";
+    applyCloudStatusState(false, "⚠️ 暂无法直连云端（国内网络访问 *.workers.dev 受限或超时）");
   }
 }
+
+window.addEventListener("online", () => {
+  if (authScreenEl && !authScreenEl.hidden && lastCloudOk === false) refreshAuthCloudStatus();
+});
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible" && authScreenEl && !authScreenEl.hidden && lastCloudOk === false) {
+    refreshAuthCloudStatus();
+  }
+});
 
 function showAuthScreen() {
   lockScreenEl.hidden = true;
@@ -1390,8 +1419,12 @@ async function handleMemberLogin() {
       password: document.getElementById("login-password").value
     });
     sfx.play("score");
+    refreshAuthCloudStatus();
     enterArcadeWorkspace();
   } catch (err) {
+    if (err?.isCloudOffline) {
+      applyCloudStatusState(false, "⚠️ 暂无法直连云端（国内网络访问 *.workers.dev 受限或超时）");
+    }
     authErrEl.textContent = err.message;
     authErrEl.hidden = false;
     sfx.play("alarm");
@@ -1433,6 +1466,55 @@ document.getElementById("btn-member-login").onclick = handleMemberLogin;
 document.getElementById("login-password").onkeydown = (e) => { if (e.key === "Enter") handleMemberLogin(); };
 document.getElementById("btn-member-register").onclick = handleMemberRegister;
 document.getElementById("reg-password2").onkeydown = (e) => { if (e.key === "Enter") handleMemberRegister(); };
+
+if (btnCloudRetryEl) {
+  btnCloudRetryEl.onclick = async () => {
+    btnCloudRetryEl.disabled = true;
+    authErrEl.hidden = true;
+    try { await refreshAuthCloudStatus(); } finally { btnCloudRetryEl.disabled = false; }
+  };
+}
+if (btnOfflineEnterEl) {
+  btnOfflineEnterEl.onclick = async () => {
+    btnOfflineEnterEl.disabled = true;
+    try {
+      authErrEl.hidden = true;
+      await social.loginOfflineTemp({
+        username: document.getElementById("login-username").value,
+        password: document.getElementById("login-password").value
+      });
+      sfx.play("score");
+      enterArcadeWorkspace();
+      showToast("🎮 已以离线/局域网模式进入，云端恢复后将自动同步");
+    } catch (err) {
+      authErrEl.textContent = err.message;
+      authErrEl.hidden = false;
+      sfx.play("alarm");
+    } finally {
+      btnOfflineEnterEl.disabled = false;
+    }
+  };
+}
+if (btnCloudSaveEl) {
+  btnCloudSaveEl.onclick = async () => {
+    try {
+      authErrEl.hidden = true;
+      social.setCloudApiBase?.(authCloudUrlInputEl?.value || "");
+      await refreshAuthCloudStatus();
+    } catch (err) {
+      authErrEl.textContent = err.message;
+      authErrEl.hidden = false;
+    }
+  };
+}
+if (btnCloudResetEl) {
+  btnCloudResetEl.onclick = async () => {
+    authErrEl.hidden = true;
+    if (authCloudUrlInputEl) authCloudUrlInputEl.value = "";
+    social.setCloudApiBase?.("");
+    await refreshAuthCloudStatus();
+  };
+}
 
 // ===== Lobby, Game & MP Events =====
 document.querySelectorAll("#lobby-cats .cat-btn").forEach((btn) => {

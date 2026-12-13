@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#090c15">
 <title>⚡ 战斗爽模式 · 跨网虚拟局域网与开源小游戏大厅</title>
 <link rel="icon" type="image/svg+xml" href="./icon.svg">
-<link rel="stylesheet" href="./battle.css?v=11.8">
+<link rel="stylesheet" href="./battle.css?v=11.9">
 </head>
 <body>
 <!-- 阶段一：统一入口口令门禁 -->
@@ -32,7 +32,10 @@
     <div class="lock-badge">本站专属会员 · Cloudflare D1 云端永久同步</div>
     <h1>🪪 战斗爽会员中心</h1>
     <p>会员账号与好友数据永久加密存于云端，支持跨设备、跨浏览器、本地与线上无缝登录</p>
-    <div id="auth-cloud-status" class="auth-cloud-status">⏳ 正在检测云端会员库连接...</div>
+    <div id="auth-cloud-status" class="auth-cloud-status">
+      <span id="auth-cloud-status-txt">⏳ 正在检测云端会员库连接...</span>
+      <button type="button" id="btn-auth-cloud-retry" class="auth-retry-btn" hidden>🔄 重试连接</button>
+    </div>
 
     <div class="auth-tabs">
       <button type="button" id="auth-tab-login" class="cat-btn active">会员登录</button>
@@ -43,6 +46,7 @@
       <input type="text" id="login-username" maxlength="16" placeholder="输入会员用户名..." autocomplete="username">
       <input type="password" id="login-password" placeholder="输入账号密码..." autocomplete="current-password">
       <button type="button" id="btn-member-login" class="primary">⚡ 登录并加入虚拟局域网</button>
+      <button type="button" id="btn-member-offline-enter" class="auth-offline-btn" hidden>🎮 暂不连云端 · 离线/局域网快速进入</button>
     </div>
 
     <div id="auth-register-pane" class="auth-pane" hidden>
@@ -65,6 +69,14 @@
     </div>
 
     <div id="auth-error" class="form-err" hidden></div>
+    <details id="auth-cloud-cfg" class="auth-cloud-cfg">
+      <summary>⚙️ 无法直连云端？自定义加速域名（选填）</summary>
+      <div class="b-row">
+        <input type="url" id="auth-cloud-url-input" placeholder="如 https://api.yourdomain.com">
+        <button type="button" id="btn-auth-cloud-save" class="small-btn">保存并重测</button>
+        <button type="button" id="btn-auth-cloud-reset" class="small-btn">恢复默认</button>
+      </div>
+    </details>
     <div class="lock-footer">
       <button type="button" id="btn-auth-back-main" class="btn-ghost">🔙 返回主审片台</button>
     </div>
@@ -431,6 +443,6 @@
 <div id="dm-popup-stack" class="dm-popup-stack"></div>
 <div id="battle-toast" class="battle-toast" hidden></div>
 
-<script type="module" src="./js/battle-hub.js?v=11.8"></script>
+<script type="module" src="./js/battle-hub.js?v=11.9"></script>
 </body>
 </html>
