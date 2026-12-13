@@ -1309,12 +1309,97 @@ input:focus, select:focus, textarea:focus {
 .vs-px-ico {
   display: inline-block;
   flex-shrink: 0;
-  background-image: url('./assets/vampire/atlas.png?v=11.2');
-  background-size: 1000% 800%;
+  background-image: url('./assets/vampire/atlas.png?v=11.3');
+  background-size: 1000% 1100%;
   background-repeat: no-repeat;
   image-rendering: pixelated;
   image-rendering: crisp-edges;
   vertical-align: middle;
+}
+.vs-slot.lb {
+  border-color: #fb7185;
+  box-shadow: 0 0 10px rgba(244, 63, 94, 0.72);
+}
+.vs-relic-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px;
+  max-width: 245px;
+}
+.vs-relic-slot {
+  width: 22px;
+  height: 20px;
+  border-radius: 5px;
+  background: rgba(15, 11, 28, 0.88);
+  border: 1px solid rgba(250, 204, 21, 0.45);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  position: relative;
+}
+.vs-relic-slot.t1 { border-color: #facc15; }
+.vs-relic-slot.t2 { border-color: #c084fc; box-shadow: 0 0 6px rgba(192, 132, 252, 0.45); }
+.vs-relic-slot.t3 { border-color: #f43f5e; box-shadow: 0 0 7px rgba(244, 63, 94, 0.55); }
+.vs-relic-slot.t4 { border-color: #fbbf24; background: rgba(120, 53, 15, 0.78); box-shadow: 0 0 9px rgba(251, 191, 36, 0.75); }
+.vs-relic-slot small {
+  position: absolute;
+  right: 1px;
+  bottom: 0;
+  font-size: 8px;
+  font-weight: 800;
+  color: #fde047;
+  text-shadow: 0 1px 2px #000;
+  line-height: 1;
+}
+.vs-boss-bar {
+  margin: 2px auto 0;
+  width: min(440px, 76%);
+  background: rgba(10, 7, 18, 0.86);
+  border: 1px solid rgba(250, 204, 21, 0.52);
+  border-radius: 8px;
+  padding: 4px 9px 5px;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.55);
+}
+.vs-boss-bar.t2 { border-color: rgba(192, 132, 252, 0.72); }
+.vs-boss-bar.t3 { border-color: rgba(244, 63, 94, 0.82); }
+.vs-boss-bar.t4 { border-color: rgba(251, 191, 36, 0.92); box-shadow: 0 0 16px rgba(239, 68, 68, 0.45); }
+.vs-boss-bar.raged { animation: vsBossRage 0.9s infinite alternate; }
+@keyframes vsBossRage {
+  from { box-shadow: 0 0 10px rgba(239, 68, 68, 0.45); }
+  to { box-shadow: 0 0 22px rgba(239, 68, 68, 0.88); }
+}
+.vs-boss-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  margin-bottom: 3px;
+  color: #f8fafc;
+}
+.vs-boss-meta b { color: #fef08a; }
+.vs-boss-meta small {
+  font-size: 9.5px;
+  padding: 1px 5px;
+  border-radius: 999px;
+  background: rgba(239, 68, 68, 0.25);
+  color: #fda4af;
+}
+.vs-boss-hp-txt {
+  margin-left: auto;
+  font-family: ui-monospace, SFMono-Regular, monospace;
+  font-size: 10.5px;
+  color: #cbd5e1;
+}
+.vs-boss-hp-track {
+  height: 6px;
+  border-radius: 999px;
+  background: rgba(30, 41, 59, 0.9);
+  overflow: hidden;
+}
+.vs-boss-hp-fill {
+  height: 100%;
+  background: linear-gradient(90deg, #b91c1c, #ef4444, #f59e0b);
+  transition: width 0.08s linear;
 }
 .vs-timer-box {
   display: flex;
@@ -1355,6 +1440,10 @@ input:focus, select:focus, textarea:focus {
 .vs-stat-pill.gold {
   color: #fde047;
   border-color: rgba(250, 204, 21, 0.35);
+}
+.vs-stat-pill.boss {
+  color: #fda4af;
+  border-color: rgba(244, 63, 94, 0.45);
 }
 .vs-mini-btn {
   padding: 3px 8px;
@@ -1602,6 +1691,9 @@ input:focus, select:focus, textarea:focus {
   border-color: #facc15;
   box-shadow: 0 0 36px rgba(250, 204, 21, 0.38);
 }
+.vs-chest-panel.chest-t2 { border-color: #c084fc; box-shadow: 0 0 32px rgba(192, 132, 252, 0.42); }
+.vs-chest-panel.chest-t3 { border-color: #f43f5e; box-shadow: 0 0 38px rgba(244, 63, 94, 0.48); }
+.vs-chest-panel.chest-t4 { border-color: #fbbf24; box-shadow: 0 0 46px rgba(251, 191, 36, 0.58); }
 .vs-chest-list, .vs-dps-list {
   display: flex;
   flex-direction: column;
@@ -1620,6 +1712,9 @@ input:focus, select:focus, textarea:focus {
   background: linear-gradient(90deg, rgba(185, 28, 28, 0.45), rgba(146, 64, 14, 0.45));
   border-color: #facc15;
 }
+.vs-chest-item.t2 { border-color: #c084fc; }
+.vs-chest-item.t3 { border-color: #f43f5e; background: linear-gradient(90deg, rgba(159, 18, 57, 0.42), rgba(76, 29, 149, 0.35)); }
+.vs-chest-item.t4 { border-color: #fbbf24; background: linear-gradient(90deg, rgba(146, 64, 14, 0.58), rgba(180, 83, 9, 0.45)); }
 .vs-chest-ic { font-size: 22px; }
 .vs-chest-item strong { display: block; font-size: 13px; color: #fef08a; }
 .vs-chest-item small { font-size: 11px; color: #e2e8f0; }
@@ -1711,7 +1806,7 @@ input:focus, select:focus, textarea:focus {
 }
 .vs-wave-banner {
   position: absolute;
-  top: 62px;
+  top: 108px;
   left: 50%;
   transform: translateX(-50%);
   z-index: 8;
