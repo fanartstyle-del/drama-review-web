@@ -54,7 +54,8 @@ const MAPS = [
   },
   {
     id: "bloodmoon", idx: 2, name: "血月乳品厂", icon: "🩸",
-    tag: "金币 +30%", bonusDesc: "高密精英尸潮 · 刷金与超武狂欢",
+    isFinalStage: true,
+    tag: "最终关 · 金币 +30%", bonusDesc: "高密精英尸潮 · 最终死神将觉醒无敌与纯进度条三阶段",
     xpBonus: 0.05, goldBonus: 0.30, eliteMult: 1.25, boundedY: false,
     bg: "#14080c", tileA: "#1b0d14", tileB: "#23111b", tileC: "#2a1420"
   }
@@ -259,18 +260,8 @@ const RELICS = {
 
 const PICKUP_KINDS = ["gem_b", "gem_g", "gem_r", "coin", "chicken", "magnet", "rosary", "freeze", "chest", "seal_node"];
 
-// ===== 5 Elite Boss Traits (Spawned every 2 normal Boss kills) =====
+// ===== 4 Fair Tactical Elite Boss Traits (Spawned every 2 normal Boss kills) =====
 const ELITE_BOSS_TRAITS = [
-  {
-    id: "phase_invuln", name: "虚空相位", tag: "短暂无敌", icon: "🛡️", col: "#38bdf8",
-    skillPool: ["snipe_fan", "dash_chain", "spiral_ring"],
-    desc: "周期开启 2.3s 虚空绝对无敌护盾，期间闪现突进并齐射三线穿甲血矛"
-  },
-  {
-    id: "progress_seal", name: "灾厄沙漏", tag: "纯进度条", icon: "📊", col: "#c084fc",
-    skillPool: ["multi_nova", "spiral_ring", "snipe_fan"],
-    desc: "无传统血条！仅可通过高频打击或拾取战场⚡破印晶核推进至 100% 击破"
-  },
   {
     id: "blood_aegis", name: "血盾暴君", tag: "吸能血盾", icon: "🩸", col: "#f43f5e",
     skillPool: ["dash_chain", "multi_nova", "cone"],
@@ -285,6 +276,11 @@ const ELITE_BOSS_TRAITS = [
     id: "mirror_clone", name: "血镜幻魔", tag: "幻影分身", icon: "🪞", col: "#a855f7",
     skillPool: ["spiral_ring", "snipe_fan", "multi_nova"],
     desc: "低血量瞬移分裂 2 具真实技能幻影分身，击破分身反噬本体血量"
+  },
+  {
+    id: "gravity_well", name: "深渊引力", tag: "裂地重力场", icon: "🌌", col: "#a855f7",
+    skillPool: ["multi_nova", "spiral_ring", "dash_chain"],
+    desc: "周期在玩家周围展开 1.6s 重力漩涡轻微牵引并引发震爆，本体无无敌、全程正常吃伤害"
   }
 ];
 
@@ -1463,11 +1459,12 @@ function mountVampireVs(container, ctx) {
       ecoPillEl.hidden = true;
     }
 
-    // Active Boss Bar (Prioritizes Elite Bosses, handles Phase Invuln & No-HP Progress Bar)
+    // Active Boss Bar (Prioritizes Final Awakened & Elite Bosses, handles Phase Invuln & No-HP Progress Bar)
     const bosses = enemies.filter((e) => e.boss);
     if (bosses.length > 0 && state !== "start") {
+      const bossPriority = (x) => (x.isFinalAwakened && !x.isBossClone ? 2 : x.isEliteBoss && !x.isBossClone ? 1 : 0);
       bosses.sort((a, b) =>
-        ((b.isEliteBoss && !b.isBossClone ? 1 : 0) - (a.isEliteBoss && !a.isBossClone ? 1 : 0))
+        (bossPriority(b) - bossPriority(a))
         || ((a.isBossClone ? 1 : 0) - (b.isBossClone ? 1 : 0))
         || ((ENEMY_TYPES[b.t]?.bossTier || 1) - (ENEMY_TYPES[a.t]?.bossTier || 1))
         || (a.hp - b.hp)
@@ -1478,10 +1475,16 @@ function mountVampireVs(container, ctx) {
       const tierMeta = CHEST_TIERS[tier] || CHEST_TIERS[1];
       const traitDef = b.eliteTrait ? ELITE_BOSS_TRAITS.find((x) => x.id === b.eliteTrait) : null;
       bossBarEl.hidden = false;
-      bossBarEl.className = `vs-boss-bar t${tier}${b.isEliteBoss ? " is-elite-boss" : ""}${b.invulnTimer > 0 ? " is-invuln" : ""}${b.isProgressBoss ? " is-progress" : ""}${b.aegisHp > 0 ? " is-aegis" : ""}${b.enraged ? " raged" : ""}`;
+      bossBarEl.className = `vs-boss-bar t${tier}${b.isFinalAwakened ? " is-final-boss" : ""}${b.isEliteBoss ? " is-elite-boss" : ""}${b.invulnTimer > 0 ? " is-invuln" : ""}${b.isProgressBoss ? " is-progress" : ""}${b.aegisHp > 0 ? " is-aegis" : ""}${b.enraged ? " raged" : ""}`;
       bossIcoEl.innerHTML = atlasIconHtml(`enemy_${b.t}`, "👑", 18);
-      if (b.isEliteBoss) {
-        const stateTag = b.invulnTimer > 0 ? " [无敌]" : b.stunTimer > 0 ? " [破防眩晕]" : b.surgeTimer > 0 ? " [极速域]" : b.enraged ? " [狂暴]" : "";
+      if (b.isFinalAwakened) {
+        const ph = b.finalPhase || 1;
+        const pName = ph >= 3 ? "终焉沙漏" : ph === 2 ? "虚空相位" : "终焉收割者";
+        const stateTag = b.invulnTimer > 0 ? " [无敌]" : ph >= 3 ? " [纯进度]" : ph === 2 ? " [二阶段]" : "";
+        bossNameEl.textContent = `【最终Boss·${pName}】${def.name}${stateTag}`;
+        bossTierEl.textContent = ph >= 3 ? "📊 纯进度条" : ph === 2 ? "🛡️ 短暂无敌" : "👑 一阶段";
+      } else if (b.isEliteBoss) {
+        const stateTag = b.stunTimer > 0 ? " [破防眩晕]" : b.surgeTimer > 0 ? " [极速域]" : b.enraged ? " [狂暴]" : "";
         bossNameEl.textContent = `【精英Boss】${def.name} · ${traitDef?.name || "异变"}${stateTag}`;
         bossTierEl.textContent = `${traitDef?.icon || "💠"} ${traitDef?.tag || "精英"}`;
       } else {
@@ -1490,7 +1493,7 @@ function mountVampireVs(container, ctx) {
       }
       if (b.isProgressBoss) {
         const progPct = clamp(b.sealProgress || 0, 0, 100);
-        bossHpTxtEl.textContent = `📊 破印进度 ${progPct.toFixed(1)}% / 100%（攻击 / 拾取⚡晶核）`;
+        bossHpTxtEl.textContent = `📊 破印 ${progPct.toFixed(1)}% / 100%（击打/⚡晶核）`;
         bossHpFillEl.style.width = `${progPct.toFixed(1)}%`;
       } else if (b.invulnTimer > 0) {
         const pctHp = clamp((b.hp / Math.max(1, b.mhp)) * 100, 0, 100);
@@ -2446,14 +2449,21 @@ function mountVampireVs(container, ctx) {
     const coOpScale = isMp ? 1.35 : 1;
     const isElite = !!elite || !!def.boss || (!def.boss && rng() < (0.032 * mDef.eliteMult + eco.eliteChanceBonus));
     const hp = Math.round(def.hp * waveScale * coOpScale * (isElite && !def.boss ? 2.8 : 1));
+    const isFinalAwakened = !!(def.finalBoss && mDef.isFinalStage);
     enemies.push({
       id: nextEnemyId++, t: typeIdx, x: ex, y: ey,
-      r: isElite && !def.boss ? Math.round(def.r * 1.4) : def.r,
+      r: (isElite && !def.boss ? Math.round(def.r * 1.4) : def.r) + (isFinalAwakened ? 4 : 0),
       hp, mhp: hp,
-      spd: def.spd * (1 + Math.min(0.55, simTime / 380)) * eco.spdMult,
-      dmg: Math.round(def.dmg * (1 + Math.min(0.65, simTime / 520)) * eco.dmgMult),
+      spd: def.spd * (1 + Math.min(0.55, simTime / 380)) * eco.spdMult * (isFinalAwakened ? 1.24 : 1),
+      dmg: Math.round(def.dmg * (1 + Math.min(0.65, simTime / 520)) * eco.dmgMult * (isFinalAwakened ? 1.2 : 1)),
       xp: def.xp * (isElite ? 3 : 1), score: def.score,
       elite: isElite, boss: !!def.boss, bossTier: def.bossTier || 0,
+      isFinalAwakened, finalPhase: isFinalAwakened ? 1 : 0,
+      isProgressBoss: false, sealProgress: 0, sealMax: 100, sealHitCd: 0, sealNodeCd: 0.25,
+      invulnTimer: 0, invulnFloatCd: 0,
+      traitCd: isFinalAwakened ? 2.0 : 0, blinkCd: isFinalAwakened ? 4.4 : 0,
+      strafeSign: rng() < 0.5 ? 1 : -1,
+      dashChainLeft: 0, pendingSecondRing: 0, pendingRingCol: "#ef4444", skillCycle: 0,
       flash: 0, hitSquash: 0, kbx: 0, kby: 0,
       spawnAnim: def.boss ? 1.35 : 0,
       burstDmg: 0, burstShield: 0,
@@ -2485,25 +2495,25 @@ function mountVampireVs(container, ctx) {
       ey = clamp(ey, -LIB_HALF_H + 24, LIB_HALF_H - 24);
     }
 
-    const scaleMult = 2.25 * (1 + Math.min(1.8, (eliteBossCycle - 1) * 0.18)) * (1 + simTime / 140 + Math.max(0, level - 3) * 0.05) * eco.hpMult * (isMp ? 1.35 : 1);
+    const scaleMult = 2.05 * (1 + Math.min(1.6, (eliteBossCycle - 1) * 0.16)) * (1 + simTime / 145 + Math.max(0, level - 3) * 0.05) * eco.hpMult * (isMp ? 1.35 : 1);
     const hp = Math.round(def.hp * scaleMult);
-    const isProg = trait.id === "progress_seal";
     enemies.push({
       id: nextEnemyId++, t: typeIdx, x: ex, y: ey,
       r: def.r + 4,
       hp, mhp: hp,
-      spd: def.spd * 1.36 * (1 + Math.min(0.45, simTime / 420)) * eco.spdMult,
-      dmg: Math.round(def.dmg * 1.38 * (1 + Math.min(0.55, simTime / 520)) * eco.dmgMult),
+      spd: def.spd * 1.32 * (1 + Math.min(0.45, simTime / 420)) * eco.spdMult,
+      dmg: Math.round(def.dmg * 1.32 * (1 + Math.min(0.55, simTime / 520)) * eco.dmgMult),
       xp: Math.round(def.xp * 2.2), score: def.score * 3,
       elite: true, boss: true, bossTier: Math.max(2, def.bossTier || 2),
       isEliteBoss: true, eliteTrait: trait.id,
-      isProgressBoss: isProg, sealProgress: 0, sealMax: 100, sealHitCd: 0, sealNodeCd: 0.25,
+      isProgressBoss: false, sealProgress: 0, sealMax: 100, sealHitCd: 0, sealNodeCd: 0,
       invulnTimer: 0, invulnFloatCd: 0,
       aegisHp: 0, aegisMax: 0, aegisTimer: 0, stunTimer: 0,
       surgeTimer: 0, surgeEmberCd: 0,
+      gravTimer: 0, gravX: ex, gravY: ey,
       cloneStage: 0, isBossClone: false, parentId: 0,
-      traitCd: trait.id === "phase_invuln" ? 2.4 : trait.id === "blood_aegis" ? 2.8 : 3.4,
-      blinkCd: 4.5, strafeSign: rng() < 0.5 ? 1 : -1,
+      traitCd: trait.id === "blood_aegis" ? 2.6 : trait.id === "gravity_well" ? 2.8 : 3.2,
+      blinkCd: 4.8, strafeSign: rng() < 0.5 ? 1 : -1,
       dashChainLeft: 0, pendingSecondRing: 0, pendingRingCol: trait.col,
       flash: 0, hitSquash: 0, kbx: 0, kby: 0,
       spawnAnim: 1.35, burstDmg: 0, burstShield: 0,
@@ -2526,6 +2536,37 @@ function mountVampireVs(container, ctx) {
       const spd = 45 + Math.random() * 105;
       particles.push({ x, y, vx: Math.cos(a) * spd, vy: Math.sin(a) * spd, col, life: 0.28 + Math.random() * 0.22 });
     }
+  }
+
+  function activateBossPhaseInvuln(e, target, mDef, dur, nextCd, bannerText = "") {
+    e.invulnTimer = dur;
+    e.traitCd = nextCd;
+    const ba = rng() * Math.PI * 2;
+    e.x = target.x + Math.cos(ba) * 180;
+    e.y = target.y + Math.sin(ba) * 180;
+    if (mDef.boundedY) e.y = clamp(e.y, -LIB_HALF_H + 22, LIB_HALF_H - 22);
+    bossTelegraphs.push({ kind: "pulse", x: e.x, y: e.y, r: e.r + 36, col: "#38bdf8", life: 0.35, maxLife: 0.35 });
+    floats.push({ x: e.x, y: e.y - e.r - 18, txt: "🛡️ 虚空相位·短暂无敌!", col: "#7dd3fc", life: 1.4, vy: -20 });
+    if (bannerText) showWaveBanner(bannerText);
+    playVsTone(980, 0.14, "sine", 0.06, 1480, ctx.sfx);
+    if (e.windup <= 0 && e.dashTimer <= 0) startBossSkillTelegraph(e, "snipe_fan", target);
+  }
+
+  function triggerFinalBossPhase3(e) {
+    e.hp = 1;
+    e.finalPhase = 3;
+    e.isProgressBoss = true;
+    e.sealProgress = 0;
+    e.sealNodeCd = 0.25;
+    e.invulnTimer = 1.2;
+    e.traitCd = 9.5;
+    e.burstShield = 0;
+    e.stunTimer = 0;
+    shakeTime = 0.3; shakeMag = 7;
+    bossTelegraphs.push({ kind: "ring", x: e.x, y: e.y, r: 140, col: "#c084fc", life: 0.55, maxLife: 0.55 });
+    floats.push({ x: e.x, y: e.y - e.r - 22, txt: "💀 血条粉碎·三阶段纯进度条!", col: "#e879f9", life: 1.7, vy: -20 });
+    showWaveBanner("💀⚠️【最终Boss三阶段·终焉沙漏】血条粉碎！攻击或拾取⚡晶核将破印推进至 100% 终结死神！");
+    playThunderCrackSfx(true, ctx.sfx);
   }
 
   function damageEnemy(e, amount, ownerPlayer, weaponId, kbForce = 0, srcX = 0, srcY = 0, forceCrit = false) {
@@ -2551,7 +2592,7 @@ function mountVampireVs(container, ctx) {
 
     if (e.isProgressBoss) {
       if ((e.sealHitCd || 0) <= 0) {
-        const stepProg = e.spawnAnim > 0 ? 0.6 : 2.4;
+        const stepProg = e.spawnAnim > 0 ? 0.6 : (e.isFinalAwakened ? 2.6 : 2.4);
         e.sealProgress = Math.min(100, (e.sealProgress || 0) + stepProg);
         e.sealHitCd = 0.15;
         e.flash = 0.09;
@@ -2617,7 +2658,7 @@ function mountVampireVs(container, ctx) {
       e.hp = 0;
     }
 
-    if (kbForce > 0 && !(e.boss && e.spawnAnim > 0) && !e.isEliteBoss) {
+    if (kbForce > 0 && !(e.boss && e.spawnAnim > 0) && !e.isEliteBoss && !e.isFinalAwakened) {
       const ang = Math.atan2(e.y - srcY, e.x - srcX);
       const resist = e.boss ? 0.10 : e.elite ? 0.35 : 1;
       const kScale = st.kbMult || 1;
@@ -2667,6 +2708,11 @@ function mountVampireVs(container, ctx) {
           }
         }
       }
+    }
+
+    if (e.isFinalAwakened && e.finalPhase < 3 && e.hp <= 0) {
+      triggerFinalBossPhase3(e);
+      return false;
     }
 
     if (e.hp <= 0) {
@@ -2730,14 +2776,14 @@ function mountVampireVs(container, ctx) {
       shakeMag = 6;
       playVsTone(660, 0.22, "triangle", 0.09, 1180, ctx.sfx);
 
+      if (!enemies.some((other) => other !== e && other.isProgressBoss)) {
+        for (let pi = pickups.length - 1; pi >= 0; pi--) {
+          if (pickups[pi].kind === "seal_node") pickups.splice(pi, 1);
+        }
+      }
       if (e.isEliteBoss) {
         eliteBossKills++;
         for (const pl of players) if (pl.alive) pl.guaranteedSpecials = (pl.guaranteedSpecials || 0) + 1;
-        if (!enemies.some((other) => other !== e && other.isProgressBoss)) {
-          for (let pi = pickups.length - 1; pi >= 0; pi--) {
-            if (pickups[pi].kind === "seal_node") pickups.splice(pi, 1);
-          }
-        }
         floats.push({ x: e.x, y: e.y - 26, txt: `🏆 精英Boss【${def.name}】击破! +特殊卡保底`, col: "#f43f5e", life: 1.7, vy: -20 });
       } else {
         normalBossKills++;
@@ -3495,7 +3541,11 @@ function mountVampireVs(container, ctx) {
         const def = ENEMY_TYPES[bossType];
         const tierMeta = CHEST_TIERS[def.bossTier] || CHEST_TIERS[1];
         spawnEnemyNear(bossType, null, 345, true, 1);
-        showWaveBanner(`👑 [${tierMeta.tag}] 第 ${nextBossIdx + 1}/18 位首领「${def.name} · ${def.title}」降临！`);
+        if (def.finalBoss && mDef.isFinalStage) {
+          showWaveBanner(`💀🔥【最终关终焉首领降临】${def.name} · 三阶段觉醒体已入场！`);
+        } else {
+          showWaveBanner(`👑 [${tierMeta.tag}] 第 ${nextBossIdx + 1}/18 位首领「${def.name} · ${def.title}」降临！`);
+        }
         nextBossIdx++;
         nextBossAt = simTime + 32;
         eliteFirstSpawned = true;
@@ -3645,9 +3695,13 @@ function mountVampireVs(container, ctx) {
     for (let i = enemies.length - 1; i >= 0; i--) {
       const e = enemies[i];
       if (e.hp <= 0) {
-        killEnemy(e, players[0], "arcane_overload");
-        enemies.splice(i, 1);
-        continue;
+        if (e.isFinalAwakened && e.finalPhase < 3) {
+          triggerFinalBossPhase3(e);
+        } else {
+          killEnemy(e, players[0], "arcane_overload");
+          enemies.splice(i, 1);
+          continue;
+        }
       }
       if (e.flash > 0) e.flash = Math.max(0, e.flash - dt);
       if (e.hitSquash > 0) e.hitSquash = Math.max(0, e.hitSquash - dt);
@@ -3719,41 +3773,10 @@ function mountVampireVs(container, ctx) {
               }
             }
 
-            // 5 Elite Boss Trait State Machines
+            // 4 Fair Elite Boss Trait State Machines
             if (e.isEliteBoss && !e.isBossClone && e.spawnAnim <= 0) {
               const tr = e.eliteTrait;
-              if (tr === "phase_invuln") {
-                if (e.invulnTimer <= 0) {
-                  e.traitCd -= dt;
-                  if (e.traitCd <= 0) {
-                    e.invulnTimer = 2.3;
-                    e.traitCd = 8.4;
-                    const ba = rng() * Math.PI * 2;
-                    e.x = target.x + Math.cos(ba) * 180;
-                    e.y = target.y + Math.sin(ba) * 180;
-                    if (mDef.boundedY) e.y = clamp(e.y, -LIB_HALF_H + 22, LIB_HALF_H - 22);
-                    bossTelegraphs.push({ kind: "pulse", x: e.x, y: e.y, r: e.r + 36, col: "#38bdf8", life: 0.35, maxLife: 0.35 });
-                    floats.push({ x: e.x, y: e.y - e.r - 18, txt: "🛡️ 虚空相位·短暂无敌!", col: "#7dd3fc", life: 1.4, vy: -20 });
-                    playVsTone(980, 0.14, "sine", 0.06, 1480, ctx.sfx);
-                    if (e.windup <= 0 && e.dashTimer <= 0) startBossSkillTelegraph(e, "snipe_fan", target);
-                  }
-                }
-              } else if (tr === "progress_seal") {
-                e.sealNodeCd -= dt;
-                if (e.sealNodeCd <= 0) {
-                  e.sealNodeCd = 3.6;
-                  const existingNodes = pickups.filter((pk) => pk.kind === "seal_node").length;
-                  if (existingNodes < 3 && pickups.length < 235) {
-                    const na = rng() * Math.PI * 2;
-                    const nd = 140 + rng() * 85;
-                    let nx = target.x + Math.cos(na) * nd;
-                    let ny = target.y + Math.sin(na) * nd;
-                    if (mDef.boundedY) ny = clamp(ny, -LIB_HALF_H + 26, LIB_HALF_H - 26);
-                    pickups.push({ kind: "seal_node", x: nx, y: ny, val: 16, mag: false });
-                    bossTelegraphs.push({ kind: "pulse", x: nx, y: ny, r: 28, col: "#c084fc", life: 0.3, maxLife: 0.3 });
-                  }
-                }
-              } else if (tr === "blood_aegis") {
+              if (tr === "blood_aegis") {
                 if (e.aegisHp <= 0) {
                   e.traitCd -= dt;
                   if (e.traitCd <= 0) {
@@ -3799,6 +3822,70 @@ function mountVampireVs(container, ctx) {
                       skillCd: 2.2 + ci * 0.6, windup: 0, windupType: "", windupTarget: null, dashTimer: 0, dashVx: 0, dashVy: 0, enraged: false, rageEmberCd: 0
                     });
                   }
+                }
+              } else if (tr === "gravity_well") {
+                if (e.gravTimer > 0) {
+                  e.gravTimer -= dt;
+                  for (const pl of alivePs) {
+                    const gdx = e.gravX - pl.x, gdy = e.gravY - pl.y, gd = Math.hypot(gdx, gdy);
+                    if (gd > 10 && gd <= 145) {
+                      pl.x += (gdx / gd) * 52 * dt;
+                      pl.y += (gdy / gd) * 52 * dt;
+                      if (mDef.boundedY) pl.y = clamp(pl.y, -LIB_HALF_H + 14, LIB_HALF_H - 14);
+                    }
+                  }
+                  if (e.gravTimer <= 0) {
+                    e.gravTimer = 0;
+                    bossTelegraphs.push({ kind: "pulse", x: e.gravX, y: e.gravY, r: 105, col: "#a855f7", life: 0.36, maxLife: 0.36 });
+                    spawnBurstParticles(e.gravX, e.gravY, "#c084fc", 12);
+                    playBossCastSfx("nova", ctx.sfx);
+                    for (const pl of alivePs) {
+                      if (Math.hypot(pl.x - e.gravX, pl.y - e.gravY) <= 105) {
+                        if (damagePlayer(pl, Math.round(e.dmg * 0.85))) return;
+                      }
+                    }
+                  }
+                } else {
+                  e.traitCd -= dt;
+                  if (e.traitCd <= 0) {
+                    e.traitCd = 7.2;
+                    e.gravX = target.x + (rng() - 0.5) * 40;
+                    e.gravY = target.y + (rng() - 0.5) * 40;
+                    if (mDef.boundedY) e.gravY = clamp(e.gravY, -LIB_HALF_H + 26, LIB_HALF_H - 26);
+                    e.gravTimer = 1.6;
+                    bossTelegraphs.push({ kind: "ring", x: e.gravX, y: e.gravY, r: 105, col: "#a855f7", life: 1.6, maxLife: 1.6 });
+                    floats.push({ x: e.gravX, y: e.gravY - 22, txt: "🌌 深渊重力场!", col: "#d8b4fe", life: 1.2, vy: -20 });
+                  }
+                }
+              }
+            }
+
+            // Final Stage Awakened Boss 3-Phase State Machine (Exclusive Invuln & Pure Progress Bar)
+            if (e.isFinalAwakened && !e.isBossClone && e.spawnAnim <= 0) {
+              if (e.finalPhase === 1 && e.hp <= e.mhp * 0.5) {
+                e.finalPhase = 2;
+                activateBossPhaseInvuln(e, target, mDef, 2.3, 8.5, "🛡️⚠️【最终Boss二阶段觉醒】猩红死神开启虚空相位（周期短暂无敌）！");
+              } else if (e.finalPhase === 2 && e.invulnTimer <= 0) {
+                e.traitCd -= dt;
+                if (e.traitCd <= 0) activateBossPhaseInvuln(e, target, mDef, 2.3, 8.5);
+              } else if (e.finalPhase === 3) {
+                e.sealNodeCd -= dt;
+                if (e.sealNodeCd <= 0) {
+                  e.sealNodeCd = 3.2;
+                  const existingNodes = pickups.filter((pk) => pk.kind === "seal_node").length;
+                  if (existingNodes < 3 && pickups.length < 235) {
+                    const na = rng() * Math.PI * 2;
+                    const nd = 140 + rng() * 85;
+                    let nx = target.x + Math.cos(na) * nd;
+                    let ny = target.y + Math.sin(na) * nd;
+                    if (mDef.boundedY) ny = clamp(ny, -LIB_HALF_H + 26, LIB_HALF_H - 26);
+                    pickups.push({ kind: "seal_node", x: nx, y: ny, val: 16, mag: false });
+                    bossTelegraphs.push({ kind: "pulse", x: nx, y: ny, r: 28, col: "#c084fc", life: 0.3, maxLife: 0.3 });
+                  }
+                }
+                if (e.invulnTimer <= 0) {
+                  e.traitCd -= dt;
+                  if (e.traitCd <= 0) activateBossPhaseInvuln(e, target, mDef, 1.8, 9.5);
                 }
               }
             }
@@ -3930,7 +4017,7 @@ function mountVampireVs(container, ctx) {
               }
             } else {
               const spdBoost = e.surgeTimer > 0 ? 1.75 : 1;
-              if (e.isEliteBoss && !e.isBossClone) {
+              if ((e.isEliteBoss || e.isFinalAwakened) && !e.isBossClone) {
                 const angToP = Math.atan2(target.y - e.y, target.x - e.x);
                 const strafeAngle = angToP + Math.PI * 0.5 * (e.strafeSign || 1);
                 const strafeMix = 0.55 + 0.3 * Math.sin(simTime * 2.4 + e.id);
@@ -3938,7 +4025,7 @@ function mountVampireVs(container, ctx) {
                 e.y += (Math.sin(angToP) + Math.sin(strafeAngle) * strafeMix) * e.spd * spdBoost * dt * 0.82;
                 e.blinkCd -= dt;
                 if (e.blinkCd <= 0 && d > 185 && e.spawnAnim <= 0) {
-                  e.blinkCd = 4.6;
+                  e.blinkCd = e.isFinalAwakened ? 4.4 : 4.8;
                   const flkA = angToP + Math.PI + (rng() - 0.5) * 1.4;
                   spawnBurstParticles(e.x, e.y, "#f43f5e", 10);
                   e.x = target.x + Math.cos(flkA) * 155;
@@ -3950,11 +4037,15 @@ function mountVampireVs(container, ctx) {
                 e.x += ((target.x - e.x) / d) * e.spd * spdBoost * dt;
                 e.y += ((target.y - e.y) / d) * e.spd * spdBoost * dt;
               }
-              e.skillCd -= dt * (e.enraged ? 1.38 : 1) * (e.isEliteBoss ? 1.25 : 1);
+              e.skillCd -= dt * (e.enraged ? 1.38 : 1) * ((e.isEliteBoss || e.isFinalAwakened) ? 1.25 : 1);
               if (e.skillCd <= 0 && d < 430 && e.spawnAnim <= 0) {
-                e.skillCd = (def.skillCd || 3.6) * (e.enraged ? 0.72 : 1) * (e.isEliteBoss ? 0.76 : 1) * eco.bossCdMult;
+                e.skillCd = (def.skillCd || 3.6) * (e.enraged ? 0.72 : 1) * ((e.isEliteBoss || e.isFinalAwakened) ? 0.76 : 1) * eco.bossCdMult;
                 let sk = def.skill || "dash";
-                if (e.isEliteBoss) {
+                if (e.isFinalAwakened) {
+                  const fPool = ["snipe_fan", "dash_chain", "multi_nova", "spiral_ring"];
+                  sk = fPool[(e.skillCycle || 0) % fPool.length];
+                  e.skillCycle = (e.skillCycle || 0) + 1;
+                } else if (e.isEliteBoss) {
                   const tDef = ELITE_BOSS_TRAITS.find((x) => x.id === e.eliteTrait);
                   const ePool = tDef?.skillPool || ["dash_chain", "snipe_fan", "multi_nova", "spiral_ring"];
                   sk = ePool[(e.skillCycle || 0) % ePool.length];
@@ -4144,7 +4235,8 @@ function mountVampireVs(container, ctx) {
         e.elite ? 1 : 0, e.flash > 0 ? 1 : 0, e.enraged ? 1 : 0, e.windup > 0 ? 1 : 0,
         e.isEliteBoss ? 1 : 0, e.invulnTimer > 0 ? Number(e.invulnTimer.toFixed(1)) : 0,
         e.isProgressBoss ? 1 : 0, Math.round(e.sealProgress || 0), Math.round(e.aegisHp || 0),
-        e.isBossClone ? 1 : 0, e.eliteTrait || "", e.surgeTimer > 0 ? 1 : 0
+        e.isBossClone ? 1 : 0, e.eliteTrait || "", e.surgeTimer > 0 ? 1 : 0,
+        e.finalPhase || 0, e.isFinalAwakened ? 1 : 0
       ]);
     const nearPickups = pickups.slice(0, 52).map((pk) => [PICKUP_KINDS.indexOf(pk.kind), Math.round(pk.x), Math.round(pk.y), pk.val]);
     const nearProj = projectiles.slice(0, 42).map((pr) => [pr.kind, Math.round(pr.x), Math.round(pr.y), Math.round(pr.vx), Math.round(pr.vy), Math.round(pr.r)]);
@@ -4750,21 +4842,30 @@ function mountVampireVs(container, ctx) {
         if (e.boss || e.elite) {
           const pulse = 1 + Math.sin(simTime * (e.enraged ? 9 : 5) + e.id) * 0.08;
           const traitCol = e.eliteTrait ? (ELITE_BOSS_TRAITS.find((x) => x.id === e.eliteTrait)?.col || "#f43f5e") : "";
-          const tCol = e.isEliteBoss ? (traitCol || "rgba(244, 63, 94, 0.92)") : e.enraged ? "rgba(239, 68, 68, 0.88)" : e.bossTier >= 4 ? "rgba(251, 191, 36, 0.84)" : e.bossTier === 3 ? "rgba(244, 63, 94, 0.78)" : e.bossTier === 2 ? "rgba(192, 132, 252, 0.74)" : "rgba(245, 158, 11, 0.65)";
+          const tCol = e.isFinalAwakened ? (e.isProgressBoss ? "#c084fc" : "#ef4444") : e.isEliteBoss ? (traitCol || "rgba(244, 63, 94, 0.92)") : e.enraged ? "rgba(239, 68, 68, 0.88)" : e.bossTier >= 4 ? "rgba(251, 191, 36, 0.84)" : e.bossTier === 3 ? "rgba(244, 63, 94, 0.78)" : e.bossTier === 2 ? "rgba(192, 132, 252, 0.74)" : "rgba(245, 158, 11, 0.65)";
           g.save();
           g.beginPath();
           g.arc(sx, sy, (half + 4) * pulse, 0, Math.PI * 2);
           g.strokeStyle = tCol;
-          g.lineWidth = e.isEliteBoss ? 3.2 : e.enraged ? 3 : e.boss ? 2.4 : 1.7;
+          g.lineWidth = (e.isEliteBoss || e.isFinalAwakened) ? 3.2 : e.enraged ? 3 : e.boss ? 2.4 : 1.7;
           g.stroke();
-          if (e.isEliteBoss) {
+          if (e.isEliteBoss || e.isFinalAwakened) {
             g.setLineDash([6, 4]);
             g.beginPath();
             g.arc(sx, sy, half + 10, simTime * 2, simTime * 2 + Math.PI * 2);
-            g.strokeStyle = "#fde047";
+            g.strokeStyle = e.isFinalAwakened ? "#f43f5e" : "#fde047";
             g.lineWidth = 1.6;
             g.stroke();
             g.setLineDash([]);
+          }
+          if (e.gravTimer > 0) {
+            const gx = toSX(e.gravX), gy = toSY(e.gravY);
+            const gProg = clamp(1 - e.gravTimer / 1.6, 0, 1);
+            g.strokeStyle = "rgba(192, 132, 252, 0.82)";
+            g.lineWidth = 2;
+            g.beginPath(); g.arc(gx, gy, 145 * (1 - gProg * 0.45), 0, Math.PI * 2); g.stroke();
+            g.fillStyle = "rgba(168, 85, 247, 0.16)";
+            g.beginPath(); g.arc(gx, gy, 105, 0, Math.PI * 2); g.fill();
           }
           if (e.surgeTimer > 0) {
             g.beginPath();
@@ -5446,7 +5547,8 @@ function mountVampireVs(container, ctx) {
       else if (pk.kind === "seal_node") markers.push({ x: pk.x, y: pk.y, icon: "⚡", col: "#c084fc" });
     }
     for (const e of enemies) {
-      if (e.isEliteBoss) markers.push({ x: e.x, y: e.y, icon: "💀", col: "#f43f5e" });
+      if (e.isFinalAwakened) markers.push({ x: e.x, y: e.y, icon: "💀", col: "#dc2626" });
+      else if (e.isEliteBoss) markers.push({ x: e.x, y: e.y, icon: "💀", col: "#f43f5e" });
       else if (e.boss && !e.isBossClone) markers.push({ x: e.x, y: e.y, icon: "👑", col: "#ef4444" });
     }
     if (isMp) {
@@ -5590,16 +5692,45 @@ function mountVampireVs(container, ctx) {
           id: boss.t, hp: Math.round(boss.hp), mhp: Math.round(boss.mhp),
           spawnAnim: Number(boss.spawnAnim.toFixed(2)), burstDmg: Math.round(boss.burstDmg || 0),
           isEliteBoss: !!boss.isEliteBoss, eliteTrait: boss.eliteTrait || null,
+          isFinalAwakened: !!boss.isFinalAwakened, finalPhase: boss.finalPhase || 0,
           invulnTimer: Number((boss.invulnTimer || 0).toFixed(2)),
           isProgressBoss: !!boss.isProgressBoss, sealProgress: Number((boss.sealProgress || 0).toFixed(1)),
           aegisHp: Math.round(boss.aegisHp || 0), stunTimer: Number((boss.stunTimer || 0).toFixed(2)),
           surgeTimer: Number((boss.surgeTimer || 0).toFixed(2)),
+          gravTimer: Number((boss.gravTimer || 0).toFixed(2)),
           bossBarName: bossNameEl.textContent, bossBarVal: bossHpTxtEl.textContent
         } : null,
+        mapId: chosenMapId,
+        eliteTraitPool: ELITE_BOSS_TRAITS.map((t) => t.id),
         normalBossKills, eliteBossKills, pendingEliteBossTimer: Number(pendingEliteBossTimer.toFixed(2)),
         sealNodeCount: pickups.filter((pk) => pk.kind === "seal_node").length,
         levelChoices: activeLevelState?.choicesBySlot?.[myIdx] || []
       };
+    },
+    spawnFinalBoss: (dist = 220) => {
+      if (state === "play" && (!isMp || myIdx === 0)) {
+        spawnEnemyNear(8, 0, dist, true, 1);
+        updateHud();
+        return true;
+      }
+      return false;
+    },
+    setFinalBossPhase: (phase = 2) => {
+      if (state !== "play" || (isMp && myIdx !== 0)) return false;
+      const fb = enemies.find((e) => e.isFinalAwakened);
+      if (!fb) return false;
+      fb.spawnAnim = 0;
+      const target = players[myIdx] || players[0];
+      const mDef = currentMapDef();
+      if (phase === 2) {
+        fb.hp = Math.min(fb.hp, Math.round(fb.mhp * 0.45));
+        fb.finalPhase = 2;
+        activateBossPhaseInvuln(fb, target, mDef, 2.3, 8.5, "🛡️⚠️【最终Boss二阶段觉醒】猩红死神开启虚空相位（周期短暂无敌）！");
+      } else if (phase >= 3) {
+        triggerFinalBossPhase3(fb);
+      }
+      updateHud();
+      return true;
     },
     forceLevelUp: (mode = "auto") => {
       if (state === "play" && (!isMp || myIdx === 0)) {
@@ -5751,7 +5882,9 @@ function mountVampireVs(container, ctx) {
               aegisMax: Number(arr[14]) ? Math.round(arr[5] * 0.22) : 0,
               isBossClone: !!arr[15],
               eliteTrait: arr[16] || "",
-              surgeTimer: arr[17] ? 0.2 : 0
+              surgeTimer: arr[17] ? 0.2 : 0,
+              finalPhase: Number(arr[18]) || 0,
+              isFinalAwakened: !!arr[19]
             };
           });
           prevEnemyHpMap = nextMap;

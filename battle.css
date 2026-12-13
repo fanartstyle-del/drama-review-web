@@ -1353,11 +1353,11 @@ input:focus, select:focus, textarea:focus {
 }
 .vs-boss-bar {
   margin: 2px auto 0;
-  width: min(440px, 76%);
+  width: min(520px, 86%);
   background: rgba(10, 7, 18, 0.86);
   border: 1px solid rgba(250, 204, 21, 0.52);
   border-radius: 8px;
-  padding: 4px 9px 5px;
+  padding: 4px 10px 5px;
   box-shadow: 0 4px 16px rgba(0, 0, 0, 0.55);
 }
 .vs-boss-bar.t2 { border-color: rgba(192, 132, 252, 0.72); }
@@ -1367,6 +1367,11 @@ input:focus, select:focus, textarea:focus {
   border-color: #f43f5e;
   background: linear-gradient(180deg, rgba(42, 10, 28, 0.92), rgba(14, 7, 22, 0.94));
   box-shadow: 0 0 20px rgba(244, 63, 94, 0.55);
+}
+.vs-boss-bar.is-final-boss {
+  border-color: #fbbf24;
+  background: linear-gradient(180deg, rgba(58, 10, 18, 0.95), rgba(18, 5, 16, 0.96));
+  box-shadow: 0 0 24px rgba(239, 68, 68, 0.72);
 }
 .vs-boss-bar.is-invuln {
   border-color: #38bdf8;
@@ -1398,20 +1403,28 @@ input:focus, select:focus, textarea:focus {
   font-size: 11px;
   margin-bottom: 3px;
   color: #f8fafc;
+  white-space: nowrap;
 }
-.vs-boss-meta b { color: #fef08a; }
+.vs-boss-meta b {
+  color: #fef08a;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 .vs-boss-meta small {
   font-size: 9.5px;
-  padding: 1px 5px;
+  padding: 1px 6px;
   border-radius: 999px;
   background: rgba(239, 68, 68, 0.25);
   color: #fda4af;
+  flex-shrink: 0;
 }
 .vs-boss-hp-txt {
   margin-left: auto;
   font-family: ui-monospace, SFMono-Regular, monospace;
   font-size: 10.5px;
   color: #cbd5e1;
+  flex-shrink: 0;
+  white-space: nowrap;
 }
 .vs-boss-hp-track {
   height: 6px;
