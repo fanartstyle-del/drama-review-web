@@ -1,16 +1,7 @@
-import { extractMono16kAudio } from "./audio-extractor.js?v=8.4";
-import {
-  dispatchKissEnable,
-  getKissBridgeStatus,
-  getPreferredTransEngine,
-  initKissTranslatorBridge,
-  onKissBridgeStatusChange,
-  probeKissTranslator,
-  setPreferredTransEngine
-} from "./kiss-bridge.js?v=8.4";
-import { isSuspiciousTranslation, translateOne, translateTexts } from "./translator.js?v=8.4";
-import { createUxStudio } from "./ux-studio.js?v=8.4";
-import { isBattleUnlocked, markBattleUnlocked, verifyBattlePass } from "./battle-auth.js?v=8.4";
+import { extractMono16kAudio } from "./audio-extractor.js?v=8.3";
+import { isSuspiciousTranslation, translateOne, translateTexts } from "./translator.js?v=8.3";
+import { createUxStudio } from "./ux-studio.js?v=8.3";
+import { isBattleUnlocked, markBattleUnlocked, verifyBattlePass } from "./battle-auth.js?v=8.3";
 import {
   JY_BRIDGE_START_CMD,
   buildOfflineBatchExportBundle,
@@ -60,7 +51,7 @@ import {
   transcribePcmViaLocalBridge,
   transcribeViaLocalBridge,
   wasBridgeSeenBefore
-} from "./jianying-bridge.js?v=8.4";
+} from "./jianying-bridge.js?v=8.3";
 import {
   checkFileExistsInDirHandle,
   extractLocalDraftEpisodeClips,
@@ -228,10 +219,6 @@ const modelSel = document.getElementById("whisper-model");
 const mirrorEl = document.getElementById("use-mirror");
 const speedSel = document.getElementById("speed-sel");
 const whisperStatusEl = document.getElementById("whisper-status");
-const kissTransPillEl = document.getElementById("kiss-trans-pill");
-const transEngineSel = document.getElementById("trans-engine-sel");
-const kissStatusDetailEl = document.getElementById("kiss-status-detail");
-const btnKissReprobeEl = document.getElementById("btn-kiss-reprobe");
 const transStatusEl = document.getElementById("trans-status-text");
 const dlgBoxEl = document.getElementById("cur-dialogues");
 const chkAutoScrollSubEl = document.getElementById("chk-auto-scroll-sub");
@@ -275,7 +262,7 @@ let workerJobChain = Promise.resolve();
 
 function getWorker() {
   if (worker) return worker;
-  worker = new Worker(new URL("./whisper-worker.js?v=8.4", import.meta.url), { type: "module" });
+  worker = new Worker(new URL("./whisper-worker.js?v=8.3", import.meta.url), { type: "module" });
   worker.addEventListener("message", (event) => {
     const msg = event.data;
     if (!msg) return;
@@ -601,49 +588,6 @@ function updateLocalAsrHint() {
   }
 }
 
-function syncKissTranslatorUi(st = getKissBridgeStatus()) {
-  if (transEngineSel) {
-    transEngineSel.value = st.engine || getPreferredTransEngine();
-  }
-  if (kissTransPillEl) {
-    kissTransPillEl.classList.remove("ok", "warn");
-    if (st.state === "ready") {
-      kissTransPillEl.classList.add("ok");
-      kissTransPillEl.textContent = "🧩 简约翻译已接管";
-    } else if (st.state === "probing") {
-      kissTransPillEl.textContent = "🧩 检测简约翻译...";
-    } else if (st.state === "disabled" || st.engine === "builtin") {
-      kissTransPillEl.textContent = "🌐 内置翻译通道";
-    } else if (st.state === "unavailable") {
-      kissTransPillEl.classList.add("warn");
-      kissTransPillEl.textContent = st.engine === "kiss_only" ? "🧩 请开启简约翻译" : "🌐 内置通道(未装插件)";
-    } else {
-      kissTransPillEl.textContent = "🧩 简约翻译默认";
-    }
-    kissTransPillEl.title = st.reason || "默认优先使用浏览器「简约翻译 (KISS Translator)」扩展自动翻译台词";
-  }
-  if (kissStatusDetailEl) {
-    if (st.state === "ready") {
-      kissStatusDetailEl.style.color = "var(--ok)";
-      kissStatusDetailEl.textContent = "✅ 已检测到浏览器的「简约翻译 (KISS Translator)」扩展，当前全站台词默认通过插件自动翻译。";
-    } else if (st.state === "probing") {
-      kissStatusDetailEl.style.color = "#93c5fd";
-      kissStatusDetailEl.textContent = "🔍 正在探测浏览器「简约翻译」扩展响应...";
-    } else if (st.state === "disabled" || st.engine === "builtin") {
-      kissStatusDetailEl.style.color = "var(--muted)";
-      kissStatusDetailEl.textContent = "🌐 当前已手动设为网站内置翻译通道（Google / MyMemory / 自定义 AI），随时可切回简约翻译。";
-    } else if (st.state === "unavailable") {
-      kissStatusDetailEl.style.color = st.domDetected ? "#fbbf24" : "var(--muted)";
-      kissStatusDetailEl.textContent = st.reason || "⚠️ 未检测到「简约翻译」扩展，将自动使用网站内置通道兜底。";
-    } else {
-      kissStatusDetailEl.style.color = "var(--muted)";
-      kissStatusDetailEl.textContent = "正在自动检测浏览器「简约翻译 (KISS Translator)」扩展...";
-    }
-  }
-}
-
-onKissBridgeStatusChange(syncKissTranslatorUi);
-
 function syncAdvancedAsrSettingsUi() {
   if (asrEngineSel) asrEngineSel.value = asrEngineCfg.engine || "auto";
   if (asrFastModeEl) asrFastModeEl.checked = asrEngineCfg.fastMode !== false;
@@ -653,7 +597,6 @@ function syncAdvancedAsrSettingsUi() {
   if (llmModelEl) llmModelEl.value = (llmTranslateCfg && llmTranslateCfg.model) || "deepseek-chat";
   if (llmApiKeyEl) llmApiKeyEl.value = (llmTranslateCfg && llmTranslateCfg.apiKey) || "";
   if (chkAutoFullDramaTransEl) chkAutoFullDramaTransEl.checked = isAutoFullDramaTransEnabled();
-  syncKissTranslatorUi(getKissBridgeStatus());
   updateLocalAsrHint();
 }
 
@@ -962,8 +905,7 @@ async function runLiveTranscribe(seg, { force = false, prefetch = false } = {}) 
       if (subSourceSel.value !== "ext_raw" && entry.items.length && trStats.translatedCount < entry.items.length) {
         transStatusEl.textContent = `⚠️ 已识别 ${entry.items.length} 句，翻译仅成功 ${trStats.translatedCount}/${entry.items.length} 句（可点「🎧 重听」或 🌐 重试）`;
       } else {
-        const transLbl = entry.engine === "kiss-translator" ? " · 🧩 简约翻译" : "";
-        transStatusEl.textContent = `✅ 听译完成（${entry.items.length}句 · ${entry.elapsed}s · ${devLbl}${transLbl}）`;
+        transStatusEl.textContent = `✅ 听译完成（${entry.items.length}句 · ${entry.elapsed}s · ${devLbl}）`;
       }
       renderDialogues();
       updateActiveDialogue();
@@ -1424,8 +1366,8 @@ function renderDialogues() {
         const body = isEditing
           ? renderCueInlineForm("live", i, it.text || "", tr || "")
           : (subSource === "ext_raw"
-            ? `<p class="dlg-zh" translate="yes">${i + 1}. ${escHtml(it.text)}</p>`
-            : `${tr ? `<div class="dlg-zh notranslate" translate="no">${i + 1}. ${escHtml(tr)}</div>` : `<div class="dlg-zh notranslate" translate="no" style="color:var(--muted)">${i + 1}. [翻译中...]</div>`}<div class="dlg-es notranslate" translate="no">${escHtml(it.text)}</div>`);
+            ? `<div class="dlg-zh" translate="yes">${i + 1}. ${escHtml(it.text)}</div>`
+            : `${tr ? `<div class="dlg-zh notranslate" translate="no">${i + 1}. ${escHtml(tr)}</div>` : `<div class="dlg-zh notranslate" translate="no" style="color:var(--muted)">${i + 1}. [翻译中...]</div>`}<div class="dlg-es" translate="yes">${escHtml(it.text)}</div>`);
         return `<div class="dlg-line live-dlg-line" data-start="${it.start}" data-idx="${i}">` +
           `<div class="dlg-meta notranslate" translate="no"><span>🎧 句 ${i + 1}</span><span class="dlg-meta-right"><span>${t0}s - ${t1}s</span>${renderCueActionBtns("live", i)}</span></div>${body}</div>`;
       }).join("");
@@ -1452,8 +1394,8 @@ function renderDialogues() {
         const body = isEditing
           ? renderCueInlineForm("script", i, d.es || "", tr || "")
           : (subSource === "ext_raw"
-            ? `<p class="dlg-zh" translate="yes">${i + 1}. ${escHtml(d.es)}</p>`
-            : `${tr ? `<div class="dlg-zh notranslate" translate="no">${i + 1}. ${escHtml(tr)}</div>` : `<div class="dlg-zh notranslate" translate="no" style="color:var(--warn)">${i + 1}. [点击右上角「🌐」或按 T 翻译]</div>`}<div class="dlg-es notranslate" translate="no">${escHtml(d.es)}</div>`);
+            ? `<div class="dlg-zh" translate="yes">${i + 1}. ${escHtml(d.es)}</div>`
+            : `${tr ? `<div class="dlg-zh notranslate" translate="no">${i + 1}. ${escHtml(tr)}</div>` : `<div class="dlg-zh notranslate" translate="no" style="color:var(--warn)">${i + 1}. [点击右上角「🌐」或按 T 翻译]</div>`}<div class="dlg-es" translate="yes">${escHtml(d.es)}</div>`);
         return `<div class="dlg-line script-dlg-line" data-idx="${i}">` +
           `<div class="dlg-meta notranslate" translate="no"><span>${escHtml(spk)}</span><span class="dlg-meta-right"><span>${t0}s-${t1}s</span>${renderCueActionBtns("script", i)}</span></div>` +
           body +
@@ -1748,7 +1690,7 @@ function updateActiveDialogue({ forceScroll = false, instantScroll = false, time
     if (mode !== "bilingual" || !origText || mainText === origText) {
       return `<div class="sub-zh notranslate" translate="no">${spkHtml}${escHtml(mainText)}</div>`;
     }
-    const origEl = `<div class="sub-es${origTop ? " top-line" : ""} notranslate" translate="no">${escHtml(origText)}</div>`;
+    const origEl = `<div class="sub-es${origTop ? " top-line" : ""}" translate="yes">${escHtml(origText)}</div>`;
     const mainEl = `<div class="sub-zh notranslate" translate="no">${spkHtml}${escHtml(mainText)}</div>`;
     return origTop ? `${origEl}${mainEl}` : `${mainEl}${origEl}`;
   };
@@ -1758,7 +1700,7 @@ function updateActiveDialogue({ forceScroll = false, instantScroll = false, time
       const it = items[activeIdx];
       const tr = getLiveItemTranslation(it, tl);
       if (subSource === "ext_raw") {
-        subCard.innerHTML = `<p class="sub-zh" translate="yes">${escHtml(it.text)}</p>`;
+        subCard.innerHTML = `<div class="sub-zh" translate="yes">${escHtml(it.text)}</div>`;
       } else {
         const mainText = tr || it.text;
         subCard.innerHTML = buildSubCardHtml(mainText, it.text, `<span class="sub-spk">🎧</span>`);
@@ -2561,9 +2503,6 @@ player.addEventListener("ended", () => {
 
 subSourceSel.onchange = async () => {
   try { localStorage.setItem(KEYS.subSource, subSourceSel.value); } catch (_e) {}
-  if (subSourceSel.value === "ext_raw") {
-    dispatchKissEnable();
-  }
   const ep = DATA[curEpIdx];
   const seg = ep && ep.segments ? ep.segments[curSegIdx] : null;
   if (seg && ["live", "compare", "ext_raw"].includes(subSourceSel.value)) {
@@ -4678,7 +4617,6 @@ if (btnTestLlmEl) {
     try {
       const res = await translateOne("Wait, Diego! Tell me the truth!", "en", targetLangSel.value || "zh-CN", {
         force: true,
-        transEngine: "builtin",
         glossary: glossaryEntries,
         llmConfig: { ...cfg, enabled: true }
       });
@@ -10264,74 +10202,8 @@ getSavedExternalMediaDirHandle().then((h) => {
   }
 }).catch(() => {});
 
-if (kissTransPillEl) {
-  kissTransPillEl.onclick = async () => {
-    if (getPreferredTransEngine() === "builtin") {
-      syncAdvancedAsrSettingsUi();
-      settingsModalEl.hidden = false;
-      return;
-    }
-    const st = getKissBridgeStatus();
-    if (st.state === "ready") {
-      showOsd("🧩 简约翻译已接管台词翻译（可在「⚙️ 设置」中切换引擎）");
-      return;
-    }
-    kissTransPillEl.disabled = true;
-    try {
-      const ok = await probeKissTranslator({ force: true });
-      if (ok) {
-        showOsd("✅ 简约翻译扩展已唤醒并接管台词翻译！");
-      } else {
-        showOsd("⚠️ 未检测到「简约翻译」扩展或未开启，已为你打开安装与设置面板");
-        syncAdvancedAsrSettingsUi();
-        settingsModalEl.hidden = false;
-      }
-    } finally {
-      kissTransPillEl.disabled = false;
-    }
-  };
-}
-
-if (transEngineSel) {
-  transEngineSel.onchange = async () => {
-    const mode = setPreferredTransEngine(transEngineSel.value);
-    if (mode === "builtin") {
-      showOsd("🌐 已切换为网站内置免费/AI 翻译通道");
-      return;
-    }
-    const ok = await probeKissTranslator({ force: true });
-    if (ok) {
-      showOsd("🧩 已切换并唤醒「简约翻译」作为网站默认台词引擎");
-    } else if (mode === "kiss_only") {
-      showOsd("⚠️ 已设为仅用简约翻译扩展（请确认已安装并开启当前页翻译）");
-    } else {
-      showOsd("ℹ️ 未检测到插件，已设为默认优先（当前自动使用内置通道兜底）");
-    }
-  };
-}
-
-if (btnKissReprobeEl) {
-  btnKissReprobeEl.onclick = async () => {
-    if (getPreferredTransEngine() === "builtin") {
-      setPreferredTransEngine("kiss");
-    }
-    btnKissReprobeEl.disabled = true;
-    try {
-      const ok = await probeKissTranslator({ force: true });
-      if (ok) {
-        showOsd("✅ 已唤醒「简约翻译」扩展并设为默认台词翻译引擎！");
-      } else {
-        showOsd("⚠️ 未收到「简约翻译」响应，请确认浏览器已安装并开启该扩展");
-      }
-    } finally {
-      btnKissReprobeEl.disabled = false;
-    }
-  };
-}
-
 applyOsShortcutBadges();
 startBridgeAutoMonitor();
-initKissTranslatorBridge();
 
 updateStats();
 loadCurrent();

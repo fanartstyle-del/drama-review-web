@@ -7,7 +7,7 @@
 <title>短剧实时听译审片台 · 纯浏览器网页版</title>
 <link rel="icon" type="image/svg+xml" href="./icon.svg">
 <link rel="manifest" href="./manifest.json">
-<link rel="stylesheet" href="./styles.css?v=8.4">
+<link rel="stylesheet" href="./styles.css?v=8.3">
 </head>
 <body>
 <div id="drama-review-app">
@@ -18,7 +18,6 @@
         <span id="app-title">短剧实时听译审片台</span>
         <span class="pill" id="global-stats">未加载剧集</span>
         <span class="pill" id="whisper-status" title="浏览器端 Whisper 模型与翻译引擎状态">⚪ Whisper 未载入</span>
-        <button type="button" class="pill kiss-pill" id="kiss-trans-pill" title="默认优先使用浏览器「简约翻译 (KISS Translator)」扩展自动翻译台词，点击可一键唤醒/重检或打开设置">🧩 检测简约翻译...</button>
         <button type="button" class="pill full-trans-pill" id="full-drama-trans-pill" hidden title="全剧实时后台听译进度，点击可暂停或继续">⚡ 全剧翻译 0/0</button>
         <span class="pill ok pill-subtle" id="privacy-pill" title="所有视频与音轨均在你的本地浏览器内存解析与听译，绝不上传服务器">🔒 100% 本地</span>
       </div>
@@ -45,7 +44,7 @@
           <option value="live" selected>🎧 浏览器实时听译</option>
           <option value="compare">⚖️ 实听+剧本对照</option>
           <option value="script">📄 剧本/外挂字幕</option>
-          <option value="ext_raw">🔌 原声直出（插件原生排版）</option>
+          <option value="ext_raw">🔌 原声输出(右键/扩展翻译)</option>
         </select>
 
         <select id="sub-mode" title="字幕显示模式 (C)">
@@ -344,23 +343,6 @@
       <button id="btn-close-settings" class="primary">关闭</button>
     </div>
     <div class="settings-grid">
-      <div class="settings-card">
-        <div class="settings-title">🧩 浏览器「简约翻译」插件（网站默认）</div>
-        <div class="settings-row">
-          <select id="trans-engine-sel" title="设置全站默认台词翻译引擎">
-            <option value="kiss" selected>🧩 简约翻译插件优先（默认·未装自动回退）</option>
-            <option value="kiss_only">🧩 仅使用简约翻译扩展（不回退内置通道）</option>
-            <option value="builtin">🌐 仅使用网站内置免费/AI 通道</option>
-          </select>
-        </div>
-        <div id="kiss-status-detail" class="kiss-status-detail">正在自动检测浏览器「简约翻译 (KISS Translator)」扩展...</div>
-        <div class="settings-row">
-          <button id="btn-kiss-reprobe" type="button" class="primary">⚡ 唤醒 / 检测插件</button>
-          <a class="settings-link-btn" href="https://chrome.google.com/webstore/detail/kiss-translator/bdiifdefkgmcblbcghdlonllpjhhjgof?hl=zh-CN" target="_blank" rel="noopener noreferrer">安装 Chrome 版 ↗</a>
-          <a class="settings-link-btn" href="https://microsoftedge.microsoft.com/addons/detail/%E7%AE%80%E7%BA%A6%E7%BF%BB%E8%AF%91/jemckldkclkinpjighnoilpbldbdmmlh?hl=zh-CN" target="_blank" rel="noopener noreferrer">Edge 版 ↗</a>
-        </div>
-      </div>
-
       <div class="settings-card">
         <div class="settings-title">🎙 语音识别引擎与模型缓存</div>
         <div class="settings-row">
@@ -1207,6 +1189,6 @@
   </div>
 </div>
 
-<script type="module" src="./js/app.js?v=8.4"></script>
+<script type="module" src="./js/app.js?v=8.3"></script>
 </body>
 </html>
