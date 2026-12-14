@@ -6136,10 +6136,10 @@ const jyBatchEpCountEl = document.getElementById("jy-batch-ep-count");
 const jySingleTlSectionEl = document.getElementById("jy-single-tl-section");
 const jyBatchTlSectionEl = document.getElementById("jy-batch-tl-section");
 const jyBatchMapModeEl = document.getElementById("jy-batch-map-mode");
-const jyBatchRestartBoxEl = document.getElementById("jy-batch-restart-box");
-const jyBatchAutoRestartEl = document.getElementById("jy-batch-auto-restart");
-const jyBatchRestartStatusEl = document.getElementById("jy-batch-restart-status");
-const btnJyBatchReopen = document.getElementById("btn-jy-batch-reopen");
+const jyAutoRefreshBoxEl = document.getElementById("jy-auto-refresh-box");
+const jyAutoRefreshStatusEl = document.getElementById("jy-auto-refresh-status");
+const btnJyQuickConnect = document.getElementById("btn-jy-quick-connect");
+const btnJyQuickReopen = document.getElementById("btn-jy-quick-reopen");
 const jySingleClipsPaneEl = document.getElementById("jy-single-clips-pane");
 const jyBatchEpsPaneEl = document.getElementById("jy-batch-eps-pane");
 const jyBatchSummaryEl = document.getElementById("jy-batch-summary");
@@ -6732,23 +6732,26 @@ async function refreshJianyingHealth(preferredProj = "", { timeoutMs = 4500, bac
 }
 
 function syncJyBatchRestartUi() {
-  const checked = Boolean(jyBatchAutoRestartEl && jyBatchAutoRestartEl.checked);
+  const checked = Boolean(jyAutoRefreshEl && jyAutoRefreshEl.checked);
   const online = Boolean(jyHealthData && jyHealthData.online);
-  if (jyBatchRestartBoxEl) {
-    jyBatchRestartBoxEl.classList.toggle("active", checked);
+  if (jyAutoRefreshBoxEl) {
+    jyAutoRefreshBoxEl.classList.toggle("active", checked && online);
   }
-  if (btnJyBatchReopen) {
-    btnJyBatchReopen.hidden = !online;
+  if (btnJyQuickReopen) {
+    btnJyQuickReopen.hidden = !online;
   }
-  if (jyBatchRestartStatusEl) {
-    if (online) {
-      jyBatchRestartStatusEl.textContent = checked
-        ? "🟢 桥接在线：批量写入前自动关闭剪映，写完自动重启刷新"
-        : "⏸ 已关闭自动重启：将静默写入（若剪映正打开此工程需退回首页刷新）";
+  if (btnJyQuickConnect) {
+    btnJyQuickConnect.hidden = online;
+  }
+  if (jyAutoRefreshStatusEl) {
+    if (online && checked) {
+      jyAutoRefreshStatusEl.textContent = "🟢 桥接在线：单集/批量写入前将自动安全关闭剪映，写完自动重开刷新";
+    } else if (online && !checked) {
+      jyAutoRefreshStatusEl.textContent = "⏸ 已关闭自动托管：将静默写入（若剪映开着此工程需手动退回首页刷新）";
+    } else if (!online && checked) {
+      jyAutoRefreshStatusEl.textContent = "🟡 未连本机助手：纯浏览器直写无法开关剪映窗口，点右侧「🔌 连接本机助手」启用自动托管";
     } else {
-      jyBatchRestartStatusEl.textContent = checked
-        ? "⚪ 未连桥接：直写时跳过重启（如需自动关闭并重开剪映请先启动本机桥接）"
-        : "⚪ 当前未连桥接：请退回剪映首页后再批量直写";
+      jyAutoRefreshStatusEl.textContent = "⚪ 当前为纯浏览器模式：写完后请在剪映首页重进工程刷新";
     }
   }
 }
@@ -7159,7 +7162,7 @@ function persistJyModalSettings() {
     excludeFlagged: jyExcludeFlaggedEl.checked,
     excludeUnresolved: jyExcludeUnresolvedEl.checked,
     autoRefreshJianying: jyAutoRefreshEl ? jyAutoRefreshEl.checked : true,
-    batchAutoRestart: jyBatchAutoRestartEl ? jyBatchAutoRestartEl.checked : true,
+    batchAutoRestart: jyAutoRefreshEl ? jyAutoRefreshEl.checked : true,
     autoAudio: jyAutoAudioEl ? jyAutoAudioEl.checked : false,
     replaceExistingTimeline: isJyReplaceExistingEnabled(),
     mediaRoot: jyMediaRootEl.value.trim()
@@ -7320,12 +7323,11 @@ function openJianyingModal() {
   jyStripPeriodEl.checked = saved.stripTrailingPeriod !== false;
   jyExcludeFlaggedEl.checked = saved.excludeFlagged !== false;
   jyExcludeUnresolvedEl.checked = Boolean(saved.excludeUnresolved);
-  if (jyAutoRefreshEl) jyAutoRefreshEl.checked = saved.autoRefreshJianying !== false;
-  if (jyBatchAutoRestartEl) {
-    const defBatchRestart = saved.batchAutoRestart !== undefined
-      ? Boolean(saved.batchAutoRestart)
-      : (saved.autoRefreshJianying !== false);
-    jyBatchAutoRestartEl.checked = defBatchRestart;
+  if (jyAutoRefreshEl) {
+    const defAutoRefresh = saved.autoRefreshJianying !== undefined
+      ? Boolean(saved.autoRefreshJianying)
+      : (saved.batchAutoRestart !== undefined ? Boolean(saved.batchAutoRestart) : true);
+    jyAutoRefreshEl.checked = defAutoRefresh;
   }
   if (jyAutoAudioEl) jyAutoAudioEl.checked = Boolean(saved.autoAudio);
   if (jyReplaceExistingEl) jyReplaceExistingEl.checked = Boolean(saved.replaceExistingTimeline);
@@ -7351,8 +7353,9 @@ function openJianyingModal() {
   const preferredProj = (saved.selectedProject && saved.selectedProject !== "__new__")
     ? saved.selectedProject
     : jyProjectNameEl.value.trim();
-  const skipProbe = !shouldAutoProbeLocalBridge() && !(jyHealthData && jyHealthData.online);
-  refreshJianyingHealth(preferredProj, { preserveSelection: true, skipProbe });
+  const autoWanted = Boolean(jyAutoRefreshEl && jyAutoRefreshEl.checked);
+  const skipProbe = !autoWanted && !shouldAutoProbeLocalBridge() && !(jyHealthData && jyHealthData.online);
+  refreshJianyingHealth(preferredProj, { preserveSelection: true, skipProbe, timeoutMs: 1800 });
 }
 
 function parseRangeSelection(expr, maxIdx) {
@@ -8946,39 +8949,51 @@ if (jyTimelineSelectEl) {
   el.onchange = persistJyModalSettings;
 });
 if (jyAutoRefreshEl) {
-  jyAutoRefreshEl.onchange = () => {
-    if (!jyAutoRefreshEl.checked && jyBatchAutoRestartEl) {
-      jyBatchAutoRestartEl.checked = false;
-    }
+  jyAutoRefreshEl.onchange = async () => {
     syncJyBatchRestartUi();
     persistJyModalSettings();
     updateJyProjectAndDupHints();
-  };
-}
-if (jyBatchAutoRestartEl) {
-  jyBatchAutoRestartEl.onchange = () => {
-    if (jyBatchAutoRestartEl.checked && jyAutoRefreshEl) {
-      jyAutoRefreshEl.checked = true;
+    if (jyAutoRefreshEl.checked && !(jyHealthData && jyHealthData.online)) {
+      const res = await refreshJianyingHealth("", { timeoutMs: 1800, skipProbe: false, preserveSelection: true });
+      if (res && res.online) {
+        showOsd("🟢 已连上本机剪映助手，自动托管剪映已生效！");
+      }
     }
-    syncJyBatchRestartUi();
-    persistJyModalSettings();
-    updateJyProjectAndDupHints();
   };
 }
-if (btnJyBatchReopen) {
-  btnJyBatchReopen.onclick = async () => {
-    btnJyBatchReopen.disabled = true;
-    const orig = btnJyBatchReopen.textContent;
-    btnJyBatchReopen.textContent = "⏳ 重启中...";
+if (btnJyQuickConnect) {
+  btnJyQuickConnect.onclick = async () => {
+    btnJyQuickConnect.disabled = true;
+    const orig = btnJyQuickConnect.textContent;
+    btnJyQuickConnect.textContent = "⏳ 连接中...";
+    try {
+      const res = await refreshJianyingHealth("", { timeoutMs: 2800, skipProbe: false, preserveSelection: true });
+      if (res && res.online) {
+        showOsd("🟢 已连接本机剪映助手，自动托管剪映已就绪！");
+      } else {
+        if (jyConnAdvEl) jyConnAdvEl.open = true;
+        showOsd("⚠️ 未检测到本机助手，请先启动 `uv run jyedit bridge`");
+      }
+    } finally {
+      btnJyQuickConnect.disabled = false;
+      btnJyQuickConnect.textContent = orig;
+    }
+  };
+}
+if (btnJyQuickReopen) {
+  btnJyQuickReopen.onclick = async () => {
+    btnJyQuickReopen.disabled = true;
+    const orig = btnJyQuickReopen.textContent;
+    btnJyQuickReopen.textContent = "⏳ 重启中...";
     try {
       await reopenJianyingViaBridge({ restart: true });
       showOsd("🎬 已重启并唤起剪映专业版");
-      setTimeout(() => refreshJianyingHealth(), 800);
+      setTimeout(() => refreshJianyingHealth("", { skipProbe: false, preserveSelection: true }), 800);
     } catch (e) {
       showOsd(`⚠️ ${(e && e.message) || e}`);
     } finally {
-      btnJyBatchReopen.disabled = false;
-      btnJyBatchReopen.textContent = orig;
+      btnJyQuickReopen.disabled = false;
+      btnJyQuickReopen.textContent = orig;
     }
   };
 }
@@ -9019,9 +9034,12 @@ function renderJyMediaModeLine(res) {
 
 function renderJyAutoRefreshHtml(res) {
   const ar = (res && res.autoRefresh) || {};
+  const autoChecked = Boolean(jyAutoRefreshEl && jyAutoRefreshEl.checked);
   const arNote = ar.message
     ? `<div style="color:${ar.reopened ? "var(--ok, #4ade80)" : "var(--muted)"};margin-top:3px">⚡ ${escHtml(ar.message)}</div>`
-    : "";
+    : (res && res.localDirectWrite && autoChecked
+      ? `<div style="color:#fbbf24;margin-top:3px">ℹ️ 已通过浏览器直写草稿；因未连接本机剪映助手，本次未自动重启剪映（请退回剪映首页刷新或点击上方「🔌 连接本机助手」开启自动托管）。</div>`
+      : "");
   const regLine = res && res.registrationNote && res.registrationNote !== ar.message
     ? `<div style="color:var(--muted);margin-top:3px">${escHtml(res.registrationNote)}</div>`
     : "";
@@ -9951,12 +9969,14 @@ btnJyRunExport.onclick = async () => {
   let bridgeOnline = Boolean(jyHealthData && jyHealthData.online);
   let hasLocalHandle = Boolean((jyLocalDirData && jyLocalDirData.ok && jyLocalDirData.dirHandle) || (jyLocalDirData && jyLocalDirData.needsPermission && jyLocalDirData.dirHandle));
 
-  if (!bridgeOnline && !hasLocalHandle) {
+  if (!bridgeOnline && (!hasLocalHandle || autoRefreshFlag)) {
     btnJyRunExport.disabled = true;
     jyResultBoxEl.hidden = false;
     jyResultBoxEl.className = "jy-result-box";
-    jyResultBoxEl.textContent = "⏳ 正在自动检测本机剪映桥接与本地目录状态...";
-    const quickHealth = await refreshJianyingHealth("", { timeoutMs: 2200, preserveSelection: true });
+    jyResultBoxEl.textContent = autoRefreshFlag
+      ? "⏳ 正在自动连接本机剪映助手（准备自动托管剪映）..."
+      : "⏳ 正在自动检测本机剪映桥接与本地目录状态...";
+    const quickHealth = await refreshJianyingHealth("", { timeoutMs: 1200, skipProbe: false, preserveSelection: true });
     bridgeOnline = Boolean(quickHealth && quickHealth.online);
     hasLocalHandle = Boolean(jyLocalDirData && jyLocalDirData.ok && jyLocalDirData.dirHandle);
     btnJyRunExport.disabled = false;
@@ -10000,15 +10020,12 @@ btnJyRunExport.onclick = async () => {
       let res;
       if (bridgeOnline) {
         const chosen = collectBatchChoices();
-        const batchRestartOn = Boolean(jyBatchAutoRestartEl && jyBatchAutoRestartEl.checked);
-        const effAutoRefresh = Boolean(autoRefreshFlag || batchRestartOn);
+        const effAutoRefresh = Boolean(autoRefreshFlag);
         const batchJobId = `jy-batch-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
         startJyProgressPolling(batchJobId, `⏳ 正在并行校验 ${chosen.length} 集素材时长...`);
-        jyResultBoxEl.textContent = batchRestartOn
+        jyResultBoxEl.textContent = effAutoRefresh
           ? `⏳ 正在批量写入 ${chosen.length} 集到《${effectiveProjName}》（将自动安全关闭剪映 → 批量写入 → 自动重启剪映）...`
-          : (effAutoRefresh
-            ? `⏳ 正在批量写入 ${chosen.length} 集到《${effectiveProjName}》（若工程打开中将自动关闭并重开剪映）...`
-            : `⏳ 正在批量写入 ${chosen.length} 集到剪映工程《${effectiveProjName}》（并行 ffprobe 对齐时间轴）...`);
+          : `⏳ 正在批量写入 ${chosen.length} 集到剪映工程《${effectiveProjName}》（并行 ffprobe 对齐时间轴）...`;
 
         res = await exportBatchViaJianyingBridge({
           jobId: batchJobId,
@@ -10019,7 +10036,7 @@ btnJyRunExport.onclick = async () => {
           aspectRatio: jyAspectEl.value,
           stripTrailingPeriod: jyStripPeriodEl.checked,
           autoRefreshJianying: effAutoRefresh,
-          forceRestartJianying: batchRestartOn,
+          forceRestartJianying: effAutoRefresh,
           autoAudio: Boolean(jyAutoAudioEl && jyAutoAudioEl.checked),
           mediaRoot: jyMediaRootEl.value.trim(),
           asrLang: asrLangSel.value === "auto" ? "es" : asrLangSel.value,
@@ -10154,7 +10171,7 @@ btnJyRunExport.onclick = async () => {
       const singleJobId = `jy-one-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
       startJyProgressPolling(singleJobId, `⏳ 正在并行校验 ${selected.length} 镜素材时长...`);
       jyResultBoxEl.textContent = autoRefreshFlag
-        ? "⏳ 正在连接本机剪映引擎（若草稿已打开或新建工程将自动安全关闭 → 写入 → 重开剪映）..."
+        ? "⏳ 正在连接本机剪映引擎（将自动安全关闭剪映 → 写入 → 自动重开刷新）..."
         : "⏳ 正在连接本机剪映引擎并用 ffprobe 重算各分镜时间轴...";
 
       const payload = {
@@ -10168,6 +10185,7 @@ btnJyRunExport.onclick = async () => {
         aspectRatio: jyAspectEl.value,
         stripTrailingPeriod: jyStripPeriodEl.checked,
         autoRefreshJianying: autoRefreshFlag,
+        forceRestartJianying: autoRefreshFlag,
         autoAudio: Boolean(jyAutoAudioEl && jyAutoAudioEl.checked),
         mediaRoot: jyMediaRootEl.value.trim(),
         asrLang: asrLangSel.value === "auto" ? "es" : asrLangSel.value,

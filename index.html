@@ -7,7 +7,7 @@
 <title>短剧实时听译审片台 · 纯浏览器网页版</title>
 <link rel="icon" type="image/svg+xml" href="./icon.svg">
 <link rel="manifest" href="./manifest.json">
-<link rel="stylesheet" href="./styles.css?v=8.6">
+<link rel="stylesheet" href="./styles.css?v=8.7">
 </head>
 <body>
 <div id="drama-review-app">
@@ -693,17 +693,7 @@
               <option value="append_ep">➕ 全部按集号（EP01/EP02...）追加新建时间线</option>
             </select>
           </label>
-          <div id="jy-batch-restart-box" class="jy-batch-restart-box active">
-            <label class="chk" title="开启后批量写入前自动安全关闭剪映，全部集数写完后自动重开剪映刷新草稿时间线">
-              <input type="checkbox" id="jy-batch-auto-restart" checked>
-              <span>⚡ 批量导入自动重启剪映（关闭剪映 → 批量写入/替换 → 自动重开）</span>
-            </label>
-            <div class="jy-batch-restart-foot">
-              <span id="jy-batch-restart-status" class="jy-banner-sub">检测本机剪映桥接状态中...</span>
-              <button type="button" id="btn-jy-batch-reopen" title="立即重启并唤起本机剪映专业版刷新草稿">🔄 重启/唤起剪映</button>
-            </div>
-          </div>
-          <div class="jy-field-hint">右侧可逐集核对或手动指定每集要写入的目标时间线。</div>
+          <div class="jy-field-hint">右侧可逐集核对或手动指定每集要写入的目标时间线；下方「⚡ 自动托管剪映」对单集与批量同样生效。</div>
         </div>
 
         <div class="jy-two-col">
@@ -736,10 +726,19 @@
         <label class="chk"><input type="checkbox" id="jy-strip-period" checked> 外语主轨自动去除句尾单句号（保留 ... / ? / !）</label>
         <label class="chk"><input type="checkbox" id="jy-exclude-flagged" checked> 自动剔除标红「⚑ 需重跑」的废片镜头</label>
         <label class="chk"><input type="checkbox" id="jy-exclude-unresolved"> 同时剔除含「待解决审批批注」的镜头</label>
-        <label class="chk" title="当新建草稿或目标工程正在剪映编辑器打开 (.locked) 时，自动安全关闭剪映 → 写入最新时间线 → 自动重新打开剪映">
-          <input type="checkbox" id="jy-auto-refresh" checked>
-          <span>⚡ 自动托管剪映（必要时安全关闭 → 写入 → 自动重开）</span>
-        </label>
+        <div id="jy-auto-refresh-box" class="jy-batch-restart-box active">
+          <label class="chk" title="单集或批量写入前自动安全关闭剪映 → 写入/替换最新时间线 → 自动重开剪映刷新草稿（需连接本机剪映助手）">
+            <input type="checkbox" id="jy-auto-refresh" checked>
+            <span>⚡ 自动托管剪映（写入前安全关闭 → 写入/替换 → 自动重开）</span>
+          </label>
+          <div class="jy-batch-restart-foot">
+            <span id="jy-auto-refresh-status" class="jy-banner-sub">检测本机剪映桥接状态中...</span>
+            <span style="display:inline-flex;gap:6px;align-items:center">
+              <button type="button" id="btn-jy-quick-connect" hidden title="立即探测并连接本机剪映助手 (127.0.0.1:18765)">🔌 连接本机助手</button>
+              <button type="button" id="btn-jy-quick-reopen" hidden title="立即重启并唤起本机剪映专业版刷新草稿">🔄 重启/唤起剪映</button>
+            </span>
+          </div>
+        </div>
         <label class="chk" title="使用本机商用音频库自动铺设连续情绪 BGM 与关键音效轨">
           <input type="checkbox" id="jy-auto-audio">
           <span>🎵 自动铺设商用 BGM 配乐 + 关键音效轨</span>
@@ -1189,6 +1188,6 @@
   </div>
 </div>
 
-<script type="module" src="./js/app.js?v=8.6"></script>
+<script type="module" src="./js/app.js?v=8.7"></script>
 </body>
 </html>
