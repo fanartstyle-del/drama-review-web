@@ -4,8 +4,10 @@
 // 3. MyMemory API automatic fallback (CORS supported)
 
 const TRANS_CACHE_KEY = "drama_web_trans_cache_v1";
-const CONCURRENCY = 6;
+const TRANS_CACHE_MAX = 8000;
+const CONCURRENCY = 8;
 const inFlightOneMap = new Map();
+let saveCacheTimer = null;
 
 let transCache = {};
 try {
@@ -52,10 +54,33 @@ let proxyState = (
   (location.protocol === "file:" || String(location.hostname || "").endsWith(".github.io"))
 ) ? false : null; // null = untested, true = works, false = unavailable
 
-function saveCache() {
+function flushCacheNow() {
   try {
+    const keys = Object.keys(transCache);
+    if (keys.length > TRANS_CACHE_MAX) {
+      const excess = keys.length - TRANS_CACHE_MAX;
+      for (let i = 0; i < excess; i++) {
+        delete transCache[keys[i]];
+      }
+    }
     localStorage.setItem(TRANS_CACHE_KEY, JSON.stringify(transCache));
   } catch (_e) {}
+}
+
+function saveCache(immediate = false) {
+  if (immediate) {
+    if (saveCacheTimer) {
+      clearTimeout(saveCacheTimer);
+      saveCacheTimer = null;
+    }
+    flushCacheNow();
+    return;
+  }
+  if (saveCacheTimer) return;
+  saveCacheTimer = setTimeout(() => {
+    saveCacheTimer = null;
+    flushCacheNow();
+  }, 300);
 }
 
 export function detectClientLang(text) {
@@ -267,9 +292,109 @@ function lockGlossaryTerms(text, glossary) {
 function unlockGlossaryTerms(text, replacements) {
   let out = String(text || "");
   for (let i = 0; i < replacements.length; i++) {
-    out = out.replace(new RegExp(`__\\s*GLOSS\\s*_?\\s*${i}\\s*__`, "gi"), replacements[i].dst);
+    out = out.replace(new RegExp(`[_\\s＿\\-]*GLOSS[_\\s＿\\-]*${i}[_\\s＿\\-]*`, "gi"), replacements[i].dst);
   }
   return out;
+}
+
+function polishTranslatedSubtitle(orig, tr, tl) {
+  let out = String(tr || "").replace(/\s+/g, " ").trim();
+  if (!out) return "";
+  if (String(tl || "").startsWith("zh")) {
+    out = out
+      .replace(/([\u4e00-\u9fff\u3040-\u30ff\uac00-\ud7af])\s+([\u4e00-\u9fff\u3040-\u30ff\uac00-\ud7af])/g, "$1$2")
+      .replace(/([\u4e00-\u9fff])\s+([，。！？；：、）】》」])/g, "$1$2")
+      .replace(/([（【《「])\s+([\u4e00-\u9fff])/g, "$1$2")
+      .replace(/([\u4e00-\u9fff]),(?=[\u4e00-\u9fff\s]|$)/g, "$1，")
+      .replace(/([\u4e00-\u9fff])\?/g, "$1？")
+      .replace(/([\u4e00-\u9fff])!/g, "$1！")
+      .replace(/([。，？！])\1+/g, "$1")
+      .replace(/,{2,}/g, "，");
+  }
+  return out.trim();
+}
+
+function parseIndexedBatchText(fullOut, lineCount) {
+  const markerRe = /[\[\【《⟪]{1,2}\s*L?\s*(\d+)\s*[\]\】》⟫]{1,2}/gi;
+  const hits = [];
+  let m;
+  while ((m = markerRe.exec(fullOut)) !== null) {
+    const idx = Number(m[1]);
+    if (idx >= 0 && idx < lineCount) {
+      hits.push({ idx, pos: m.index, end: m.index + m[0].length });
+    }
+  }
+  const out = new Array(lineCount).fill("");
+  let matchedCount = 0;
+  let lastIdx = -1;
+  for (let k = 0; k < hits.length; k++) {
+    const h = hits[k];
+    if (h.idx <= lastIdx) continue;
+    lastIdx = h.idx;
+    const sliceEnd = k + 1 < hits.length ? hits[k + 1].pos : fullOut.length;
+    const chunkText = fullOut
+      .slice(h.end, sliceEnd)
+      .replace(/^[\s\r\n:：-]+|[\s\r\n]+$/g, "");
+    if (chunkText) {
+      out[h.idx] = chunkText;
+      matchedCount++;
+    }
+  }
+  return { translations: out, matchedCount };
+}
+
+async function fetchGoogleGtxBatch(joined, linesCount, sl, tl) {
+  const url =
+    "https://translate.googleapis.com/translate_a/single?client=gtx" +
+    `&sl=${encodeURIComponent(sl || "auto")}` +
+    `&tl=${encodeURIComponent(tl || "zh-CN")}` +
+    "&dt=t" +
+    `&q=${encodeURIComponent(joined)}`;
+  const data = await fetchJson(url, {}, 4200);
+  if (!Array.isArray(data) || !Array.isArray(data[0])) {
+    throw new Error("gtx batch empty response");
+  }
+  const fullOut = data[0].map((p) => (Array.isArray(p) && p[0] ? String(p[0]) : "")).join("");
+  const detectedLang = typeof data[2] === "string" ? data[2] : "";
+  const parsed = parseIndexedBatchText(fullOut, linesCount);
+  if (parsed.matchedCount === 0) {
+    throw new Error("gtx batch marker alignment failed");
+  }
+  return {
+    translations: parsed.translations,
+    detectedLang,
+    engine: "google-batch"
+  };
+}
+
+async function fetchGoogleC5Batch(joined, linesCount, sl, tl) {
+  const url =
+    "https://clients5.google.com/translate_a/t?client=dict-chrome-ex" +
+    `&sl=${encodeURIComponent(sl || "auto")}` +
+    `&tl=${encodeURIComponent(tl || "zh-CN")}` +
+    `&q=${encodeURIComponent(joined)}`;
+  const data = await fetchJson(url, {}, 4200);
+  let fullOut = "";
+  let detectedLang = "";
+  if (Array.isArray(data) && Array.isArray(data[0])) {
+    fullOut = data.map((row) => (Array.isArray(row) && row[0] ? String(row[0]) : "")).join("\n");
+    detectedLang = typeof data[0][1] === "string" ? data[0][1] : "";
+  } else if (Array.isArray(data) && typeof data[0] === "string") {
+    fullOut = data.map((s) => String(s || "")).join("\n");
+    detectedLang = sl === "auto" ? "" : (sl || "");
+  }
+  if (!fullOut) {
+    throw new Error("c5 batch empty response");
+  }
+  const parsed = parseIndexedBatchText(fullOut, linesCount);
+  if (parsed.matchedCount === 0) {
+    throw new Error("c5 batch marker alignment failed");
+  }
+  return {
+    translations: parsed.translations,
+    detectedLang,
+    engine: "google-c5-batch"
+  };
 }
 
 async function translateBatchGoogle(lines, sl, tl) {
@@ -278,35 +403,11 @@ async function translateBatchGoogle(lines, sl, tl) {
     const single = await translateOneGoogle(lines[0], sl, tl);
     return { translations: [single.text], detectedLang: single.lang || "", engine: `${single.engine}-batch` };
   }
-  const joined = lines.map((line, idx) => `⟪L${idx}⟫\n${line}`).join("\n\n");
-  const url =
-    "https://translate.googleapis.com/translate_a/single?client=gtx" +
-    `&sl=${encodeURIComponent(sl || "auto")}` +
-    `&tl=${encodeURIComponent(tl || "zh-CN")}` +
-    "&dt=t" +
-    `&q=${encodeURIComponent(joined)}`;
-  const data = await fetchJson(url, {}, 7500);
-  if (!Array.isArray(data) || !Array.isArray(data[0])) return null;
-  const fullOut = data[0].map((p) => (Array.isArray(p) && p[0] ? String(p[0]) : "")).join("");
-  const detectedLang = typeof data[2] === "string" ? data[2] : "";
-
-  const markerRe = /⟪\s*L\s*(\d+)\s*⟫/gi;
-  const hits = [];
-  let m;
-  while ((m = markerRe.exec(fullOut)) !== null) {
-    hits.push({ idx: Number(m[1]), pos: m.index, end: m.index + m[0].length });
-  }
-  if (hits.length !== lines.length) return null;
-  const out = new Array(lines.length).fill("");
-  for (let k = 0; k < hits.length; k++) {
-    const h = hits[k];
-    if (h.idx !== k) return null;
-    const sliceEnd = k + 1 < hits.length ? hits[k + 1].pos : fullOut.length;
-    const chunkText = fullOut.slice(h.end, sliceEnd).replace(/^[\s\r\n]+|[\s\r\n]+$/g, "");
-    if (!chunkText) return null;
-    out[k] = chunkText;
-  }
-  return { translations: out, detectedLang, engine: "google-batch" };
+  const joined = lines.map((line, idx) => `[[${idx}]]\n${line}`).join("\n\n");
+  return Promise.any([
+    fetchGoogleGtxBatch(joined, lines.length, sl, tl),
+    fetchGoogleC5Batch(joined, lines.length, sl, tl)
+  ]);
 }
 
 async function translateBatchViaLlm(lines, sl, tl, llmConfig) {
@@ -397,10 +498,11 @@ export async function translateTexts(texts, sl = "auto", tl = "zh-CN", opts = {}
   let engine = "google";
   const saveRecord = (orig, rawTr, langVal) => {
     const unlocked = unlockGlossaryTerms(rawTr || orig, lockedByOrig[orig]?.replacements || []);
-    if (!rawTr || isSuspiciousTranslation(orig, unlocked, tl)) {
+    const polished = polishTranslatedSubtitle(orig, unlocked, tl);
+    if (!rawTr || isSuspiciousTranslation(orig, polished, tl)) {
       return false;
     }
-    const row = { text: unlocked, lang: langVal || detectedLang };
+    const row = { text: polished, lang: langVal || detectedLang };
     map[orig] = row;
     transCache[`${cachePrefix}::${orig}`] = row;
     return true;
@@ -451,7 +553,7 @@ export async function translateTexts(texts, sl = "auto", tl = "zh-CN", opts = {}
     for (const orig of remaining) {
       const masked = lockedByOrig[orig].masked;
       const cost = encodeURIComponent(masked).length + 16;
-      if (curChunk.length >= 18 || (curChunk.length > 0 && curChars + cost > 1350)) {
+      if (curChunk.length >= 24 || (curChunk.length > 0 && curChars + cost > 1800)) {
         chunks.push(curChunk);
         curChunk = [];
         curChars = 0;
@@ -469,7 +571,8 @@ export async function translateTexts(texts, sl = "auto", tl = "zh-CN", opts = {}
           if (!detectedLang && batchRes.detectedLang) detectedLang = batchRes.detectedLang;
           engine = batchRes.engine || "google-batch";
           chunkOrigs.forEach((orig, idx) => {
-            if (!saveRecord(orig, batchRes.translations[idx], detectedLang)) {
+            const trText = batchRes.translations[idx];
+            if (!trText || !saveRecord(orig, trText, detectedLang)) {
               fallbackQueue.push(orig);
             }
           });

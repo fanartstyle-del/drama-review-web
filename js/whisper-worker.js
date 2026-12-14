@@ -149,7 +149,7 @@ function detectForeignLangHallucination(rawText) {
   return { isHallucination: true, mentionedLang };
 }
 
-function extractActiveVocalWindow(audio, sampleRate = 16000, maxSec = 30) {
+function extractActiveVocalWindow(audio, sampleRate = 16000, maxSec = 12) {
   if (!audio || !audio.length) return audio;
   const maxSamples = Math.min(audio.length, Math.round(sampleRate * maxSec));
   if (audio.length <= maxSamples) return audio;
@@ -289,22 +289,41 @@ function splitLongCue(row) {
   const e = Number(row && row.end || s + 0.5);
   const dur = Math.max(0.2, e - s);
   const isCjk = /[\u4e00-\u9fff\u3040-\u30ff\uac00-\ud7af]/.test(txt);
-  const maxLen = isCjk ? 22 : 46;
-  if (!txt || (txt.length <= maxLen && dur <= 2.8)) {
+  const maxLen = isCjk ? 28 : 76;
+  if (!txt || (txt.length <= maxLen && dur <= 5.5)) {
     return [{ start: Number(s.toFixed(3)), end: Number(e.toFixed(3)), text: txt }];
   }
-  let parts = txt
-    .split(/(?<=[,.!?…，。？！；])\s+/)
-    .map((p) => p.trim())
-    .filter(Boolean);
-  if (parts.length <= 1 && txt.length > maxLen) {
-    const tokens = isCjk ? Array.from(txt) : txt.split(" ");
-    parts = [];
+
+  // Stage 1: Split strictly by strong sentence terminators to preserve clause context for translation.
+  const sentenceRe = isCjk ? /(?<=[。？！…])\s*/ : /(?<=[.!?…？！。])\s+/;
+  const sentences = txt.split(sentenceRe).map((p) => p.trim()).filter(Boolean);
+
+  // Stage 2: Only split individual over-long clauses by commas/semicolons.
+  const softCap = isCjk ? 26 : 72;
+  const clauseRe = isCjk ? /(?<=[，；、])\s*/ : /(?<=[,;，；])\s+/;
+  const clauses = [];
+  for (const sent of sentences) {
+    if (sent.length <= softCap) {
+      clauses.push(sent);
+    } else {
+      const sub = sent.split(clauseRe).map((p) => p.trim()).filter(Boolean);
+      clauses.push(...(sub.length ? sub : [sent]));
+    }
+  }
+
+  // Stage 3: Word/char wrap fallback only for extreme unpunctuated run-on segments.
+  const hardCap = isCjk ? 24 : 64;
+  let parts = [];
+  for (const cl of clauses) {
+    if (cl.length <= hardCap) {
+      parts.push(cl);
+      continue;
+    }
+    const tokens = isCjk ? Array.from(cl) : cl.split(" ");
     let cur = "";
-    const hardLen = isCjk ? 18 : 38;
     for (const tok of tokens) {
       const cand = (cur ? (isCjk ? `${cur}${tok}` : `${cur} ${tok}`) : tok).trim();
-      if (cand.length > hardLen && cur) {
+      if (cand.length > hardCap && cur) {
         parts.push(cur);
         cur = tok;
       } else {
@@ -338,6 +357,7 @@ function cleanText(raw) {
   return String(raw || "")
     .replace(/<\|[^|>]+\|>/g, " ")
     .replace(/\uFFFD/g, "")
+    .replace(/\b([A-Za-zÀ-ÖØ-öø-ÿ]{1,18})(?:[,\s]+\1){3,}\b/gi, "$1 $1")
     .replace(/\s+/g, " ")
     .trim();
 }
@@ -449,7 +469,7 @@ self.addEventListener("message", async (event) => {
   }
 
   if (msg.type === "transcribe") {
-    const { reqId, audio, duration, language, hintLang, modelId, useMirror } = msg;
+    const { reqId, audio, duration, language, hintLang, fastHint, modelId, useMirror } = msg;
     try {
       await ensureReady(
         modelId || currentModelId || "onnx-community/whisper-base",
@@ -460,9 +480,15 @@ self.addEventListener("message", async (event) => {
       const hintNorm = normalizeLanguage(hintLang);
       let detectedInfo = { language: explicitLang, prob: 1, candidates: [] };
       let finalLang = explicitLang;
+      let skippedLangDetect = false;
       if (!finalLang) {
-        detectedInfo = await detectSpokenLanguage(transcriber, audio, hintNorm);
-        finalLang = detectedInfo.language || hintNorm || "";
+        if (fastHint && hintNorm) {
+          finalLang = hintNorm;
+          skippedLangDetect = true;
+        } else {
+          detectedInfo = await detectSpokenLanguage(transcriber, audio, hintNorm);
+          finalLang = detectedInfo.language || hintNorm || "";
+        }
       }
 
       const useChunking = Number(duration || 0) > 28;
@@ -500,6 +526,26 @@ self.addEventListener("message", async (event) => {
       const t0 = performance.now();
       let { output, items } = await runWithFallback(buildOpts(finalLang));
 
+      // Verify with full language detection if fastHint produced suspicious or hallucinated output
+      const rawJoinedInitial = Array.isArray(output?.chunks) && output.chunks.length
+        ? output.chunks.map((c) => cleanText(c?.text)).filter(Boolean).join(" ")
+        : cleanText(output?.text || "");
+      const initialHl = detectForeignLangHallucination(rawJoinedInitial);
+      if (
+        skippedLangDetect &&
+        (initialHl.isHallucination || isGarbledOutput(items, duration || 0, output && output.text) || (!items.length && rawJoinedInitial.length > 0))
+      ) {
+        detectedInfo = await detectSpokenLanguage(transcriber, audio, "");
+        const verifiedLang = initialHl.mentionedLang || detectedInfo.language;
+        if (verifiedLang && verifiedLang !== finalLang) {
+          finalLang = verifiedLang;
+          skippedLangDetect = false;
+          const verified = await runWithFallback(buildOpts(verifiedLang));
+          output = verified.output;
+          items = verified.items;
+        }
+      }
+
       // Self-heal if auto detection picked "en" and Whisper produced only a Netflix foreign-language hallucination
       if (!explicitLang && (finalLang === "en" || !finalLang)) {
         const rawJoined = Array.isArray(output?.chunks) && output.chunks.length
@@ -507,11 +553,15 @@ self.addEventListener("message", async (event) => {
           : cleanText(output?.text || "");
         const foreignHl = detectForeignLangHallucination(rawJoined);
         if (foreignHl.isHallucination || (!items.length && /foreign\s+language/i.test(rawJoined))) {
+          if (skippedLangDetect && !detectedInfo.candidates.length) {
+            detectedInfo = await detectSpokenLanguage(transcriber, audio, "");
+          }
           const candAlt = detectedInfo.candidates.find((c) => c.lang && c.lang !== "en")?.lang || "";
           const retryLang = foreignHl.mentionedLang || (hintNorm && hintNorm !== "en" ? hintNorm : "") || candAlt;
           if (retryLang && retryLang !== finalLang) {
             postProgress({ status: "fallback", file: `检测到外语对白特征，自动切至 ${retryLang} 重试听译` });
             finalLang = retryLang;
+            skippedLangDetect = false;
             const retried = await runWithFallback(buildOpts(retryLang));
             output = retried.output;
             items = retried.items;
@@ -526,7 +576,8 @@ self.addEventListener("message", async (event) => {
         items,
         elapsed,
         device: currentDevice,
-        language: finalLang
+        language: finalLang,
+        langFastLock: skippedLangDetect
       });
     } catch (err) {
       self.postMessage({

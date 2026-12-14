@@ -30,13 +30,19 @@ export async function extractMono16kAudio(file) {
     const offline = new OfflineAudioContext(1, frameCount, TARGET_SAMPLE_RATE);
     const src = offline.createBufferSource();
     src.buffer = decoded;
-    // 85Hz high-pass filter suppresses low-frequency BGM rumble and improves vocal ASR accuracy.
+    // 85Hz high-pass filter suppresses low-frequency BGM rumble, followed by gentle 2.6kHz presence boost for vocal consonant clarity.
     const highpass = offline.createBiquadFilter();
     highpass.type = "highpass";
     highpass.frequency.value = 85;
     highpass.Q.value = 0.707;
+    const vocalClarity = offline.createBiquadFilter();
+    vocalClarity.type = "peaking";
+    vocalClarity.frequency.value = 2600;
+    vocalClarity.Q.value = 1.0;
+    vocalClarity.gain.value = 2.5;
     src.connect(highpass);
-    highpass.connect(offline.destination);
+    highpass.connect(vocalClarity);
+    vocalClarity.connect(offline.destination);
     src.start(0);
 
     const rendered = await offline.startRendering();

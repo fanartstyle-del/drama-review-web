@@ -1,5 +1,5 @@
-import { extractMono16kAudio } from "./audio-extractor.js?v=8.5";
-import { detectClientLang, isSuspiciousTranslation, translateOne, translateTexts } from "./translator.js?v=8.5";
+import { extractMono16kAudio } from "./audio-extractor.js?v=8.6";
+import { detectClientLang, isSuspiciousTranslation, translateOne, translateTexts } from "./translator.js?v=8.6";
 import { createUxStudio } from "./ux-studio.js?v=8.3";
 import { isBattleUnlocked, markBattleUnlocked, verifyBattlePass } from "./battle-auth.js?v=8.3";
 import {
@@ -122,7 +122,7 @@ import {
   saveProjectReviews,
   saveProjectScriptEdits,
   saveProjectTrims
-} from "./storage.js?v=8.5";
+} from "./storage.js?v=8.6";
 
 const KEYS = {
   subSource: "drama_web_sub_source_v1",
@@ -258,11 +258,12 @@ let worker = null;
 let workerSeq = 1;
 let workerReadyInfo = null;
 const workerPending = new Map();
-let workerJobChain = Promise.resolve();
+const workerTaskQueue = [];
+let workerQueueBusy = false;
 
 function getWorker() {
   if (worker) return worker;
-  worker = new Worker(new URL("./whisper-worker.js?v=8.5", import.meta.url), { type: "module" });
+  worker = new Worker(new URL("./whisper-worker.js?v=8.6", import.meta.url), { type: "module" });
   worker.addEventListener("message", (event) => {
     const msg = event.data;
     if (!msg) return;
@@ -329,33 +330,106 @@ function initWhisperModel() {
   });
 }
 
-function enqueueTranscribe(audio, duration, language, isStaleFn = null, overrideMirror = null, hintLang = "") {
-  const task = () => {
-    if (isStaleFn && isStaleFn()) {
-      return Promise.resolve({ skippedStale: true, items: [], elapsed: 0, device: "" });
+async function drainWorkerTaskQueue() {
+  if (workerQueueBusy) return;
+  workerQueueBusy = true;
+  try {
+    while (workerTaskQueue.length) {
+      const job = workerTaskQueue.shift();
+      if (job.isStaleFn && job.isStaleFn()) {
+        job.resolve({ skippedStale: true, items: [], elapsed: 0, device: "" });
+        continue;
+      }
+      try {
+        const w = getWorker();
+        const reqId = `w_${workerSeq++}_${Date.now()}`;
+        const res = await new Promise((resolve, reject) => {
+          workerPending.set(reqId, { resolve, reject });
+          w.postMessage(
+            {
+              type: "transcribe",
+              reqId,
+              audio: job.audio,
+              duration: job.duration,
+              language: job.language,
+              hintLang: job.hintLang,
+              fastHint: Boolean(job.fastHint),
+              modelId: modelSel.value,
+              useMirror: typeof job.overrideMirror === "boolean" ? job.overrideMirror : mirrorEl.checked
+            },
+            [job.audio.buffer]
+          );
+        });
+        job.resolve(res);
+      } catch (err) {
+        job.reject(err);
+      }
     }
-    return new Promise((resolve, reject) => {
-      const w = getWorker();
-      const reqId = `w_${workerSeq++}_${Date.now()}`;
-      workerPending.set(reqId, { resolve, reject });
-      w.postMessage(
-        {
-          type: "transcribe",
-          reqId,
-          audio,
-          duration,
-          language,
-          hintLang,
-          modelId: modelSel.value,
-          useMirror: typeof overrideMirror === "boolean" ? overrideMirror : mirrorEl.checked
-        },
-        [audio.buffer]
-      );
-    });
-  };
-  const chained = workerJobChain.then(task, task);
-  workerJobChain = chained.catch(() => {});
-  return chained;
+  } finally {
+    workerQueueBusy = false;
+  }
+}
+
+function enqueueTranscribe(
+  audio,
+  duration,
+  language,
+  isStaleFn = null,
+  overrideMirror = null,
+  hintLang = "",
+  { priority = false, fastHint = false } = {}
+) {
+  if (isStaleFn && isStaleFn()) {
+    return Promise.resolve({ skippedStale: true, items: [], elapsed: 0, device: "" });
+  }
+  return new Promise((resolve, reject) => {
+    const item = { audio, duration, language, isStaleFn, overrideMirror, hintLang, fastHint, resolve, reject };
+    if (priority) workerTaskQueue.unshift(item);
+    else workerTaskQueue.push(item);
+    drainWorkerTaskQueue();
+  });
+}
+
+const audioPrefetchMap = new Map();
+
+function getAudioPrefetchKey(v) {
+  const f = v && v.file;
+  if (!f) return "";
+  return `${v.src || f.name}|${f.size || 0}|${f.lastModified || 0}`;
+}
+
+async function getOrExtractMonoAudio(file, cacheKey = "") {
+  if (cacheKey && audioPrefetchMap.has(cacheKey)) {
+    const hit = audioPrefetchMap.get(cacheKey);
+    audioPrefetchMap.delete(cacheKey);
+    try {
+      const res = await hit;
+      if (res && (!res.audio || res.audio.buffer.byteLength > 0)) {
+        return res;
+      }
+    } catch (_e) {}
+  }
+  return await extractMono16kAudio(file);
+}
+
+function preExtractAudioForSeg(seg) {
+  if (!seg || !seg.available) return;
+  const v = getActiveVersion(seg);
+  if (!v || !v.file) return;
+  const liveK = getLiveKey(seg);
+  const existing = liveK ? liveCache[liveK] : null;
+  if (existing && (existing.status === "done" || existing.status === "loading")) return;
+  const pk = getAudioPrefetchKey(v);
+  if (!pk || audioPrefetchMap.has(pk)) return;
+  while (audioPrefetchMap.size >= 2) {
+    const oldestKey = audioPrefetchMap.keys().next().value;
+    audioPrefetchMap.delete(oldestKey);
+  }
+  const p = extractMono16kAudio(v.file).catch((err) => {
+    audioPrefetchMap.delete(pk);
+    throw err;
+  });
+  audioPrefetchMap.set(pk, p);
 }
 
 const ASR_HALLUCINATION_RE = /^(?:[\s\-–—•·*]*(?:\[[^\]]{1,90}\]|\([^)]{1,90}\)|（[^）]{1,90}）|\*[^*]{1,60}\*)[\s.!?,。！？]*|[\s\-–—•·*]*(?:speaking\s+in\s+(?:a\s+)?foreign\s+language|(?:foreign|unknown)\s+language|speaks?\s+(?:in\s+)?(?:a\s+)?(?:foreign\s+language|spanish|french|portuguese|german|italian|russian|japanese|korean|chinese|mandarin|arabic)|inaudible|unintelligible|indistinct\s+chatter|(?:用)?外语发言|说外语)[\s.!?,。！？]*)$/i;
@@ -412,10 +486,10 @@ function inferDramaHintLang(seg) {
     }
   }
   if (bestStrong && bestStrongCnt >= 2 && bestStrongCnt / Math.max(1, foreignSamples) >= 0.2) {
-    return bestStrong;
+    return { lang: bestStrong, confident: bestStrongCnt >= 3 };
   }
   if (!bestStrongCnt && (votes.en || 0) >= 3) {
-    return "en";
+    return { lang: "en", confident: (votes.en || 0) >= 5 };
   }
 
   const cacheVotes = {};
@@ -433,7 +507,9 @@ function inferDramaHintLang(seg) {
       topCacheLang = code;
     }
   }
-  return topCacheCnt >= 2 ? topCacheLang : "";
+  if (topCacheCnt >= 2) return { lang: topCacheLang, confident: true };
+  if (topCacheCnt === 1) return { lang: topCacheLang, confident: false };
+  return { lang: "", confident: false };
 }
 
 // ===== Helpers =====
@@ -699,7 +775,7 @@ async function translateLiveEntry(entry, tl, opts = {}) {
     const doneCnt = entry.items.filter((it) => it.text && it.trMap && it.trMap[target]).length;
     return { ok: true, translatedCount: doneCnt, totalCount: entry.items.length, engine: entry.engine || "cache" };
   }
-  const sl = asrLangSel.value === "auto" ? (entry.lang || "auto") : asrLangSel.value;
+  const sl = asrLangSel.value === "auto" ? (entry.lang || opts.hintLang || "auto") : asrLangSel.value;
   const res = await translateTexts(missing, sl, target, getTranslateOpts({ force }));
   if (res && res.map) {
     entry.items.forEach((it) => {
@@ -724,7 +800,7 @@ async function translateLiveEntry(entry, tl, opts = {}) {
   };
 }
 
-async function runLiveTranscribe(seg, { force = false, prefetch = false } = {}) {
+async function runLiveTranscribe(seg, { force = false, prefetch = false, deferTranslation = false } = {}) {
   const v = getActiveVersion(seg);
   if (!seg || !seg.available || !v || !v.file) return;
   const key = getLiveKey(seg);
@@ -895,7 +971,8 @@ async function runLiveTranscribe(seg, { force = false, prefetch = false } = {}) 
     }
 
     if (!usedLocal) {
-      const extracted = extractedCache || await extractMono16kAudio(v.file);
+      const audioPk = getAudioPrefetchKey(v);
+      const extracted = extractedCache || await getOrExtractMonoAudio(v.file, audioPk);
       if (isStale()) return;
       if (extracted.noAudio || !extracted.audio) {
         entry.status = "done";
@@ -911,20 +988,39 @@ async function runLiveTranscribe(seg, { force = false, prefetch = false } = {}) 
       }
 
       if (isCur()) {
-        transStatusEl.textContent = `🎧 85Hz 降噪提取完毕 (${extracted.duration.toFixed(1)}s)，浏览器 Whisper 识别中...`;
+        transStatusEl.textContent = `🎧 语音增强提取完毕 (${extracted.duration.toFixed(1)}s)，浏览器 Whisper 识别中...`;
       }
 
       let res;
-      const hintLang = reqLang === "auto" ? inferDramaHintLang(seg) : "";
+      const hintInfo = reqLang === "auto" ? inferDramaHintLang(seg) : { lang: "", confident: false };
+      const hintLang = hintInfo.lang;
+      const useFastHint = Boolean(hintInfo.confident && !force);
+      const isPriority = !prefetch || isCur();
       const audioBackupForRetry = !mirrorEl.checked ? new Float32Array(extracted.audio) : null;
       try {
-        res = await enqueueTranscribe(extracted.audio, extracted.duration, reqLang, isStale, null, hintLang);
+        res = await enqueueTranscribe(
+          extracted.audio,
+          extracted.duration,
+          reqLang,
+          isStale,
+          null,
+          hintLang,
+          { priority: isPriority, fastHint: useFastHint }
+        );
       } catch (workerErr) {
         if (!isStale() && audioBackupForRetry && !mirrorEl.checked) {
           if (isCur()) {
             transStatusEl.textContent = `🌐 主通道受阻，自动切换国内镜像重试 Whisper 识别...`;
           }
-          res = await enqueueTranscribe(audioBackupForRetry, extracted.duration, reqLang, isStale, true, hintLang);
+          res = await enqueueTranscribe(
+            audioBackupForRetry,
+            extracted.duration,
+            reqLang,
+            isStale,
+            true,
+            hintLang,
+            { priority: isPriority, fastHint: useFastHint }
+          );
         } else {
           throw workerErr;
         }
@@ -945,9 +1041,13 @@ async function runLiveTranscribe(seg, { force = false, prefetch = false } = {}) 
       prefetchNextSegment();
     }
 
+    if (deferTranslation) {
+      return { deferred: true, entry, idbKey };
+    }
+
     let trStats = { translatedCount: entry.items.length, totalCount: entry.items.length };
     if (subSourceSel.value !== "ext_raw" && entry.items.length) {
-      const rushThreshold = 4;
+      const rushThreshold = 8;
       if (isCur() && !prefetch && entry.items.length > rushThreshold) {
         const playT = Number(player.currentTime || 0);
         const pivotIdx = Math.max(0, entry.items.findIndex((it) => (it.end || 0) >= playT));
@@ -1069,7 +1169,8 @@ async function translateScriptDialoguesIfNeeded() {
     });
   };
   if (curTexts.length) {
-    const res1 = await translateTexts(curTexts, "auto", tl, getTranslateOpts());
+    const slHint = (curSeg && asrLangSel.value === "auto") ? (inferDramaHintLang(curSeg).lang || "auto") : (asrLangSel.value || "auto");
+    const res1 = await translateTexts(curTexts, slHint, tl, getTranslateOpts());
     if (res1 && res1.ok && res1.map) {
       applyMapToSegs([curSeg], res1.map);
       renderDialogues();
@@ -1086,7 +1187,8 @@ async function translateScriptDialoguesIfNeeded() {
     });
   });
   if (!restTexts.length) return;
-  const res2 = await translateTexts(restTexts, "auto", tl, getTranslateOpts());
+  const slHint2 = (curSeg && asrLangSel.value === "auto") ? (inferDramaHintLang(curSeg).lang || "auto") : (asrLangSel.value || "auto");
+  const res2 = await translateTexts(restTexts, slHint2, tl, getTranslateOpts());
   if (res2 && res2.ok && res2.map) {
     applyMapToSegs(ep.segments, res2.map);
     renderDialogues();
@@ -5474,17 +5576,72 @@ async function startFullDramaTranslation({ auto = false } = {}) {
   }
   if (job.cancelled || fullDramaSessionSeq !== session) return;
 
-  // Stage 2: Continuous dynamic-priority audio transcription + translation across every episode
+  // Stage 2: Decoupled dynamic-priority ASR -> pre-extract lookahead -> 3-way concurrent background translation pool
   const attemptedKeys = new Set();
-  const workersCount = canUseLocalAsr() ? 2 : 1;
+  const asrWorkersCount = canUseLocalAsr() ? 2 : 1;
+  const bgTransQueue = [];
+  let asrStageDone = false;
+  let bgWakeResolve = null;
 
-  async function worker() {
+  const wakeBgTrans = () => {
+    if (bgWakeResolve) {
+      const fn = bgWakeResolve;
+      bgWakeResolve = null;
+      fn();
+    }
+  };
+
+  async function finishEntryTranslationAndUi(seg, key, entry, idbKey) {
+    if (!entry || entry.status !== "done") return;
+    const activeTl = targetLangSel.value || "zh-CN";
+    if (subSourceSel.value !== "ext_raw" && entry.items && entry.items.length) {
+      const hintInfo = asrLangSel.value === "auto" ? inferDramaHintLang(seg) : { lang: "" };
+      await translateLiveEntry(entry, activeTl, { force: false, hintLang: hintInfo.lang });
+      const resolvedIdbKey = idbKey || (() => {
+        const v = getActiveVersion(seg);
+        return v && v.file ? buildTranscriptCacheKey(v.file, asrLangSel.value || "auto", modelSel.value) : "";
+      })();
+      if (resolvedIdbKey) await idbPutTranscript(resolvedIdbKey, entry);
+    } else if (idbKey && entry.items && entry.items.length) {
+      await idbPutTranscript(idbKey, entry);
+    }
+    const ce = DATA[curEpIdx];
+    const cs = ce && ce.segments ? ce.segments[curSegIdx] : null;
+    if (cs && getLiveKey(cs) === key) {
+      renderDialogues();
+      updateActiveDialogue();
+      syncVideoVttTrack(entry.items, subSourceSel.value);
+    }
+    const latest = getFullDramaTransStats(targetLangSel.value || "zh-CN");
+    job.done = latest.done;
+    job.total = latest.total;
+    scheduleFullDramaProgressUiSync();
+  }
+
+  async function bgTransWorker() {
+    while (!job.cancelled && fullDramaSessionSeq === session && fullDramaTransJob === job) {
+      const task = bgTransQueue.shift();
+      if (!task) {
+        if (asrStageDone) break;
+        await new Promise((resolve) => {
+          bgWakeResolve = resolve;
+          setTimeout(resolve, 180);
+        });
+        continue;
+      }
+      try {
+        await finishEntryTranslationAndUi(task.seg, task.key, task.entry, task.idbKey);
+      } catch (_e) {}
+    }
+  }
+
+  async function asrWorker() {
     while (!job.cancelled && fullDramaSessionSeq === session && fullDramaTransJob === job) {
       const activeTl = targetLangSel.value || "zh-CN";
       const pick = pickNextFullDramaTarget(attemptedKeys, activeTl);
       if (!pick) break;
       if (pick.deferredLoading) {
-        await new Promise((r) => setTimeout(r, 250));
+        await new Promise((r) => setTimeout(r, 200));
         continue;
       }
 
@@ -5493,38 +5650,38 @@ async function startFullDramaTranslation({ auto = false } = {}) {
       job.currentEpCode = (ep && ep.ep_code) || "";
       updateFullDramaTransUi();
 
+      // Overlap next segment's Web Audio 16kHz extraction while Whisper processes this segment
+      const nextLookahead = pickNextFullDramaTarget(attemptedKeys, activeTl);
+      if (nextLookahead && nextLookahead.seg) {
+        preExtractAudioForSeg(nextLookahead.seg);
+      }
+
       try {
         const existing = liveCache[key];
         if (existing && existing.status === "done") {
-          if (subSourceSel.value !== "ext_raw") {
-            await translateLiveEntry(existing, activeTl, { force: false });
-            const v = getActiveVersion(seg);
-            const idbKey = v && v.file ? buildTranscriptCacheKey(v.file, asrLangSel.value || "auto", modelSel.value) : "";
-            if (idbKey) await idbPutTranscript(idbKey, existing);
-          }
-          const ce = DATA[curEpIdx];
-          const cs = ce && ce.segments ? ce.segments[curSegIdx] : null;
-          if (cs && getLiveKey(cs) === key) {
-            renderDialogues();
-            updateActiveDialogue();
-            syncVideoVttTrack(existing.items, subSourceSel.value);
-          }
+          bgTransQueue.push({ seg, key, entry: existing, idbKey: "" });
+          wakeBgTrans();
         } else {
-          await runLiveTranscribe(seg, { force: false, prefetch: true });
+          const runRes = await runLiveTranscribe(seg, { force: false, prefetch: true, deferTranslation: true });
+          if (runRes && runRes.deferred && runRes.entry) {
+            bgTransQueue.push({ seg, key, entry: runRes.entry, idbKey: runRes.idbKey });
+            wakeBgTrans();
+          }
         }
       } catch (_err) {}
 
       if (job.cancelled || fullDramaSessionSeq !== session) return;
-      const latest = getFullDramaTransStats(targetLangSel.value || "zh-CN");
-      job.done = latest.done;
-      job.total = latest.total;
       scheduleFullDramaProgressUiSync();
       // Yield briefly to keep UI scrolling & video frame scrubbing silky smooth
-      await new Promise((r) => setTimeout(r, 35));
+      await new Promise((r) => setTimeout(r, 20));
     }
   }
 
-  await Promise.all(Array.from({ length: workersCount }, () => worker()));
+  const transWorkersPromise = Promise.all(Array.from({ length: 3 }, () => bgTransWorker()));
+  await Promise.all(Array.from({ length: asrWorkersCount }, () => asrWorker()));
+  asrStageDone = true;
+  wakeBgTrans();
+  await transWorkersPromise;
 
   if (job.cancelled || fullDramaSessionSeq !== session || fullDramaTransJob !== job) return;
   job.running = false;
