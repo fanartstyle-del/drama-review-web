@@ -7,7 +7,7 @@ import {
 import { sfx } from "./battle-sfx.js?v=8.9";
 import { createBattleNet } from "./battle-net.js?v=12.1";
 import { SOLO_GAMES } from "./games-solo.js?v=11.1";
-import { MP_GAMES } from "./games-mp.js?v=8.9";
+import { MP_GAMES } from "./games-mp.js?v=12.2";
 import { GAMES_3D } from "./games-3d.js?v=8.9";
 import { GAMES_PIXEL } from "./games-pixel.js?v=8.9";
 import { GAMES_DOOM } from "./games-doom.js?v=11.1";
@@ -85,7 +85,7 @@ const GAMES_CATALOG = [
   { id: "gomoku", name: "五子棋对决", icon: "⚫", cats: ["mp", "puzzle"], mp: true, maxPlayers: 2, desc: "15×15 经典木纹棋盘，内置攻防评分智能AI，也可跨网双人联机对弈。" },
   { id: "pong", name: "霓虹光速弹球", icon: "🏓", cats: ["mp"], mp: true, maxPlayers: 2, desc: "三档智能守门 + 实时双拍光速对轰，7 分定胜负！" },
   { id: "connect4", name: "超级四子棋", icon: "🔴", cats: ["mp", "puzzle"], mp: true, maxPlayers: 2, desc: "7×6 立体重力四连棋，搭载高算力棋手策略算法与双人联机。" },
-  { id: "reflex", name: "极速反应抢点", icon: "🎯", cats: ["mp"], mp: true, maxPlayers: 2, desc: "10 轮毫秒反应靶心抢点，避开红色陷阱，联机同屏比谁手更快！" }
+  { id: "reflex", name: "极速反应抢点", icon: "🎯", cats: ["mp"], mp: true, maxPlayers: 2, desc: "10s(50靶) / 30s(100靶) / 60s(200靶) 三档限时抢点，命中即 +100 分，同屏三靶瞬补手速对决！" }
 ];
 
 const GAME_ROLE_TIPS = {
@@ -96,7 +96,7 @@ const GAME_ROLE_TIPS = {
   gomoku: "房主执⚫黑子先手 · 好友执⚪白子后手，五连即胜！",
   pong: "房主守左侧🔵蓝拍 · 好友守右侧🔴红拍，7分决胜！",
   connect4: "房主执🔴红棋先投 · 好友执🟡黄棋后投，四连取胜！",
-  reflex: "同靶抢点对决：谁先点中加分并触发下一靶，红靶扣分！",
+  reflex: "三档限时抢点：10s(50靶) / 30s(100靶) / 60s(200靶)，每点中 1 靶 +100 分！",
   flappy: "同种子管道竞速 · 画面内可见对手粉色幽灵鸟实时位置！",
   tetris: "实时窥屏对手棋盘 · 一次消 2 行以上直接给对方送垃圾行！",
   tank_px: "双人协同守基地：房主💛黄坦 + 好友💙蓝坦，共同迎战敌军！"

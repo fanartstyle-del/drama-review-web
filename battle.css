@@ -2086,3 +2086,85 @@ input:focus, select:focus, textarea:focus {
   font-size: 11.5px;
   color: #fde047;
 }
+
+/* === Reflex Duel (v12.2) === */
+.reflex-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  max-width: 660px;
+}
+.reflex-topbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  padding: 8px 10px;
+  border-radius: 12px;
+  background: rgba(15, 23, 42, 0.85);
+  border: 1px solid rgba(56, 189, 248, 0.2);
+}
+.reflex-modes {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.reflex-mode-btn {
+  padding: 5px 11px;
+  border-radius: 8px;
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  background: rgba(30, 41, 59, 0.72);
+  color: #cbd5e1;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.14s ease;
+}
+.reflex-mode-btn:hover {
+  border-color: rgba(56, 189, 248, 0.55);
+  color: #fff;
+}
+.reflex-mode-btn.is-active {
+  background: linear-gradient(135deg, #0ea5e9, #06b6d4);
+  border-color: #38bdf8;
+  color: #031525;
+  box-shadow: 0 0 12px rgba(6, 182, 212, 0.35);
+}
+.reflex-hud {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.reflex-hud-chip {
+  padding: 4px 9px;
+  border-radius: 7px;
+  background: rgba(15, 23, 42, 0.9);
+  border: 1px solid rgba(148, 163, 184, 0.2);
+  color: #e2e8f0;
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.reflex-hud-chip.is-score {
+  color: #fde047;
+  border-color: rgba(250, 204, 21, 0.32);
+}
+.reflex-hud-chip.is-warn {
+  color: #facc15;
+  border-color: rgba(250, 204, 21, 0.55);
+}
+.reflex-hud-chip.is-danger {
+  color: #fb7185;
+  border-color: rgba(251, 113, 133, 0.65);
+}
+.reflex-canvas {
+  cursor: crosshair;
+  user-select: none;
+  max-width: 100%;
+  height: auto;
+}

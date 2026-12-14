@@ -960,212 +960,565 @@ function mountConnect4(container, ctx) {
   };
 }
 
-// ===== 10. 极速反应抢点 (Reflex Duel) =====
+// ===== 10. 极速反应抢点 (Reflex Duel v12.2) =====
+const REFLEX_MODES = {
+  10: { sec: 10, maxTargets: 50, label: "10s · 50靶" },
+  30: { sec: 30, maxTargets: 100, label: "30s · 100靶" },
+  60: { sec: 60, maxTargets: 200, label: "60s · 200靶" }
+};
+const REFLEX_MODE_KEY = "drama_battle_reflex_mode_v1";
+
 function mountReflex(container, ctx) {
-  const W = 580;
-  const H = 400;
-  const canvas = document.createElement("canvas");
-  canvas.width = W;
-  canvas.height = H;
-  canvas.className = "battle-canvas";
-  container.innerHTML = "";
-  container.appendChild(canvas);
+  const W = 640;
+  const H = 440;
+  const MAX_ACTIVE = 3;
+  const TARGET_R = 26;
+  const PTS_PER_HIT = 100;
+  const MIN_DIST = 64;
+
+  let selectedSec = 10;
+  try {
+    const saved = Number(localStorage.getItem(REFLEX_MODE_KEY));
+    if (REFLEX_MODES[saved]) selectedSec = saved;
+  } catch {}
+
+  container.innerHTML = `
+    <div class="reflex-wrap">
+      <div class="reflex-topbar">
+        <div class="reflex-modes" role="group" aria-label="挑战时长模式">
+          ${[10, 30, 60].map((s) => `<button type="button" class="reflex-mode-btn${s === selectedSec ? " is-active" : ""}" data-reflex-sec="${s}">${REFLEX_MODES[s].label}</button>`).join("")}
+        </div>
+        <div class="reflex-hud">
+          <span class="reflex-hud-chip" id="reflex-hud-time">⏱ ${selectedSec.toFixed(1)}s</span>
+          <span class="reflex-hud-chip" id="reflex-hud-count">🎯 0/${REFLEX_MODES[selectedSec].maxTargets}</span>
+          <span class="reflex-hud-chip is-score" id="reflex-hud-score">⭐ 0</span>
+          <span class="reflex-hud-chip" id="reflex-hud-acc">🎯 100%</span>
+        </div>
+      </div>
+      <canvas width="${W}" height="${H}" class="battle-canvas reflex-canvas"></canvas>
+    </div>
+  `;
+
+  const modeBtns = Array.from(container.querySelectorAll("[data-reflex-sec]"));
+  const hudTime = container.querySelector("#reflex-hud-time");
+  const hudCount = container.querySelector("#reflex-hud-count");
+  const hudScore = container.querySelector("#reflex-hud-score");
+  const hudAcc = container.querySelector("#reflex-hud-acc");
+  const canvas = container.querySelector(".reflex-canvas");
   const g = canvas.getContext("2d");
 
-  let round = 0;
-  const MAX_ROUNDS = 10;
+  let spawned = 0;
+  let totalHits = 0;
+  let myHits = 0;
+  let oppHits = 0;
+  let misses = 0;
   let score = 0;
   let oppScore = 0;
-  let target = null; // { id, x, y, r, kind, bornAt }
+  let combo = 0;
+  let maxCombo = 0;
+  let targets = []; // { id, x, y, r, bornAt }
   let reactionTimes = [];
-  let roundTimer = null;
-  let rafId = 0;
+  let particles = []; // { x, y, vx, vy, r, color, life, maxLife }
+  let rings = []; // { x, y, r, maxR, color, life, maxLife }
+  let floatTexts = []; // { text, x, y, color, life, maxLife }
+  let started = false;
+  let startAt = 0;
+  let remainingMs = REFLEX_MODES[selectedSec].sec * 1000;
   let done = false;
-  let hitBanner = null; // { text, color, x, y, until }
+  let endReason = "";
+  let rafId = 0;
+  let lastHud = { time: "", count: "", score: "", acc: "" };
+
+  function getCfg() {
+    return REFLEX_MODES[selectedSec] || REFLEX_MODES[10];
+  }
 
   function isHost() {
     return !ctx.isMultiplayer() || ctx.getMyIndex() === 0;
   }
 
-  function spawnNextTarget() {
-    if (ctx.isPaused?.()) {
-      clearTimeout(roundTimer);
-      roundTimer = setTimeout(spawnNextTarget, 180);
-      return;
+  function updateModeButtons() {
+    modeBtns.forEach((btn) => {
+      const s = Number(btn.dataset.reflexSec);
+      btn.classList.toggle("is-active", s === selectedSec);
+    });
+  }
+
+  function setHudChip(el, key, text) {
+    if (!el || lastHud[key] === text) return;
+    lastHud[key] = text;
+    el.textContent = text;
+  }
+
+  function updateHud(now) {
+    const cfg = getCfg();
+    const secLeft = Math.max(0, remainingMs / 1000);
+    setHudChip(hudTime, "time", `⏱ ${secLeft.toFixed(1)}s`);
+    if (hudTime) {
+      hudTime.classList.toggle("is-warn", started && !done && secLeft <= 3 && secLeft > 1.5);
+      hudTime.classList.toggle("is-danger", started && !done && secLeft <= 1.5);
     }
-    if (done || round >= MAX_ROUNDS) {
-      done = true;
-      const avg = reactionTimes.length ? Math.round(reactionTimes.reduce((a, b) => a + b, 0) / reactionTimes.length) : 0;
-      ctx.sfx.play("win");
-      ctx.onScore(score, "reflex");
-      ctx.reportPkState?.({ score, over: true }, true);
-      ctx.setStatus(ctx.isMultiplayer() ? `对决结束 · 我 ${score} : ${oppScore} 对手` : `10 轮完成 · ${score} 分（均速 ${avg}ms）`);
-      if (ctx.isMultiplayer() && isHost()) ctx.net.sendAction({ type: "reflex_end", score, oppScore }, { reliable: true });
-      return;
+    setHudChip(hudCount, "count", `🎯 ${totalHits}/${cfg.maxTargets}`);
+    const scoreLabel = ctx.isMultiplayer() ? `我 ${score} : ${oppScore}` : `⭐ ${score}`;
+    setHudChip(hudScore, "score", scoreLabel);
+    const totalClicks = myHits + misses;
+    const acc = totalClicks ? Math.round((myHits / totalClicks) * 100) : 100;
+    const avgMs = reactionTimes.length ? Math.round(reactionTimes.reduce((a, b) => a + b, 0) / reactionTimes.length) : 0;
+    setHudChip(hudAcc, "acc", avgMs ? `${acc}% · ${avgMs}ms` : `🎯 ${acc}%`);
+    void now;
+  }
+
+  function pickTargetPos() {
+    const minX = 46;
+    const maxX = W - 46;
+    const minY = 52;
+    const maxY = H - 46;
+    let best = { x: minX + Math.random() * (maxX - minX), y: minY + Math.random() * (maxY - minY), dist: -1 };
+    for (let attempt = 0; attempt < 28; attempt++) {
+      const x = minX + Math.random() * (maxX - minX);
+      const y = minY + Math.random() * (maxY - minY);
+      let nearest = Infinity;
+      for (let i = 0; i < targets.length; i++) {
+        const d = Math.hypot(x - targets[i].x, y - targets[i].y);
+        if (d < nearest) nearest = d;
+      }
+      if (nearest >= MIN_DIST) return { x, y };
+      if (nearest > best.dist) best = { x, y, dist: nearest };
     }
-    round++;
-    const roll = Math.random();
-    const kind = roll < 0.2 ? "gold" : (roll < 0.35 ? "trap" : "normal");
-    const r = kind === "gold" ? 22 : 28;
-    const t = {
-      id: round,
-      x: 50 + Math.random() * (W - 100),
-      y: 70 + Math.random() * (H - 120),
-      r,
-      kind,
-      bornAt: performance.now()
-    };
-    target = t;
-    if (ctx.isMultiplayer() && isHost()) {
-      ctx.net.sendAction({ type: "reflex_target", round, target: { ...t, bornAt: undefined } }, { reliable: true });
+    return { x: best.x, y: best.y };
+  }
+
+  function syncToPeer() {
+    if (!ctx.isMultiplayer() || !isHost()) return;
+    ctx.net.sendAction({
+      type: "reflex_sync",
+      sec: selectedSec,
+      spawned,
+      totalHits,
+      remainingMs: Math.round(remainingMs),
+      started,
+      targets: targets.map((t) => ({ id: t.id, x: Math.round(t.x), y: Math.round(t.y), r: t.r }))
+    }, { reliable: true });
+  }
+
+  function fillTargets() {
+    if (!isHost() || done) return;
+    const cfg = getCfg();
+    let changed = false;
+    while (targets.length < MAX_ACTIVE && spawned < cfg.maxTargets) {
+      spawned += 1;
+      const pos = pickTargetPos();
+      targets.push({
+        id: spawned,
+        x: pos.x,
+        y: pos.y,
+        r: TARGET_R,
+        bornAt: performance.now()
+      });
+      changed = true;
     }
-    if (kind === "trap") {
-      clearTimeout(roundTimer);
-      roundTimer = setTimeout(() => {
-        if (target && target.id === t.id && isHost()) {
-          target = null;
-          setTimeout(spawnNextTarget, 320);
-        }
-      }, 1150);
+    if (changed) syncToPeer();
+  }
+
+  function spawnFx(x, y, hit, label) {
+    const color = hit ? "#22d3ee" : "#fb7185";
+    rings.push({ x, y, r: hit ? TARGET_R * 0.7 : 8, maxR: hit ? TARGET_R * 2.1 : 34, color, life: 0, maxLife: 240 });
+    const count = hit ? 10 : 5;
+    for (let i = 0; i < count; i++) {
+      const a = (Math.PI * 2 * i) / count + Math.random() * 0.4;
+      const spd = (hit ? 1.8 : 1.0) + Math.random() * (hit ? 2.8 : 1.3);
+      particles.push({
+        x, y,
+        vx: Math.cos(a) * spd,
+        vy: Math.sin(a) * spd,
+        r: hit ? 3 + Math.random() * 2 : 2,
+        color: i % 3 === 0 ? "#fde047" : color,
+        life: 0,
+        maxLife: hit ? 280 + Math.random() * 120 : 200
+      });
+    }
+    if (label) {
+      floatTexts.push({ text: label, x, y: y - 10, color: hit ? "#4ade80" : "#fda4af", life: 0, maxLife: 560 });
     }
   }
 
-  function resetGame() {
-    clearTimeout(roundTimer);
-    round = 0;
+  function finishGame(reason) {
+    if (done) return;
+    done = true;
+    endReason = reason;
+    targets = [];
+    const cfg = getCfg();
+    const avg = reactionTimes.length ? Math.round(reactionTimes.reduce((a, b) => a + b, 0) / reactionTimes.length) : 0;
+    const elapsedSec = Math.max(0.1, started ? (cfg.sec - Math.max(0, remainingMs) / 1000) : cfg.sec);
+    const tps = (myHits / elapsedSec).toFixed(2);
+    ctx.sfx.play("win");
+    ctx.onScore(score, "reflex");
+    ctx.reportPkState?.({ score, over: true }, true);
+    if (ctx.isMultiplayer() && isHost()) {
+      ctx.net.sendAction({ type: "reflex_end", reason, totalHits, remainingMs: Math.round(remainingMs) }, { reliable: true });
+    }
+    if (ctx.isMultiplayer()) {
+      ctx.setStatus(`对决结束 · 我 ${score} : ${oppScore} 对手（共击中 ${totalHits}/${cfg.maxTargets} 靶）`);
+    } else {
+      const title = reason === "cleared" ? `${cfg.sec}s 满靶通关!` : `${cfg.sec}s 时间到`;
+      ctx.setStatus(`${title} · ${score} 分 (${myHits}/${cfg.maxTargets} 靶 · ${tps} 靶/秒${avg ? ` · 均速 ${avg}ms` : ""})`);
+    }
+  }
+
+  function resetGame(nextSec) {
+    if (nextSec && REFLEX_MODES[nextSec]) {
+      selectedSec = nextSec;
+      try { localStorage.setItem(REFLEX_MODE_KEY, String(selectedSec)); } catch {}
+    }
+    const cfg = getCfg();
+    updateModeButtons();
+    spawned = 0;
+    totalHits = 0;
+    myHits = 0;
+    oppHits = 0;
+    misses = 0;
     score = 0;
     oppScore = 0;
-    target = null;
-    hitBanner = null;
+    combo = 0;
+    maxCombo = 0;
+    targets = [];
     reactionTimes = [];
+    particles = [];
+    rings = [];
+    floatTexts = [];
+    started = false;
+    startAt = 0;
+    remainingMs = cfg.sec * 1000;
     done = false;
-    ctx.setHint("抢点青靶(+100) 与金靶(+200)，千万别点红色陷阱(-80)！联机同屏比谁手快！");
-    ctx.setStatus("准备抢点...");
-    if (isHost()) roundTimer = setTimeout(spawnNextTarget, 450);
+    endReason = "";
+    ctx.setHint(`当前 ${cfg.sec}s 模式（靶子上限 ${cfg.maxTargets} 个，每击中 1 个 +100 分）；单人点击首靶立即计时！`);
+    ctx.setStatus(`准备就绪 · ${cfg.sec}s / ${cfg.maxTargets} 靶 · 点击首靶开始计时`);
+    if (isHost()) fillTargets();
+    updateHud(performance.now());
   }
 
-  function render() {
-    g.fillStyle = "#080c17";
-    g.fillRect(0, 0, W, H);
+  modeBtns.forEach((btn) => {
+    btn.onclick = () => {
+      const s = Number(btn.dataset.reflexSec);
+      if (!REFLEX_MODES[s]) return;
+      if (ctx.isMultiplayer() && !isHost()) {
+        ctx.setStatus("联机模式下由房主切换挑战时长");
+        return;
+      }
+      resetGame(s);
+      if (ctx.isMultiplayer() && isHost()) {
+        ctx.net.sendAction({ type: "reflex_mode", sec: s }, { reliable: true });
+      }
+    };
+  });
 
-    g.fillStyle = "#94a3b8";
-    g.font = "bold 14px sans-serif";
-    g.textAlign = "left";
-    g.fillText(`第 ${round}/${MAX_ROUNDS} 靶 · 得分 ${score}`, 18, 28);
-    if (ctx.isMultiplayer()) {
-      g.textAlign = "right";
-      g.fillStyle = "#fb7185";
-      g.fillText(`对手 ${oppScore}`, W - 18, 28);
+  function render(now) {
+    const cfg = getCfg();
+    if (!done && !ctx.isPaused?.()) {
+      if (ctx.isMultiplayer() && isHost() && !started && targets.length > 0) {
+        started = true;
+        startAt = now;
+        syncToPeer();
+      }
+      if (started) {
+        remainingMs = Math.max(0, cfg.sec * 1000 - (now - startAt));
+        if (remainingMs <= 0 && isHost()) {
+          finishGame("timeout");
+        }
+      }
     }
 
-    if (target && !done && !ctx.isPaused?.()) {
-      const color = target.kind === "gold" ? "#facc15" : (target.kind === "trap" ? "#ef4444" : "#22d3ee");
+    // Background grid
+    g.fillStyle = "#070b15";
+    g.fillRect(0, 0, W, H);
+    g.strokeStyle = "rgba(56, 189, 248, 0.06)";
+    g.lineWidth = 1;
+    for (let gx = 40; gx < W; gx += 40) {
+      g.beginPath(); g.moveTo(gx, 0); g.lineTo(gx, H); g.stroke();
+    }
+    for (let gy = 40; gy < H; gy += 40) {
+      g.beginPath(); g.moveTo(0, gy); g.lineTo(W, gy); g.stroke();
+    }
+
+    // Progress & remaining bars
+    const timePct = Math.max(0, Math.min(1, remainingMs / (cfg.sec * 1000)));
+    g.fillStyle = "rgba(148, 163, 184, 0.14)";
+    g.fillRect(16, 12, W - 32, 6);
+    g.fillStyle = timePct > 0.3 ? "#22d3ee" : (timePct > 0.15 ? "#facc15" : "#ef4444");
+    g.fillRect(16, 12, (W - 32) * timePct, 6);
+
+    // Subtle canvas watermark HUD
+    g.fillStyle = "rgba(148, 163, 184, 0.72)";
+    g.font = "600 12px sans-serif";
+    g.textAlign = "left";
+    g.fillText(started ? (combo >= 3 ? `🔥 连击 x${combo}` : `已生成 ${spawned}/${cfg.maxTargets}`) : "🎯 点击任意靶心开始计时", 18, 34);
+    g.textAlign = "right";
+    g.fillText(`最高可拿 ${cfg.maxTargets * PTS_PER_HIT} 分`, W - 18, 34);
+
+    // Expanding rings
+    for (let i = rings.length - 1; i >= 0; i--) {
+      const rg = rings[i];
+      rg.life += 16.7;
+      const p = Math.min(1, rg.life / rg.maxLife);
+      const rad = rg.r + (rg.maxR - rg.r) * p;
       g.beginPath();
-      g.arc(target.x, target.y, target.r + 6, 0, Math.PI * 2);
-      g.strokeStyle = color;
-      g.lineWidth = 2;
+      g.arc(rg.x, rg.y, rad, 0, Math.PI * 2);
+      g.strokeStyle = rg.color;
+      g.globalAlpha = 1 - p;
+      g.lineWidth = 2.5;
       g.stroke();
+      g.globalAlpha = 1;
+      if (p >= 1) rings.splice(i, 1);
+    }
 
-      g.beginPath();
-      g.arc(target.x, target.y, target.r, 0, Math.PI * 2);
-      g.fillStyle = color;
-      g.fill();
+    // Active targets
+    if (!done && !ctx.isPaused?.()) {
+      for (let i = 0; i < targets.length; i++) {
+        const t = targets[i];
+        const age = now - t.bornAt;
+        const scale = Math.min(1, 0.65 + (age / 90) * 0.35);
+        const r = t.r * scale;
 
-      g.fillStyle = "#090d16";
-      g.font = "bold 13px sans-serif";
-      g.textAlign = "center";
-      g.textBaseline = "middle";
-      g.fillText(target.kind === "trap" ? "✖" : (target.kind === "gold" ? "+200" : "+100"), target.x, target.y);
-      g.textBaseline = "alphabetic";
-    } else if (!done) {
-      const pulse = 0.55 + 0.35 * Math.sin(performance.now() * 0.008);
+        g.beginPath();
+        g.arc(t.x, t.y, r + 5, 0, Math.PI * 2);
+        g.strokeStyle = "rgba(34, 211, 238, 0.45)";
+        g.lineWidth = 2;
+        g.stroke();
+
+        const grad = g.createRadialGradient(t.x - r * 0.25, t.y - r * 0.25, 2, t.x, t.y, r);
+        grad.addColorStop(0, "#67e8f9");
+        grad.addColorStop(0.7, "#06b6d4");
+        grad.addColorStop(1, "#0e7490");
+        g.beginPath();
+        g.arc(t.x, t.y, r, 0, Math.PI * 2);
+        g.fillStyle = grad;
+        g.fill();
+
+        g.beginPath();
+        g.arc(t.x, t.y, r * 0.44, 0, Math.PI * 2);
+        g.strokeStyle = "rgba(255, 255, 255, 0.72)";
+        g.lineWidth = 1.5;
+        g.stroke();
+
+        g.fillStyle = "#042f2e";
+        g.font = "bold 12px sans-serif";
+        g.textAlign = "center";
+        g.textBaseline = "middle";
+        g.fillText("+100", t.x, t.y);
+        g.textBaseline = "alphabetic";
+      }
+    } else if (!done && ctx.isPaused?.()) {
+      const pulse = 0.55 + 0.35 * Math.sin(now * 0.008);
       g.fillStyle = `rgba(125, 211, 252, ${pulse})`;
       g.font = "bold 16px sans-serif";
       g.textAlign = "center";
-      g.fillText(ctx.isPaused?.() ? "⏳ 等待开局倒计时..." : "🎯 靶心即将出现，手指准备好！", W / 2, H / 2);
+      g.fillText("⏳ 等待开局倒计时...", W / 2, H / 2);
     }
 
-    if (hitBanner && performance.now() < hitBanner.until) {
-      g.fillStyle = hitBanner.color;
-      g.font = "bold 16px sans-serif";
+    // Particles
+    for (let i = particles.length - 1; i >= 0; i--) {
+      const pt = particles[i];
+      pt.life += 16.7;
+      pt.x += pt.vx;
+      pt.y += pt.vy;
+      pt.vx *= 0.94;
+      pt.vy *= 0.94;
+      const p = pt.life / pt.maxLife;
+      if (p >= 1) {
+        particles.splice(i, 1);
+        continue;
+      }
+      g.globalAlpha = 1 - p;
+      g.fillStyle = pt.color;
+      g.beginPath();
+      g.arc(pt.x, pt.y, pt.r * (1 - p * 0.4), 0, Math.PI * 2);
+      g.fill();
+      g.globalAlpha = 1;
+    }
+
+    // Floating feedback labels
+    for (let i = floatTexts.length - 1; i >= 0; i--) {
+      const ft = floatTexts[i];
+      ft.life += 16.7;
+      const p = ft.life / ft.maxLife;
+      if (p >= 1) {
+        floatTexts.splice(i, 1);
+        continue;
+      }
+      g.globalAlpha = 1 - p;
+      g.fillStyle = ft.color;
+      g.font = "bold 14px sans-serif";
       g.textAlign = "center";
-      g.fillText(hitBanner.text, hitBanner.x, hitBanner.y);
+      g.fillText(ft.text, ft.x, ft.y - p * 22);
+      g.globalAlpha = 1;
     }
 
+    // Game over summary overlay
     if (done) {
-      g.fillStyle = "rgba(5,8,15,0.74)";
+      g.fillStyle = "rgba(5, 8, 15, 0.78)";
       g.fillRect(0, 0, W, H);
-      g.fillStyle = "#fff";
+      const avg = reactionTimes.length ? Math.round(reactionTimes.reduce((a, b) => a + b, 0) / reactionTimes.length) : 0;
+      const totalClicks = myHits + misses;
+      const acc = totalClicks ? Math.round((myHits / totalClicks) * 100) : 100;
+      const usedSec = Math.max(0.1, cfg.sec - Math.max(0, remainingMs) / 1000);
+      const tps = (myHits / usedSec).toFixed(2);
+
+      g.fillStyle = "#ffffff";
       g.font = "bold 26px sans-serif";
       g.textAlign = "center";
-      const avg = reactionTimes.length ? Math.round(reactionTimes.reduce((a, b) => a + b, 0) / reactionTimes.length) : 0;
-      g.fillText(`反应挑战完成！总分 ${score}`, W / 2, H / 2 - 14);
+      g.fillText(endReason === "cleared" ? `🏆 满靶通关！总分 ${score}` : `⏱ 挑战结束！总分 ${score}`, W / 2, H / 2 - 36);
+
       g.fillStyle = "#38bdf8";
-      g.font = "15px sans-serif";
-      g.fillText(avg ? `平均反应速度 ${avg} ms` : "点击重新开始再战", W / 2, H / 2 + 20);
+      g.font = "600 15px sans-serif";
+      g.fillText(`命中 ${myHits}/${cfg.maxTargets} 靶 · 命中率 ${acc}% · 最长连击 ${maxCombo}`, W / 2, H / 2 - 2);
+
+      g.fillStyle = "#cbd5e1";
+      g.font = "14px sans-serif";
+      g.fillText(`速度 ${tps} 靶/秒${avg ? ` · 平均反应 ${avg}ms` : ""} · 用时 ${usedSec.toFixed(1)}s`, W / 2, H / 2 + 26);
+
+      g.fillStyle = "#94a3b8";
+      g.font = "13px sans-serif";
+      g.fillText("点击上方 10s / 30s / 60s 按钮或「重新开局」再来一局", W / 2, H / 2 + 58);
     }
+
+    updateHud(now);
     rafId = requestAnimationFrame(render);
   }
 
   canvas.onmousedown = (e) => {
-    if (ctx.isPaused?.() || done || !target) return;
+    if (ctx.isPaused?.() || done) return;
     const rect = canvas.getBoundingClientRect();
     const mx = ((e.clientX - rect.left) / rect.width) * W;
     const my = ((e.clientY - rect.top) / rect.height) * H;
-    const d = Math.hypot(mx - target.x, my - target.y);
-    if (d <= target.r + 6) {
-      const ms = Math.round(performance.now() - target.bornAt);
-      const pts = target.kind === "trap" ? -80 : (target.kind === "gold" ? 200 : 100);
-      if (pts > 0) reactionTimes.push(ms);
-      score = Math.max(0, score + pts);
-      ctx.sfx.play(pts > 0 ? "score" : "alarm");
-      hitBanner = { text: pts > 0 ? `⚡ 你抢先 +${pts} (${ms}ms)` : `💥 误触陷阱 ${pts}`, color: pts > 0 ? "#4ade80" : "#f87171", x: target.x, y: target.y, until: performance.now() + 680 };
-      const hitId = target.id;
-      target = null;
-      ctx.setStatus(`命中 (${ms}ms) · 得分 ${score}`);
+    const now = performance.now();
+
+    let hitIdx = -1;
+    let bestDist = Infinity;
+    for (let i = 0; i < targets.length; i++) {
+      const t = targets[i];
+      const d = Math.hypot(mx - t.x, my - t.y);
+      if (d <= t.r + 6 && d < bestDist) {
+        bestDist = d;
+        hitIdx = i;
+      }
+    }
+
+    if (hitIdx >= 0) {
+      const hitTarget = targets[hitIdx];
+      targets.splice(hitIdx, 1);
+      if (!started) {
+        started = true;
+        startAt = now;
+      }
+      const ms = Math.max(1, Math.round(now - hitTarget.bornAt));
+      reactionTimes.push(ms);
+      myHits += 1;
+      totalHits = Math.min(getCfg().maxTargets, ctx.isMultiplayer() ? myHits + oppHits : myHits);
+      combo += 1;
+      if (combo > maxCombo) maxCombo = combo;
+      score += PTS_PER_HIT;
+      ctx.sfx.play("score");
+      spawnFx(hitTarget.x, hitTarget.y, true, combo >= 3 ? `+100 · x${combo}` : `+100`);
       ctx.onScore(score, "reflex");
       ctx.reportPkState?.({ score, over: false }, true);
+      ctx.setStatus(`命中 (${ms}ms) · 已打 ${totalHits}/${getCfg().maxTargets} 靶 · 得分 ${score}`);
+
       if (ctx.isMultiplayer()) {
-        ctx.net.sendAction({ type: "reflex_hit", hitId, pts, newScore: score }, { reliable: true });
+        ctx.net.sendAction({ type: "reflex_hit", hitId: hitTarget.id, newScore: score, hits: myHits }, { reliable: true });
       }
       if (isHost()) {
-        clearTimeout(roundTimer);
-        roundTimer = setTimeout(spawnNextTarget, 340);
+        if (totalHits >= getCfg().maxTargets) {
+          finishGame("cleared");
+        } else {
+          fillTargets();
+        }
       }
+    } else if (started && targets.length > 0) {
+      misses += 1;
+      combo = 0;
+      ctx.sfx.play("alarm");
+      spawnFx(mx, my, false, "MISS");
     }
   };
 
   resetGame();
   rafId = requestAnimationFrame(render);
 
+  window.__reflexDebug = {
+    getState: () => {
+      const cfg = getCfg();
+      return {
+        sec: selectedSec,
+        maxTargets: cfg.maxTargets,
+        spawned,
+        totalHits,
+        myHits,
+        oppHits,
+        score,
+        oppScore,
+        misses,
+        combo,
+        maxCombo,
+        remainingMs: Math.max(0, Math.round(remainingMs)),
+        started,
+        done,
+        targets: targets.map((t) => ({ id: t.id, x: Math.round(t.x), y: Math.round(t.y), r: t.r }))
+      };
+    }
+  };
+
   return {
-    reset: resetGame,
+    reset: () => resetGame(),
     onNetStart() { resetGame(); },
     onNetAction(msg) {
       const p = msg.payload || {};
-      if (p.type === "reflex_target" && !isHost()) {
-        round = p.round;
-        target = { ...p.target, bornAt: performance.now() };
+      if (p.type === "reflex_mode" && !isHost() && REFLEX_MODES[p.sec]) {
+        resetGame(p.sec);
+      } else if (p.type === "reflex_sync" && !isHost()) {
+        if (p.sec && REFLEX_MODES[p.sec]) selectedSec = p.sec;
+        updateModeButtons();
+        spawned = p.spawned ?? spawned;
+        totalHits = p.totalHits ?? totalHits;
+        remainingMs = p.remainingMs ?? remainingMs;
+        if (p.started && !started) {
+          started = true;
+          startAt = performance.now() - (getCfg().sec * 1000 - remainingMs);
+        }
+        const now = performance.now();
+        const prevMap = new Map(targets.map((t) => [t.id, t]));
+        targets = (p.targets || []).map((t) => ({
+          ...t,
+          bornAt: prevMap.get(t.id)?.bornAt || now
+        }));
       } else if (p.type === "reflex_hit") {
-        oppScore = p.newScore;
-        if (target && target.id === p.hitId) {
-          hitBanner = { text: "💨 对手抢先命中!", color: "#fda4af", x: target.x, y: target.y, until: performance.now() + 680 };
-          target = null;
+        oppScore = p.newScore ?? oppScore;
+        oppHits = p.hits ?? (oppHits + 1);
+        const idx = targets.findIndex((t) => t.id === p.hitId);
+        if (idx >= 0) {
+          const t = targets[idx];
+          targets.splice(idx, 1);
+          spawnFx(t.x, t.y, false, "对手抢先");
         }
         ctx.setStatus(`我 ${score} : ${oppScore} 对手`);
         if (isHost() && !done) {
-          clearTimeout(roundTimer);
-          roundTimer = setTimeout(spawnNextTarget, 340);
+          totalHits = Math.min(getCfg().maxTargets, myHits + oppHits);
+          if (totalHits >= getCfg().maxTargets) {
+            finishGame("cleared");
+          } else {
+            fillTargets();
+          }
         }
       } else if (p.type === "reflex_end" && !isHost()) {
-        done = true;
-        ctx.reportPkState?.({ score, over: true }, true);
+        totalHits = p.totalHits ?? totalHits;
+        remainingMs = p.remainingMs ?? remainingMs;
+        finishGame(p.reason || "timeout");
       }
     },
     destroy() {
-      clearTimeout(roundTimer);
       cancelAnimationFrame(rafId);
       canvas.onmousedown = null;
+      modeBtns.forEach((b) => { b.onclick = null; });
+      if (window.__reflexDebug) delete window.__reflexDebug;
     }
   };
 }
