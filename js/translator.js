@@ -1,7 +1,9 @@
 // Multi-channel real-time translator with localStorage cache:
-// 1. Optional same-origin /api/translate (Cloudflare Pages / Vercel / local server.mjs)
-// 2. Direct Google Translate API (CORS supported)
-// 3. MyMemory API automatic fallback (CORS supported)
+// 1. Default: KISS Translator (简约翻译) browser extension bridge
+// 2. Optional custom LLM / same-origin /api/translate proxy
+// 3. Direct Google Translate API (CORS supported) & MyMemory fallback
+
+import { getPreferredTransEngine, translateBatchViaKiss } from "./kiss-bridge.js?v=8.4";
 
 const TRANS_CACHE_KEY = "drama_web_trans_cache_v1";
 const CONCURRENCY = 6;
@@ -363,9 +365,12 @@ export async function translateTexts(texts, sl = "auto", tl = "zh-CN", opts = {}
   const force = Boolean(opts.force);
   const glossary = prepareGlossary(opts.glossary);
   const llmConfig = opts.llmConfig && opts.llmConfig.enabled ? opts.llmConfig : null;
+  const engineMode = opts.transEngine || getPreferredTransEngine();
+  const useKiss = engineMode === "kiss" || engineMode === "kiss_only";
+  const engineSig = useKiss ? "kiss" : "";
   const glossSig = glossary.length ? glossary.map((g) => `${g.src}=${g.dst}`).join("|") : "";
   const llmSig = llmConfig ? `llm:${llmConfig.model}` : "";
-  const cachePrefix = [tl, glossSig, llmSig].filter(Boolean).join("::");
+  const cachePrefix = [tl, engineSig, glossSig, llmSig].filter(Boolean).join("::");
 
   const list = Array.isArray(texts) ? texts : [];
   const map = {};
@@ -406,15 +411,56 @@ export async function translateTexts(texts, sl = "auto", tl = "zh-CN", opts = {}
     return true;
   };
 
-  if (llmConfig) {
+  if (useKiss && !opts.skipKiss) {
     try {
-      const llmInputs = missing.map((orig) => lockedByOrig[orig].masked);
+      const kissInputs = missing.map((orig) => lockedByOrig[orig].masked);
+      const kissRes = await translateBatchViaKiss(kissInputs, {
+        tl,
+        force,
+        onlyMode: engineMode === "kiss_only"
+      });
+      if (kissRes && Array.isArray(kissRes.translations)) {
+        engine = kissRes.engine || "kiss-translator";
+        const kissMissing = [];
+        missing.forEach((orig, idx) => {
+          if (!saveRecord(orig, kissRes.translations[idx], detectedLang)) {
+            kissMissing.push(orig);
+          }
+        });
+        saveCache();
+        if (!kissMissing.length) {
+          return { ok: true, detectedLang: detectedLang || detectClientLang(missing[0]) || "", map, engine };
+        }
+      }
+    } catch (_kissErr) {
+      // Fall through to built-in translation engines when fallback is allowed.
+    }
+    if (engineMode === "kiss_only") {
+      saveCache();
+      const translatedCount = list.filter((x) => {
+        const s = String(x || "").trim();
+        return s && map[s] && map[s].text;
+      }).length;
+      return {
+        ok: translatedCount > 0,
+        error: translatedCount > 0 ? "" : "简约翻译扩展未响应，请确认已安装并在当前页面开启「简约翻译」",
+        detectedLang: detectedLang || detectClientLang(missing[0]) || "",
+        map,
+        engine: "kiss-translator"
+      };
+    }
+  }
+
+  const llmTargets = missing.filter((orig) => !map[orig]);
+  if (llmConfig && llmTargets.length) {
+    try {
+      const llmInputs = llmTargets.map((orig) => lockedByOrig[orig].masked);
       const llmRes = await translateBatchViaLlm(llmInputs, sl, tl, llmConfig);
       if (llmRes && Array.isArray(llmRes.translations)) {
         detectedLang = llmRes.detectedLang || "";
         engine = llmRes.engine;
         const llmMissing = [];
-        missing.forEach((orig, idx) => {
+        llmTargets.forEach((orig, idx) => {
           if (!saveRecord(orig, llmRes.translations[idx], detectedLang)) llmMissing.push(orig);
         });
         saveCache();
