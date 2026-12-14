@@ -1,5 +1,5 @@
 // ES Module Web Worker running Whisper via @huggingface/transformers@3.8.1 (WebGPU + WASM auto-heal fallback).
-import { pipeline, env } from "https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.8.1";
+import { pipeline, env, Tensor } from "https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.8.1";
 
 env.allowLocalModels = false;
 env.useBrowserCache = true;
@@ -48,6 +48,7 @@ async function loadPipelineWithHost(modelId, hostUrl, preferDevice) {
       try {
         await pipe(new Float32Array(16000), {
           return_timestamps: false,
+          language: "en",
           task: "transcribe",
           condition_on_previous_text: false
         });
@@ -120,7 +121,167 @@ function normalizeLanguage(langRaw) {
   return s.split(/[-_]/)[0];
 }
 
-const HALLUCINATION_RE = /^(?:(\[[^\]]{1,24}\]|\([^)]{1,24}\)|♪+|…+|\.+|-+)|.*(?:amara\.org|subt[ií]tulos?\s+(?:por|de|realizados)|suscr[ií]bete|gracias\s+por\s+ver|subtitles?\s+by|thanks?\s+for\s+watching|thank\s+you\s+for\s+watching|please\s+subscribe|transcribed\s+by|sous-titres|merci\s+d['’]avoir\s+regard[ée]|sottotitoli|untertitel|legendado\s+por|请不吝点赞|订阅频道|谢谢观看|字幕由).*)$/i;
+const HALLUCINATION_RE = /^(?:[\s\-–—•·*]*(?:\[[^\]]{1,90}\]|\([^)]{1,90}\)|（[^）]{1,90}）|\*[^*]{1,60}\*)[\s.!?,。！？]*|[\s\-–—•·*]*(?:speaking\s+in\s+(?:a\s+)?foreign\s+language|speaks?\s+(?:in\s+)?(?:a\s+)?(?:foreign\s+language|spanish|french|portuguese|german|italian|russian|japanese|korean|chinese|mandarin|arabic)|(?:foreign|unknown)\s+language|inaudible|unintelligible|indistinct\s+chatter|(?:dramatic\s+|suspenseful\s+|background\s+|upbeat\s+|soft\s+)?music(?:\s+playing)?|♪+|…+|\.+|-+)[\s.!?,。！？]*|.*(?:amara\.org|subt[ií]tulos?\s+(?:por|de|realizados)|suscr[ií]bete|gracias\s+por\s+ver|subtitles?\s+by|thanks?\s+for\s+watching|thank\s+you\s+for\s+watching|please\s+subscribe|transcribed\s+by|sous-titres|merci\s+d['’]avoir\s+regard[ée]|sottotitoli|untertitel|legendado\s+por|请不吝点赞|订阅频道|谢谢观看|字幕由).*)$/i;
+
+const FOREIGN_LANG_MENTION_MAP = {
+  spanish: "es",
+  french: "fr",
+  portuguese: "pt",
+  german: "de",
+  italian: "it",
+  russian: "ru",
+  japanese: "ja",
+  korean: "ko",
+  chinese: "zh",
+  mandarin: "zh",
+  arabic: "ar"
+};
+
+function detectForeignLangHallucination(rawText) {
+  const txt = cleanText(rawText).trim();
+  if (!txt) return { isHallucination: false, mentionedLang: "" };
+  const body = txt.replace(/^[\s\-–—•·*(\[]+/, "").replace(/[\s)\].!?,。！？]+$/, "");
+  const isForeignHalluc =
+    /^(?:speaking\s+in\s+(?:a\s+)?foreign\s+language|(?:foreign|unknown)\s+language|speaks?\s+(?:in\s+)?(?:a\s+)?(?:foreign\s+language|spanish|french|portuguese|german|italian|russian|japanese|korean|chinese|mandarin|arabic))$/i.test(body);
+  if (!isForeignHalluc) return { isHallucination: false, mentionedLang: "" };
+  const langMatch = body.match(/\b(spanish|french|portuguese|german|italian|russian|japanese|korean|chinese|mandarin|arabic)\b/i);
+  const mentionedLang = langMatch ? (FOREIGN_LANG_MENTION_MAP[langMatch[1].toLowerCase()] || "") : "";
+  return { isHallucination: true, mentionedLang };
+}
+
+function extractActiveVocalWindow(audio, sampleRate = 16000, maxSec = 30) {
+  if (!audio || !audio.length) return audio;
+  const maxSamples = Math.min(audio.length, Math.round(sampleRate * maxSec));
+  if (audio.length <= maxSamples) return audio;
+
+  const frameLen = Math.round(sampleRate * 0.25);
+  const numFrames = Math.floor(audio.length / frameLen);
+  if (numFrames <= 0) return audio.subarray(0, maxSamples);
+
+  const rmsList = new Float32Array(numFrames);
+  let maxRms = 0;
+  for (let f = 0; f < numFrames; f++) {
+    const base = f * frameLen;
+    let sumSq = 0;
+    for (let i = 0; i < frameLen; i++) {
+      const v = audio[base + i];
+      sumSq += v * v;
+    }
+    const rms = Math.sqrt(sumSq / frameLen);
+    rmsList[f] = rms;
+    if (rms > maxRms) maxRms = rms;
+  }
+
+  const threshold = Math.max(0.012, maxRms * 0.22);
+  let firstFrame = 0;
+  for (let f = 0; f < numFrames; f++) {
+    if (rmsList[f] >= threshold) {
+      firstFrame = f;
+      break;
+    }
+  }
+
+  let start = Math.max(0, firstFrame * frameLen - Math.round(sampleRate * 0.4));
+  if (start + maxSamples > audio.length) {
+    start = Math.max(0, audio.length - maxSamples);
+  }
+  return audio.subarray(start, Math.min(audio.length, start + maxSamples));
+}
+
+async function detectSpokenLanguage(pipe, audio, hintLang = "") {
+  const hint = normalizeLanguage(hintLang);
+  try {
+    const genCfg = pipe?.model?.generation_config;
+    const langToId = genCfg?.lang_to_id;
+    if (!genCfg || !genCfg.is_multilingual || !langToId || !pipe?.processor || typeof pipe?.model?.forward !== "function") {
+      return { language: hint || "", prob: 0, candidates: [] };
+    }
+
+    const vocalSlice = extractActiveVocalWindow(audio);
+    const procOut = await pipe.processor(vocalSlice);
+    const inputFeatures = procOut?.input_features;
+    if (!inputFeatures) {
+      return { language: hint || "", prob: 0, candidates: [] };
+    }
+
+    const startId = genCfg.decoder_start_token_id ?? 50258;
+    const decoderInputIds = new Tensor("int64", BigInt64Array.from([BigInt(startId)]), [1, 1]);
+    let fwdOut = null;
+    let rawData = null;
+    try {
+      fwdOut = await pipe.model.forward({
+        input_features: inputFeatures,
+        decoder_input_ids: decoderInputIds
+      });
+      const logitsTensor = fwdOut?.logits;
+      rawData = typeof logitsTensor?.getData === "function"
+        ? await logitsTensor.getData()
+        : logitsTensor?.data;
+    } finally {
+      try { inputFeatures.dispose?.(); } catch (_e) {}
+      try { decoderInputIds.dispose?.(); } catch (_e) {}
+      if (fwdOut && typeof fwdOut === "object") {
+        for (const val of Object.values(fwdOut)) {
+          if (val && typeof val.dispose === "function") {
+            try { val.dispose(); } catch (_e) {}
+          }
+        }
+      }
+    }
+
+    if (!rawData || !rawData.length) {
+      return { language: hint || "", prob: 0, candidates: [] };
+    }
+
+    // If logits shape is [batch, seqLen, vocab], take last position slice of length vocab
+    const vocabSize = pipe?.model?.config?.vocab_size || 51865;
+    const logitsVec = rawData.length > vocabSize ? rawData.subarray(rawData.length - vocabSize) : rawData;
+
+    const entries = [];
+    let maxLogit = -Infinity;
+    for (const [tok, tokenId] of Object.entries(langToId)) {
+      if (typeof tokenId !== "number" || tokenId < 0 || tokenId >= logitsVec.length) continue;
+      const val = Number(logitsVec[tokenId]);
+      if (!Number.isFinite(val)) continue;
+      const code = normalizeLanguage(tok.replace(/^<\||\|>$/g, ""));
+      if (!code) continue;
+      if (val > maxLogit) maxLogit = val;
+      entries.push({ lang: code, logit: val });
+    }
+    if (!entries.length) {
+      return { language: hint || "", prob: 0, candidates: [] };
+    }
+
+    let sumExp = 0;
+    for (const item of entries) {
+      item.exp = Math.exp(item.logit - maxLogit);
+      sumExp += item.exp;
+    }
+    const candidates = entries
+      .map((item) => ({ lang: item.lang, prob: sumExp > 0 ? item.exp / sumExp : 0 }))
+      .sort((a, b) => b.prob - a.prob);
+
+    const top1 = candidates[0];
+    let chosen = top1?.lang || "";
+    let chosenProb = top1?.prob || 0;
+
+    if (hint && top1 && top1.prob < 0.62) {
+      const hintHit = candidates.slice(0, 3).find((c) => c.lang === hint);
+      if (hintHit && hintHit.prob >= 0.12) {
+        chosen = hintHit.lang;
+        chosenProb = hintHit.prob;
+      }
+    }
+
+    return {
+      language: chosen || hint || "",
+      prob: chosenProb,
+      candidates: candidates.slice(0, 5)
+    };
+  } catch (_err) {
+    return { language: hint || "", prob: 0, candidates: [] };
+  }
+}
 
 function splitLongCue(row) {
   const txt = String(row && row.text || "").trim();
@@ -288,43 +449,73 @@ self.addEventListener("message", async (event) => {
   }
 
   if (msg.type === "transcribe") {
-    const { reqId, audio, duration, language, modelId, useMirror } = msg;
+    const { reqId, audio, duration, language, hintLang, modelId, useMirror } = msg;
     try {
       await ensureReady(
         modelId || currentModelId || "onnx-community/whisper-base",
         typeof useMirror === "boolean" ? useMirror : currentMirror,
         "auto"
       );
-      const lang = normalizeLanguage(language);
+      const explicitLang = normalizeLanguage(language);
+      const hintNorm = normalizeLanguage(hintLang);
+      let detectedInfo = { language: explicitLang, prob: 1, candidates: [] };
+      let finalLang = explicitLang;
+      if (!finalLang) {
+        detectedInfo = await detectSpokenLanguage(transcriber, audio, hintNorm);
+        finalLang = detectedInfo.language || hintNorm || "";
+      }
+
       const useChunking = Number(duration || 0) > 28;
-      const opts = {
+      const buildOpts = (langCode) => ({
         return_timestamps: true,
         task: "transcribe",
         condition_on_previous_text: false,
         no_repeat_ngram_size: 3,
         repetition_penalty: 1.1,
         ...(useChunking ? { chunk_length_s: 30, stride_length_s: 5 } : {}),
-        ...(lang ? { language: lang } : {})
+        ...(langCode ? { language: langCode } : {})
+      });
+
+      const runWithFallback = async (inferOpts) => {
+        try {
+          const out = await transcriber(audio, inferOpts);
+          const cleaned = cleanChunks(out, duration || 0);
+          if (currentDevice === "webgpu" && isGarbledOutput(cleaned, duration || 0, out && out.text)) {
+            throw new Error("WebGPU garbled output detected");
+          }
+          return { output: out, items: cleaned };
+        } catch (inferErr) {
+          if (currentDevice === "webgpu") {
+            webgpuForcedOff = true;
+            postProgress({ status: "fallback", file: "检测到 WebGPU 首帧异常，自动切至 WASM 稳定重译" });
+            await ensureReady(currentModelId, currentMirror, "wasm");
+            const out = await transcriber(audio, inferOpts);
+            const cleaned = cleanChunks(out, duration || 0);
+            return { output: out, items: cleaned };
+          }
+          throw inferErr;
+        }
       };
 
       const t0 = performance.now();
-      let output;
-      let items;
-      try {
-        output = await transcriber(audio, opts);
-        items = cleanChunks(output, duration || 0);
-        if (currentDevice === "webgpu" && isGarbledOutput(items, duration || 0, output && output.text)) {
-          throw new Error("WebGPU garbled output detected");
-        }
-      } catch (inferErr) {
-        if (currentDevice === "webgpu") {
-          webgpuForcedOff = true;
-          postProgress({ status: "fallback", file: "检测到 WebGPU 首帧异常，自动切至 WASM 稳定重译" });
-          await ensureReady(currentModelId, currentMirror, "wasm");
-          output = await transcriber(audio, opts);
-          items = cleanChunks(output, duration || 0);
-        } else {
-          throw inferErr;
+      let { output, items } = await runWithFallback(buildOpts(finalLang));
+
+      // Self-heal if auto detection picked "en" and Whisper produced only a Netflix foreign-language hallucination
+      if (!explicitLang && (finalLang === "en" || !finalLang)) {
+        const rawJoined = Array.isArray(output?.chunks) && output.chunks.length
+          ? output.chunks.map((c) => cleanText(c?.text)).filter(Boolean).join(" ")
+          : cleanText(output?.text || "");
+        const foreignHl = detectForeignLangHallucination(rawJoined);
+        if (foreignHl.isHallucination || (!items.length && /foreign\s+language/i.test(rawJoined))) {
+          const candAlt = detectedInfo.candidates.find((c) => c.lang && c.lang !== "en")?.lang || "";
+          const retryLang = foreignHl.mentionedLang || (hintNorm && hintNorm !== "en" ? hintNorm : "") || candAlt;
+          if (retryLang && retryLang !== finalLang) {
+            postProgress({ status: "fallback", file: `检测到外语对白特征，自动切至 ${retryLang} 重试听译` });
+            finalLang = retryLang;
+            const retried = await runWithFallback(buildOpts(retryLang));
+            output = retried.output;
+            items = retried.items;
+          }
         }
       }
 
@@ -334,7 +525,8 @@ self.addEventListener("message", async (event) => {
         reqId,
         items,
         elapsed,
-        device: currentDevice
+        device: currentDevice,
+        language: finalLang
       });
     } catch (err) {
       self.postMessage({

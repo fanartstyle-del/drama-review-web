@@ -357,7 +357,8 @@ function openAsrDb() {
 
 export function buildTranscriptCacheKey(file, asrLang, modelId) {
   if (!file) return "";
-  return `${file.name}|${file.size}|${file.lastModified}|${asrLang || "auto"}|${modelId || "default"}`;
+  const langTag = (!asrLang || asrLang === "auto") ? "auto_v2" : asrLang;
+  return `${file.name}|${file.size}|${file.lastModified}|${langTag}|${modelId || "default"}`;
 }
 
 export async function idbGetTranscript(key) {

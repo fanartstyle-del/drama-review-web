@@ -1,5 +1,5 @@
-import { extractMono16kAudio } from "./audio-extractor.js?v=8.3";
-import { isSuspiciousTranslation, translateOne, translateTexts } from "./translator.js?v=8.3";
+import { extractMono16kAudio } from "./audio-extractor.js?v=8.5";
+import { detectClientLang, isSuspiciousTranslation, translateOne, translateTexts } from "./translator.js?v=8.5";
 import { createUxStudio } from "./ux-studio.js?v=8.3";
 import { isBattleUnlocked, markBattleUnlocked, verifyBattlePass } from "./battle-auth.js?v=8.3";
 import {
@@ -122,7 +122,7 @@ import {
   saveProjectReviews,
   saveProjectScriptEdits,
   saveProjectTrims
-} from "./storage.js?v=8.3";
+} from "./storage.js?v=8.5";
 
 const KEYS = {
   subSource: "drama_web_sub_source_v1",
@@ -262,7 +262,7 @@ let workerJobChain = Promise.resolve();
 
 function getWorker() {
   if (worker) return worker;
-  worker = new Worker(new URL("./whisper-worker.js?v=8.3", import.meta.url), { type: "module" });
+  worker = new Worker(new URL("./whisper-worker.js?v=8.5", import.meta.url), { type: "module" });
   worker.addEventListener("message", (event) => {
     const msg = event.data;
     if (!msg) return;
@@ -329,7 +329,7 @@ function initWhisperModel() {
   });
 }
 
-function enqueueTranscribe(audio, duration, language, isStaleFn = null, overrideMirror = null) {
+function enqueueTranscribe(audio, duration, language, isStaleFn = null, overrideMirror = null, hintLang = "") {
   const task = () => {
     if (isStaleFn && isStaleFn()) {
       return Promise.resolve({ skippedStale: true, items: [], elapsed: 0, device: "" });
@@ -345,6 +345,7 @@ function enqueueTranscribe(audio, duration, language, isStaleFn = null, override
           audio,
           duration,
           language,
+          hintLang,
           modelId: modelSel.value,
           useMirror: typeof overrideMirror === "boolean" ? overrideMirror : mirrorEl.checked
         },
@@ -355,6 +356,84 @@ function enqueueTranscribe(audio, duration, language, isStaleFn = null, override
   const chained = workerJobChain.then(task, task);
   workerJobChain = chained.catch(() => {});
   return chained;
+}
+
+const ASR_HALLUCINATION_RE = /^(?:[\s\-–—•·*]*(?:\[[^\]]{1,90}\]|\([^)]{1,90}\)|（[^）]{1,90}）|\*[^*]{1,60}\*)[\s.!?,。！？]*|[\s\-–—•·*]*(?:speaking\s+in\s+(?:a\s+)?foreign\s+language|(?:foreign|unknown)\s+language|speaks?\s+(?:in\s+)?(?:a\s+)?(?:foreign\s+language|spanish|french|portuguese|german|italian|russian|japanese|korean|chinese|mandarin|arabic)|inaudible|unintelligible|indistinct\s+chatter|(?:用)?外语发言|说外语)[\s.!?,。！？]*)$/i;
+
+function isHallucinatedAsrText(text) {
+  const t = String(text || "").trim();
+  if (!t) return false;
+  if (ASR_HALLUCINATION_RE.test(t)) return true;
+  if (/speaking\s+in\s+(?:a\s+)?foreign\s+language|用外语发言/i.test(t)) return true;
+  return false;
+}
+
+function hasPoisonedHallucinationItems(items) {
+  if (!Array.isArray(items) || !items.length) return false;
+  return items.every((it) => isHallucinatedAsrText(it && it.text));
+}
+
+function inferDramaHintLang(seg) {
+  const scriptLines = [];
+  if (seg && Array.isArray(seg.dialogues)) {
+    for (const d of seg.dialogues) {
+      if (d && d.es && String(d.es).trim().length >= 4) scriptLines.push(String(d.es).trim());
+    }
+  }
+  if (scriptLines.length < 24 && Array.isArray(DATA)) {
+    outer: for (const ep of DATA) {
+      for (const s of (ep && ep.segments) || []) {
+        for (const d of (s && s.dialogues) || []) {
+          if (d && d.es && String(d.es).trim().length >= 4) {
+            scriptLines.push(String(d.es).trim());
+            if (scriptLines.length >= 24) break outer;
+          }
+        }
+      }
+    }
+  }
+
+  const votes = {};
+  let foreignSamples = 0;
+  for (const line of scriptLines) {
+    const guess = detectClientLang(line);
+    if (!guess || guess === "zh") continue;
+    foreignSamples++;
+    votes[guess] = (votes[guess] || 0) + 1;
+  }
+  const strongLangs = ["es", "fr", "pt", "ja", "ko", "ru", "th", "ar"];
+  let bestStrong = "";
+  let bestStrongCnt = 0;
+  for (const code of strongLangs) {
+    const cnt = votes[code] || 0;
+    if (cnt > bestStrongCnt) {
+      bestStrongCnt = cnt;
+      bestStrong = code;
+    }
+  }
+  if (bestStrong && bestStrongCnt >= 2 && bestStrongCnt / Math.max(1, foreignSamples) >= 0.2) {
+    return bestStrong;
+  }
+  if (!bestStrongCnt && (votes.en || 0) >= 3) {
+    return "en";
+  }
+
+  const cacheVotes = {};
+  for (const k of Object.keys(liveCache)) {
+    const e = liveCache[k];
+    if (!e || e.status !== "done" || !e.lang || !Array.isArray(e.items) || !e.items.length) continue;
+    if (hasPoisonedHallucinationItems(e.items)) continue;
+    cacheVotes[e.lang] = (cacheVotes[e.lang] || 0) + 1;
+  }
+  let topCacheLang = "";
+  let topCacheCnt = 0;
+  for (const [code, cnt] of Object.entries(cacheVotes)) {
+    if (cnt > topCacheCnt) {
+      topCacheCnt = cnt;
+      topCacheLang = code;
+    }
+  }
+  return topCacheCnt >= 2 ? topCacheLang : "";
 }
 
 // ===== Helpers =====
@@ -686,8 +765,10 @@ async function runLiveTranscribe(seg, { force = false, prefetch = false } = {}) 
     if (!force && idbKey) {
       const cachedIdb = await idbGetTranscript(idbKey);
       if (isStale()) return;
-      if (cachedIdb && Array.isArray(cachedIdb.items)) {
-        entry.items = cachedIdb.items.map((it) => ({ ...it, trMap: it.trMap ? { ...it.trMap } : {} }));
+      if (cachedIdb && Array.isArray(cachedIdb.items) && !hasPoisonedHallucinationItems(cachedIdb.items)) {
+        entry.items = cachedIdb.items
+          .filter((it) => it && !isHallucinatedAsrText(it.text))
+          .map((it) => ({ ...it, trMap: it.trMap ? { ...it.trMap } : {} }));
         entry.elapsed = cachedIdb.elapsed || 0;
         entry.device = cachedIdb.device || "cache";
         entry.lang = cachedIdb.lang || "";
@@ -702,7 +783,7 @@ async function runLiveTranscribe(seg, { force = false, prefetch = false } = {}) 
           if (subSourceSel.value !== "ext_raw" && entry.items.length && trStats.translatedCount < entry.items.length) {
             transStatusEl.textContent = `⚠️ 缓存已载入 ${entry.items.length} 句，翻译完成 ${trStats.translatedCount}/${entry.items.length} 句（点击重听或 🌐 重试）`;
           } else {
-            transStatusEl.textContent = `⚡ 秒出永久缓存（${entry.items.length}句 · 本地 IndexedDB）`;
+            transStatusEl.textContent = `⚡ 秒出永久缓存（${entry.items.length}句${entry.lang ? ` · 语种 ${entry.lang}` : ""} · 本地 IndexedDB）`;
           }
           renderDialogues();
           updateActiveDialogue();
@@ -796,7 +877,9 @@ async function runLiveTranscribe(seg, { force = false, prefetch = false } = {}) 
           }
           return;
         }
-        entry.items = (localRes.cues || []).map((it) => ({ ...it, trMap: {} }));
+        entry.items = (localRes.cues || [])
+          .filter((it) => it && !isHallucinatedAsrText(it.text))
+          .map((it) => ({ ...it, trMap: {} }));
         entry.elapsed = Number(((localRes.elapsedMs || 0) / 1000).toFixed(2));
         entry.device = "local-ct2";
         if (localRes.language) entry.lang = localRes.language;
@@ -832,24 +915,28 @@ async function runLiveTranscribe(seg, { force = false, prefetch = false } = {}) 
       }
 
       let res;
+      const hintLang = reqLang === "auto" ? inferDramaHintLang(seg) : "";
       const audioBackupForRetry = !mirrorEl.checked ? new Float32Array(extracted.audio) : null;
       try {
-        res = await enqueueTranscribe(extracted.audio, extracted.duration, reqLang, isStale);
+        res = await enqueueTranscribe(extracted.audio, extracted.duration, reqLang, isStale, null, hintLang);
       } catch (workerErr) {
         if (!isStale() && audioBackupForRetry && !mirrorEl.checked) {
           if (isCur()) {
             transStatusEl.textContent = `🌐 主通道受阻，自动切换国内镜像重试 Whisper 识别...`;
           }
-          res = await enqueueTranscribe(audioBackupForRetry, extracted.duration, reqLang, isStale, true);
+          res = await enqueueTranscribe(audioBackupForRetry, extracted.duration, reqLang, isStale, true, hintLang);
         } else {
           throw workerErr;
         }
       }
       if (isStale() || (res && res.skippedStale)) return;
 
-      entry.items = (res.items || []).map((it) => ({ ...it, trMap: {} }));
+      entry.items = (res.items || [])
+        .filter((it) => it && !isHallucinatedAsrText(it.text))
+        .map((it) => ({ ...it, trMap: {} }));
       entry.elapsed = res.elapsed || 0;
       entry.device = res.device || "";
+      if (res.language) entry.lang = res.language;
       entry.status = "done";
     }
 
@@ -905,7 +992,7 @@ async function runLiveTranscribe(seg, { force = false, prefetch = false } = {}) 
       if (subSourceSel.value !== "ext_raw" && entry.items.length && trStats.translatedCount < entry.items.length) {
         transStatusEl.textContent = `⚠️ 已识别 ${entry.items.length} 句，翻译仅成功 ${trStats.translatedCount}/${entry.items.length} 句（可点「🎧 重听」或 🌐 重试）`;
       } else {
-        transStatusEl.textContent = `✅ 听译完成（${entry.items.length}句 · ${entry.elapsed}s · ${devLbl}）`;
+        transStatusEl.textContent = `✅ 听译完成（${entry.items.length}句 · ${entry.elapsed}s · ${devLbl}${entry.lang ? ` · 语种 ${entry.lang}` : ""}）`;
       }
       renderDialogues();
       updateActiveDialogue();
