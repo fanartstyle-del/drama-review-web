@@ -1218,6 +1218,11 @@ function mountTetris(container, ctx) {
 
   const sideCol = document.createElement("div");
   sideCol.className = "tetris-side";
+  const pauseBtn = document.createElement("button");
+  pauseBtn.type = "button";
+  pauseBtn.className = "tetris-pause-btn";
+  pauseBtn.textContent = "⏸ 暂停 (P)";
+
   const nextLabel = document.createElement("div");
   nextLabel.className = "tetris-box-title";
   nextLabel.textContent = "下一个方块";
@@ -1242,7 +1247,7 @@ function mountTetris(container, ctx) {
   oppCanvas.height = 200;
   oppCanvas.className = "battle-canvas";
 
-  sideCol.append(nextLabel, nextCanvas, holdLabel, holdCanvas, oppLabel, oppCanvas);
+  sideCol.append(pauseBtn, nextLabel, nextCanvas, holdLabel, holdCanvas, oppLabel, oppCanvas);
   wrap.append(mainCanvas, sideCol);
   container.innerHTML = "";
   container.appendChild(wrap);
@@ -1262,11 +1267,39 @@ function mountTetris(container, ctx) {
   let score = 0;
   let lines = 0;
   let over = false;
+  let userPaused = false;
   let dropMs = 700;
   let dropAcc = 0;
   let lastTs = 0;
   let rafId = 0;
   let oppBoard = null;
+
+  const isEffectivePaused = () => userPaused || !!ctx.isPaused?.();
+
+  function setPaused(flag, silent = false) {
+    const nextPaused = Boolean(flag) && !over;
+    if (nextPaused === userPaused) return;
+    userPaused = nextPaused;
+    pauseBtn.textContent = userPaused ? "▶ 继续 (P)" : "⏸ 暂停 (P)";
+    pauseBtn.classList.toggle("is-paused", userPaused);
+    mainCanvas.classList.toggle("tetris-canvas-paused", userPaused);
+    if (!userPaused) lastTs = 0;
+    if (!silent) {
+      ctx.sfx.play("click");
+      if (!over) {
+        ctx.setStatus(
+          userPaused
+            ? `⏸ 已暂停 · 分数：${score} · 消行：${lines}`
+            : `分数：${score} · 消行：${lines}`
+        );
+      }
+    }
+  }
+
+  function togglePause() {
+    if (over || ctx.isPaused?.()) return;
+    setPaused(!userPaused);
+  }
 
   function refillBag() {
     const arr = [1, 2, 3, 4, 5, 6, 7];
@@ -1291,6 +1324,8 @@ function mountTetris(container, ctx) {
     holdUsed = false;
     if (collides(cur.m, cur.x, cur.y)) {
       over = true;
+      setPaused(false, true);
+      pauseBtn.disabled = true;
       ctx.sfx.play("lose");
       ctx.setStatus(`方块到顶 · 最终分 ${score}`);
       ctx.reportPkState?.({ score, over: true }, true);
@@ -1438,9 +1473,9 @@ function mountTetris(container, ctx) {
 
   function render(ts) {
     if (!lastTs) lastTs = ts;
-    const dt = ts - lastTs;
+    const dt = Math.min(ts - lastTs, 100);
     lastTs = ts;
-    if (!over && !ctx.isPaused?.()) {
+    if (!over && !isEffectivePaused()) {
       dropAcc += dt;
       if (dropAcc >= dropMs) {
         dropAcc = 0;
@@ -1503,6 +1538,16 @@ function mountTetris(container, ctx) {
       g.font = "14px sans-serif";
       g.fillStyle = "#38bdf8";
       g.fillText(`得分 ${score} · 消行 ${lines}`, mainCanvas.width / 2, mainCanvas.height / 2 + 18);
+    } else if (userPaused) {
+      g.fillStyle = "rgba(5, 8, 15, 0.78)";
+      g.fillRect(0, 0, mainCanvas.width, mainCanvas.height);
+      g.fillStyle = "#fff";
+      g.font = "bold 24px sans-serif";
+      g.textAlign = "center";
+      g.fillText("已暂停", mainCanvas.width / 2, mainCanvas.height / 2 - 12);
+      g.font = "13px sans-serif";
+      g.fillStyle = "#38bdf8";
+      g.fillText("按 P / Esc 或点击此处继续", mainCanvas.width / 2, mainCanvas.height / 2 + 18);
     }
 
     drawMini(ng, nextType);
@@ -1518,19 +1563,29 @@ function mountTetris(container, ctx) {
     score = 0;
     lines = 0;
     over = false;
+    setPaused(false, true);
+    pauseBtn.disabled = false;
     dropMs = 700;
     dropAcc = 0;
+    lastTs = 0;
     holdType = 0;
     holdUsed = false;
     oppBoard = null;
     nextType = pullType();
     spawnPiece();
-    ctx.setHint("← → 移动 · ↑/W 旋转 · ↓ 加速 · Space 硬降 · C 暂存方块（联机消 2+ 行送对手垃圾行）");
+    ctx.setHint("← → 移动 · ↑/W 旋转 · ↓ 加速 · Space 硬降 · C 暂存 · P/Esc 暂停");
     ctx.setStatus("分数：0 · 消行：0");
   }
 
   const onKey = (e) => {
-    if (ctx.isPaused?.()) return;
+    const tag = (e.target?.tagName || "").toUpperCase();
+    if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+    if (!ctx.isPaused?.() && !over && (e.key === "p" || e.key === "P" || e.key === "Escape")) {
+      e.preventDefault();
+      togglePause();
+      return;
+    }
+    if (isEffectivePaused()) return;
     if (["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", " "].includes(e.key)) e.preventDefault();
     if (over) return;
     if (e.key === "ArrowLeft" || e.key === "a" || e.key === "A") { if (!collides(cur.m, cur.x - 1, cur.y)) cur.x--; }
@@ -1541,6 +1596,23 @@ function mountTetris(container, ctx) {
     else if (e.key === "c" || e.key === "C" || e.key === "Shift") holdPiece();
   };
 
+  const onPauseBtnClick = () => {
+    togglePause();
+    pauseBtn.blur();
+  };
+  const onCanvasClick = () => {
+    if (userPaused && !over && !ctx.isPaused?.()) setPaused(false);
+  };
+  const onVisibilityChange = () => {
+    if (document.hidden && !ctx.isMultiplayer() && !over && !userPaused) {
+      setPaused(true, true);
+      ctx.setStatus(`⏸ 已自动暂停 · 分数：${score} · 消行：${lines}`);
+    }
+  };
+
+  pauseBtn.addEventListener("click", onPauseBtnClick);
+  mainCanvas.addEventListener("click", onCanvasClick);
+  document.addEventListener("visibilitychange", onVisibilityChange);
   window.addEventListener("keydown", onKey);
   resetGame();
   rafId = requestAnimationFrame(render);
@@ -1559,6 +1631,9 @@ function mountTetris(container, ctx) {
     },
     destroy() {
       cancelAnimationFrame(rafId);
+      pauseBtn.removeEventListener("click", onPauseBtnClick);
+      mainCanvas.removeEventListener("click", onCanvasClick);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
       window.removeEventListener("keydown", onKey);
     }
   };

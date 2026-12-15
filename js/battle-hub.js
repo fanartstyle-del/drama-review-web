@@ -6,7 +6,7 @@ import {
 } from "./battle-auth.js?v=8.9";
 import { sfx } from "./battle-sfx.js?v=8.9";
 import { createBattleNet } from "./battle-net.js?v=12.1";
-import { SOLO_GAMES } from "./games-solo.js?v=11.1";
+import { SOLO_GAMES } from "./games-solo.js?v=12.3";
 import { MP_GAMES } from "./games-mp.js?v=12.2";
 import { GAMES_3D } from "./games-3d.js?v=8.9";
 import { GAMES_PIXEL } from "./games-pixel.js?v=8.9";
