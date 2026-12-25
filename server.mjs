@@ -386,6 +386,7 @@ setInterval(() => {
 }, 15000).unref();
 
 const BATTLE_MEMBERS_FILE = path.join(__dirname, "data", "battle-members.json");
+const BATTLE_LEADERBOARD_FILE = path.join(__dirname, "data", "tetris-leaderboard.json");
 
 function loadServerMembers() {
   try {
@@ -402,6 +403,53 @@ function saveServerMembers(map) {
     fs.mkdirSync(path.dirname(BATTLE_MEMBERS_FILE), { recursive: true });
     fs.writeFileSync(BATTLE_MEMBERS_FILE, JSON.stringify(map, null, 2), "utf-8");
   } catch (_e) {}
+}
+
+function loadLeaderboardData() {
+  try {
+    if (!fs.existsSync(BATTLE_LEADERBOARD_FILE)) return {};
+    const parsed = JSON.parse(fs.readFileSync(BATTLE_LEADERBOARD_FILE, "utf-8"));
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {};
+  } catch (_e) {
+    return {};
+  }
+}
+
+function saveLeaderboardData(map) {
+  try {
+    fs.mkdirSync(path.dirname(BATTLE_LEADERBOARD_FILE), { recursive: true });
+    fs.writeFileSync(BATTLE_LEADERBOARD_FILE, JSON.stringify(map, null, 2), "utf-8");
+  } catch (_e) {}
+}
+
+function buildLocalLeaderboardSnapshot(allMap, gameId, playerId = "", limit = 20) {
+  const gameBucket = (allMap && allMap[gameId] && typeof allMap[gameId] === "object") ? allMap[gameId] : {};
+  const sorted = Object.values(gameBucket)
+    .filter((r) => r && typeof r.score === "number")
+    .sort((a, b) => (b.score - a.score) || ((a.updatedAt || 0) - (b.updatedAt || 0)));
+  const safeLimit = Math.max(1, Math.min(50, limit || 20));
+  const entries = sorted.slice(0, safeLimit).map((r, idx) => ({
+    rank: idx + 1,
+    playerId: r.playerId,
+    nick: r.nick,
+    avatar: r.avatar,
+    score: r.score,
+    lines: r.lines || 0,
+    gamesPlayed: r.gamesPlayed || 1,
+    updatedAt: r.updatedAt || 0
+  }));
+  const myIdx = playerId ? sorted.findIndex((r) => r.playerId === playerId) : -1;
+  const me = myIdx >= 0 ? {
+    rank: myIdx + 1,
+    playerId: sorted[myIdx].playerId,
+    nick: sorted[myIdx].nick,
+    avatar: sorted[myIdx].avatar,
+    score: sorted[myIdx].score,
+    lines: sorted[myIdx].lines || 0,
+    gamesPlayed: sorted[myIdx].gamesPlayed || 1,
+    updatedAt: sorted[myIdx].updatedAt || 0
+  } : null;
+  return { gameId, source: "site-server", totalPlayers: sorted.length, entries, me };
 }
 
 const server = http.createServer(async (req, res) => {
@@ -464,6 +512,56 @@ const server = http.createServer(async (req, res) => {
       return;
     }
     try {
+      if (req.method === "GET" && urlObj.pathname === "/api/battle/leaderboard") {
+        const gameId = String(urlObj.searchParams.get("gameId") || "tetris").trim().toLowerCase();
+        if (gameId !== "tetris") {
+          sendJson(res, 400, { ok: false, error: "不支持的游戏排行榜" });
+          return;
+        }
+        const playerId = String(urlObj.searchParams.get("playerId") || "").trim();
+        const limit = parseInt(urlObj.searchParams.get("limit") || "20", 10) || 20;
+        const snap = buildLocalLeaderboardSnapshot(loadLeaderboardData(), gameId, playerId, limit);
+        sendJson(res, 200, { ok: true, ...snap });
+        return;
+      }
+
+      if (req.method === "POST" && urlObj.pathname === "/api/battle/leaderboard") {
+        const body = await readJsonBody(req);
+        if (String(body.siteSig || "") !== BATTLE_SITE_SIG) {
+          sendJson(res, 403, { ok: false, error: "无效的站点签名" });
+          return;
+        }
+        const gameId = String(body.gameId || "tetris").trim().toLowerCase();
+        const playerId = String(body.playerId || "").trim();
+        if (gameId !== "tetris" || !/^[A-Za-z0-9_-]{4,48}$/.test(playerId)) {
+          sendJson(res, 400, { ok: false, error: "无效的玩家或游戏标识" });
+          return;
+        }
+        const score = Math.floor(Number(body.score));
+        const lines = Math.max(0, Math.min(100000, Math.floor(Number(body.lines) || 0)));
+        if (!Number.isFinite(score) || score < 0 || score > 10000000) {
+          sendJson(res, 400, { ok: false, error: "分数超出有效范围" });
+          return;
+        }
+        const all = loadLeaderboardData();
+        if (!all[gameId] || typeof all[gameId] !== "object") all[gameId] = {};
+        const prev = all[gameId][playerId];
+        const isNewRecord = !prev || score > Number(prev.score || 0);
+        all[gameId][playerId] = {
+          playerId,
+          nick: sanitizeNick(body.nick, "战士"),
+          avatar: sanitizeAvatar(body.avatar),
+          score: isNewRecord ? score : prev.score,
+          lines: isNewRecord ? lines : Math.max(prev.lines || 0, lines),
+          gamesPlayed: (prev?.gamesPlayed || 0) + 1,
+          updatedAt: isNewRecord ? Date.now() : (prev.updatedAt || Date.now())
+        };
+        saveLeaderboardData(all);
+        const snap = buildLocalLeaderboardSnapshot(all, gameId, playerId, 20);
+        sendJson(res, 200, { ok: true, isNewRecord, ...snap });
+        return;
+      }
+
       if (req.method === "GET" && urlObj.pathname === "/api/battle/members") {
         sendJson(res, 200, { ok: true, members: loadServerMembers() });
         return;

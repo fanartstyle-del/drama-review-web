@@ -67,9 +67,32 @@ export const sfx = {
         tone(780, 0.11, "triangle", 0.09, 0.05);
         break;
       case "clear":
+      case "tetris_clear_1":
         tone(523, 0.08, "square", 0.06);
         tone(659, 0.08, "square", 0.06, 0.06);
         tone(784, 0.13, "square", 0.07, 0.12);
+        break;
+      case "tetris_clear_2":
+        tone(587, 0.07, "triangle", 0.08);
+        tone(740, 0.08, "triangle", 0.08, 0.05);
+        tone(880, 0.1, "triangle", 0.09, 0.1);
+        tone(1174, 0.14, "sine", 0.08, 0.15);
+        break;
+      case "tetris_clear_3":
+        tone(659, 0.07, "triangle", 0.09);
+        tone(830, 0.08, "triangle", 0.09, 0.05);
+        tone(987, 0.1, "triangle", 0.1, 0.1);
+        tone(1318, 0.16, "sine", 0.09, 0.15);
+        break;
+      case "tetris_clear_4":
+        [523, 659, 784, 1046, 1318].forEach((f, idx) => tone(f, 0.14, "triangle", 0.1, idx * 0.055));
+        break;
+      case "tetris_drop":
+        tone(180, 0.06, "triangle", 0.1);
+        tone(120, 0.09, "sine", 0.09, 0.02);
+        break;
+      case "tetris_tap":
+        tone(740, 0.035, "sine", 0.045);
         break;
       case "hit":
         tone(220, 0.06, "sawtooth", 0.07);

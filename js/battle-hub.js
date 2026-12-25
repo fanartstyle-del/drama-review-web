@@ -4,9 +4,9 @@ import {
   markBattleUnlocked,
   verifyBattlePass
 } from "./battle-auth.js?v=8.9";
-import { sfx } from "./battle-sfx.js?v=8.9";
+import { sfx } from "./battle-sfx.js?v=12.4";
 import { createBattleNet } from "./battle-net.js?v=12.1";
-import { SOLO_GAMES } from "./games-solo.js?v=12.3";
+import { SOLO_GAMES } from "./games-solo.js?v=12.4";
 import { MP_GAMES } from "./games-mp.js?v=12.2";
 import { GAMES_3D } from "./games-3d.js?v=8.9";
 import { GAMES_PIXEL } from "./games-pixel.js?v=8.9";
@@ -80,7 +80,7 @@ const GAMES_CATALOG = [
   { id: "g2048", name: "2048 经典滑动", icon: "🔢", cats: ["solo", "puzzle"], mp: false, maxPlayers: 2, desc: "滑动方块加倍合成 2048，支持手势触屏与单步撤销。" },
   { id: "minesweeper", name: "经典扫雷 加强版", icon: "💣", cats: ["solo", "puzzle"], mp: false, maxPlayers: 2, keywords: "pro minesweeper", desc: "初/中/高级棋盘切换，首击安全区+插旗模式+快捷扫周围。" },
   { id: "flappy", name: "像素飞鸟冲刺", icon: "🐦", cats: ["solo", "mp"], mp: true, maxPlayers: 2, desc: "极简霓虹飞鸟穿管挑战，支持虚拟局域网玩家同场计分对决！" },
-  { id: "tetris", name: "俄罗斯方块对战", icon: "🧱", cats: ["solo", "mp", "puzzle"], mp: true, maxPlayers: 2, keywords: "tetris", desc: "经典七块轮转 + 暂存(C) + 阴影落点，联机消 2 行以上直接给对手送垃圾行！" },
+  { id: "tetris", name: "俄罗斯方块对战", icon: "🧱", cats: ["solo", "mp", "puzzle"], mp: true, maxPlayers: 2, keywords: "tetris", desc: "原版方块 + 消除/连击/得分动效 + 双击空格速降 + 服务器排行榜，联机消 2 行以上直接送垃圾行！" },
   { id: "snake", name: "贪吃蛇大作战", icon: "🐍", cats: ["mp"], mp: true, maxPlayers: 2, desc: "吃黄金果加速冲刺，可离线对抗智能电脑蛇，或联机双蛇抢食对决！" },
   { id: "gomoku", name: "五子棋对决", icon: "⚫", cats: ["mp", "puzzle"], mp: true, maxPlayers: 2, desc: "15×15 经典木纹棋盘，内置攻防评分智能AI，也可跨网双人联机对弈。" },
   { id: "pong", name: "霓虹光速弹球", icon: "🏓", cats: ["mp"], mp: true, maxPlayers: 2, desc: "三档智能守门 + 实时双拍光速对轰，7 分定胜负！" },
@@ -583,6 +583,7 @@ async function openGame(gameId) {
       const r = net?.getRoom();
       return getMyRoleIndex(r);
     },
+    getProfile: () => loadPlayerProfile(),
     isPaused: () => isMatchPaused(),
     reportPkState,
     onScore: (score, key = gameId) => {

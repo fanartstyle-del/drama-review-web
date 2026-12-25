@@ -378,6 +378,7 @@ input:focus, select:focus, textarea:focus {
 
 /* Tetris */
 .tetris-layout { display: flex; gap: 16px; align-items: flex-start; flex-wrap: wrap; justify-content: center; }
+.tetris-board-col { display: flex; flex-direction: column; align-items: center; gap: 6px; position: relative; }
 .tetris-side { display: flex; flex-direction: column; gap: 8px; align-items: center; }
 .tetris-box-title { font-size: 11.5px; color: var(--muted); }
 .tetris-pause-btn {
@@ -404,6 +405,165 @@ input:focus, select:focus, textarea:focus {
 }
 .tetris-pause-btn:disabled { opacity: 0.45; cursor: not-allowed; }
 .tetris-canvas-paused { cursor: pointer; }
+.tetris-hud-card {
+  width: 104px;
+  background: #0b1120;
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  border-radius: 10px;
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  text-align: center;
+}
+.tetris-hud-row { display: flex; flex-direction: column; gap: 1px; }
+.tetris-hud-lbl { font-size: 10.5px; color: var(--muted); }
+.tetris-hud-val {
+  font-size: 16px;
+  font-weight: 800;
+  color: #f8fafc;
+  font-variant-numeric: tabular-nums;
+  transition: transform 0.14s ease, color 0.14s ease;
+}
+.tetris-hud-val.pop {
+  transform: scale(1.16);
+  color: #38bdf8;
+}
+.tetris-hud-gain {
+  min-height: 16px;
+  font-size: 11px;
+  font-weight: 700;
+  color: #4ade80;
+  opacity: 0;
+  transform: translateY(3px);
+  transition: opacity 0.18s ease, transform 0.18s ease;
+}
+.tetris-hud-gain.show { opacity: 1; transform: translateY(0); }
+.tetris-combo-tag {
+  font-size: 11px;
+  font-weight: 700;
+  padding: 2px 6px;
+  border-radius: 999px;
+  background: rgba(251, 191, 36, 0.16);
+  border: 1px solid rgba(251, 191, 36, 0.48);
+  color: #fde68a;
+}
+
+.tetris-rank-card {
+  width: 248px;
+  max-width: 100%;
+  background: rgba(11, 17, 32, 0.92);
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  border-radius: 12px;
+  padding: 10px 11px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.tetris-rank-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+.tetris-rank-title { font-size: 13px; font-weight: 700; color: #f8fafc; }
+.tetris-rank-tools { display: flex; align-items: center; gap: 5px; }
+.tetris-rank-src {
+  font-size: 10.5px;
+  padding: 2px 6px;
+  border-radius: 999px;
+  background: rgba(56, 189, 248, 0.14);
+  border: 1px solid rgba(56, 189, 248, 0.32);
+  color: #7dd3fc;
+}
+.tetris-rank-refresh {
+  padding: 2px 7px;
+  border-radius: 7px;
+  border: 1px solid rgba(148, 163, 184, 0.26);
+  background: rgba(30, 41, 59, 0.72);
+  color: #cbd5e1;
+  font-size: 11px;
+  cursor: pointer;
+}
+.tetris-rank-refresh:hover { border-color: rgba(56, 189, 248, 0.55); color: #fff; }
+.tetris-rank-me-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 11.5px;
+  padding: 5px 8px;
+  border-radius: 8px;
+  background: rgba(30, 41, 59, 0.55);
+  color: #cbd5e1;
+}
+.tetris-rank-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 360px;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+.tetris-rank-empty {
+  font-size: 12px;
+  color: var(--muted);
+  text-align: center;
+  padding: 18px 8px;
+}
+.tetris-rank-row {
+  display: grid;
+  grid-template-columns: 28px 1fr auto;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 7px;
+  border-radius: 8px;
+  background: rgba(15, 23, 42, 0.65);
+  border: 1px solid transparent;
+  font-size: 12px;
+}
+.tetris-rank-row.is-me {
+  background: rgba(56, 189, 248, 0.14);
+  border-color: rgba(56, 189, 248, 0.48);
+}
+.tetris-rank-pos { font-weight: 800; text-align: center; color: #94a3b8; }
+.tetris-rank-row.top1 .tetris-rank-pos { color: #facc15; }
+.tetris-rank-row.top2 .tetris-rank-pos { color: #e2e8f0; }
+.tetris-rank-row.top3 .tetris-rank-pos { color: #fb923c; }
+.tetris-rank-user {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  color: #e2e8f0;
+}
+.tetris-rank-nick {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+}
+.tetris-rank-me-tag {
+  font-size: 10px;
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: rgba(56, 189, 248, 0.25);
+  color: #7dd3fc;
+  flex-shrink: 0;
+}
+.tetris-rank-nums {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  line-height: 1.15;
+}
+.tetris-rank-score { font-weight: 800; color: #f8fafc; font-variant-numeric: tabular-nums; }
+.tetris-rank-lines { font-size: 10px; color: var(--muted); }
+.tetris-rank-foot {
+  font-size: 10.5px;
+  color: var(--muted);
+  line-height: 1.4;
+}
 
 /* Connect Four */
 .c4-board {

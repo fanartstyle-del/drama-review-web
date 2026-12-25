@@ -1193,10 +1193,90 @@ function mountFlappy(container, ctx) {
 }
 
 // ===== 5. 俄罗斯方块对战 (Tetris Battle) =====
+const TETRIS_SITE_SIG = "drama-battle-v1";
+const TETRIS_CLOUD_API_BASE = "https://drama-battle-cloud.guangzhizhitianguangzhi.workers.dev";
+const TETRIS_CLOUD_OVERRIDE_KEY = "drama_battle_cloud_api_v119";
+const TETRIS_UID_KEY = "drama_battle_tetris_uid_v1";
+const TETRIS_LB_CACHE_KEY = "drama_battle_tetris_lb_cache_v1";
+const TETRIS_MQTT_LB_TOPIC = "drama_battle_vlan_v5/1eihtlr0mv7/leaderboard/tetris";
+
+function getTetrisCloudBase() {
+  try {
+    const custom = String(localStorage.getItem(TETRIS_CLOUD_OVERRIDE_KEY) || "").trim().replace(/\/+$/, "");
+    if (/^https?:\/\/[A-Za-z0-9.-]+(?::\d+)?(?:\/.*)?$/.test(custom)) return custom;
+  } catch (_e) {}
+  return TETRIS_CLOUD_API_BASE;
+}
+
+function getStableTetrisPlayerId() {
+  try {
+    const saved = String(localStorage.getItem(TETRIS_UID_KEY) || "").trim();
+    if (/^[A-Za-z0-9_-]{4,48}$/.test(saved)) return saved;
+    const next = `TR_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8).toUpperCase()}`;
+    localStorage.setItem(TETRIS_UID_KEY, next);
+    return next;
+  } catch (_e) {
+    return `TR_${Math.random().toString(36).slice(2, 10).toUpperCase()}`;
+  }
+}
+
+function readCachedLeaderboard() {
+  try {
+    const raw = localStorage.getItem(TETRIS_LB_CACHE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch (_e) {
+    return [];
+  }
+}
+
+function writeCachedLeaderboard(entries) {
+  try {
+    if (Array.isArray(entries)) {
+      localStorage.setItem(TETRIS_LB_CACHE_KEY, JSON.stringify(entries.slice(0, 20)));
+    }
+  } catch (_e) {}
+}
+
+function mergeLeaderboardEntry(list, item) {
+  const map = new Map();
+  for (const r of (Array.isArray(list) ? list : [])) {
+    if (!r || !r.playerId) continue;
+    map.set(r.playerId, {
+      playerId: String(r.playerId),
+      nick: String(r.nick || "战士").slice(0, 18),
+      avatar: String(r.avatar || "⚡").slice(0, 6),
+      score: Math.max(0, Math.floor(Number(r.score) || 0)),
+      lines: Math.max(0, Math.floor(Number(r.lines) || 0)),
+      updatedAt: Number(r.updatedAt) || 0
+    });
+  }
+  if (item && item.playerId) {
+    const prev = map.get(item.playerId);
+    const nextScore = Math.max(0, Math.floor(Number(item.score) || 0));
+    const isNew = !prev || nextScore > prev.score;
+    map.set(item.playerId, {
+      playerId: String(item.playerId),
+      nick: String(item.nick || prev?.nick || "战士").slice(0, 18),
+      avatar: String(item.avatar || prev?.avatar || "⚡").slice(0, 6),
+      score: isNew ? nextScore : prev.score,
+      lines: isNew ? Math.max(0, Math.floor(Number(item.lines) || 0)) : Math.max(prev?.lines || 0, Math.floor(Number(item.lines) || 0)),
+      updatedAt: isNew ? Date.now() : (prev?.updatedAt || Date.now())
+    });
+  }
+  return Array.from(map.values())
+    .sort((a, b) => (b.score - a.score) || (a.updatedAt - b.updatedAt))
+    .slice(0, 20)
+    .map((r, idx) => ({ ...r, rank: idx + 1 }));
+}
+
 function mountTetris(container, ctx) {
   const COLS = 10;
   const ROWS = 20;
   const BLOCK = 26;
+  const DOUBLE_SPACE_MS = 320;
+  // 保持原版方块形状与色彩资产不变
   const SHAPES = [
     null,
     [[1, 1, 1, 1]],
@@ -1211,10 +1291,14 @@ function mountTetris(container, ctx) {
 
   const wrap = document.createElement("div");
   wrap.className = "tetris-layout";
+
+  const boardCol = document.createElement("div");
+  boardCol.className = "tetris-board-col";
   const mainCanvas = document.createElement("canvas");
   mainCanvas.width = COLS * BLOCK;
   mainCanvas.height = ROWS * BLOCK;
   mainCanvas.className = "battle-canvas";
+  boardCol.appendChild(mainCanvas);
 
   const sideCol = document.createElement("div");
   sideCol.className = "tetris-side";
@@ -1222,6 +1306,33 @@ function mountTetris(container, ctx) {
   pauseBtn.type = "button";
   pauseBtn.className = "tetris-pause-btn";
   pauseBtn.textContent = "⏸ 暂停 (P)";
+
+  const hudCard = document.createElement("div");
+  hudCard.className = "tetris-hud-card";
+  const scoreValEl = document.createElement("div");
+  scoreValEl.className = "tetris-hud-val";
+  scoreValEl.textContent = "0";
+  const gainEl = document.createElement("div");
+  gainEl.className = "tetris-hud-gain";
+  const linesValEl = document.createElement("div");
+  linesValEl.className = "tetris-hud-val";
+  linesValEl.textContent = "0";
+  const comboTagEl = document.createElement("div");
+  comboTagEl.className = "tetris-combo-tag";
+  comboTagEl.hidden = true;
+  const sRow = document.createElement("div");
+  sRow.className = "tetris-hud-row";
+  const sLbl = document.createElement("div");
+  sLbl.className = "tetris-hud-lbl";
+  sLbl.textContent = "当前得分";
+  sRow.append(sLbl, scoreValEl, gainEl);
+  const lRow = document.createElement("div");
+  lRow.className = "tetris-hud-row";
+  const lLbl = document.createElement("div");
+  lLbl.className = "tetris-hud-lbl";
+  lLbl.textContent = "累计消行";
+  lRow.append(lLbl, linesValEl);
+  hudCard.append(sRow, lRow, comboTagEl);
 
   const nextLabel = document.createElement("div");
   nextLabel.className = "tetris-box-title";
@@ -1244,11 +1355,48 @@ function mountTetris(container, ctx) {
   oppLabel.textContent = "联机对手";
   const oppCanvas = document.createElement("canvas");
   oppCanvas.width = 100;
-  oppCanvas.height = 200;
+  oppCanvas.height = 170;
   oppCanvas.className = "battle-canvas";
 
-  sideCol.append(pauseBtn, nextLabel, nextCanvas, holdLabel, holdCanvas, oppLabel, oppCanvas);
-  wrap.append(mainCanvas, sideCol);
+  sideCol.append(pauseBtn, hudCard, nextLabel, nextCanvas, holdLabel, holdCanvas, oppLabel, oppCanvas);
+
+  // Server Leaderboard Card
+  const rankCard = document.createElement("div");
+  rankCard.className = "tetris-rank-card";
+  const rankHead = document.createElement("div");
+  rankHead.className = "tetris-rank-head";
+  const rankTitle = document.createElement("span");
+  rankTitle.className = "tetris-rank-title";
+  rankTitle.textContent = "🏆 服务器排行榜";
+  const rankTools = document.createElement("div");
+  rankTools.className = "tetris-rank-tools";
+  const rankSrcEl = document.createElement("span");
+  rankSrcEl.className = "tetris-rank-src";
+  rankSrcEl.textContent = "同步中";
+  const rankRefreshBtn = document.createElement("button");
+  rankRefreshBtn.type = "button";
+  rankRefreshBtn.className = "tetris-rank-refresh";
+  rankRefreshBtn.textContent = "🔄";
+  rankRefreshBtn.title = "刷新服务器排行榜";
+  rankTools.append(rankSrcEl, rankRefreshBtn);
+  rankHead.append(rankTitle, rankTools);
+
+  const rankMeBar = document.createElement("div");
+  rankMeBar.className = "tetris-rank-me-bar";
+  const rankMeBestEl = document.createElement("span");
+  rankMeBestEl.textContent = "我的纪录：0";
+  const rankMePosEl = document.createElement("span");
+  rankMePosEl.textContent = "排名：未上榜";
+  rankMeBar.append(rankMeBestEl, rankMePosEl);
+
+  const rankListEl = document.createElement("div");
+  rankListEl.className = "tetris-rank-list";
+  const rankFootEl = document.createElement("div");
+  rankFootEl.className = "tetris-rank-foot";
+  rankFootEl.textContent = "对局结束或破纪录自动上传服务器榜（可在右上 ⚙️ 修改玩家代号）";
+
+  rankCard.append(rankHead, rankMeBar, rankListEl, rankFootEl);
+  wrap.append(boardCol, sideCol, rankCard);
   container.innerHTML = "";
   container.appendChild(wrap);
 
@@ -1266,6 +1414,8 @@ function mountTetris(container, ctx) {
   let holdUsed = false;
   let score = 0;
   let lines = 0;
+  let combo = 0;
+  let lastClearWasTetris = false;
   let over = false;
   let userPaused = false;
   let dropMs = 700;
@@ -1273,6 +1423,258 @@ function mountTetris(container, ctx) {
   let lastTs = 0;
   let rafId = 0;
   let oppBoard = null;
+  let destroyed = false;
+
+  // Double-Space state
+  let lastSpaceTapAt = 0;
+  let spaceHintUntil = 0;
+
+  // Visual feedback state
+  let clearFlashes = [];
+  let particles = [];
+  let dropBeams = [];
+  let scorePopups = [];
+  let shakeUntil = 0;
+  let shakeMag = 0;
+  let boardFlashColor = "";
+  let boardFlashUntil = 0;
+  let hudPopTimer = null;
+  let hudGainTimer = null;
+
+  // Leaderboard client state
+  const myPlayerId = getStableTetrisPlayerId();
+  let leaderboardEntries = readCachedLeaderboard();
+  let leaderboardMe = null;
+  let leaderboardTotal = leaderboardEntries.length;
+  let leaderboardSource = "local";
+  let lastServerBest = 0;
+  let lastServerSubmitAt = 0;
+  let prefersLocalServer = null; // null = unknown, true = use /api/battle/leaderboard, false = use cloud D1
+
+  function currentPlayerIdentity() {
+    const prof = ctx.getProfile?.() || ctx.net?.getMe?.() || {};
+    return {
+      playerId: myPlayerId,
+      nick: String(prof.nick || "战士").trim().slice(0, 18) || "战士",
+      avatar: String(prof.avatar || "⚡").trim().slice(0, 6) || "⚡"
+    };
+  }
+
+  function renderLeaderboard() {
+    if (destroyed) return;
+    const srcLabels = {
+      "cloud-d1": "☁️ 云端服",
+      "site-server": "🖥️ 本机服",
+      "vlan-mqtt": "🌐 局域网",
+      "local": "💾 本地"
+    };
+    rankSrcEl.textContent = srcLabels[leaderboardSource] || "☁️ 服务器";
+    const myEntry = leaderboardMe || leaderboardEntries.find((e) => e.playerId === myPlayerId) || null;
+    if (myEntry) {
+      lastServerBest = Math.max(lastServerBest, Number(myEntry.score) || 0);
+      rankMeBestEl.textContent = `我的纪录：${myEntry.score}`;
+      rankMePosEl.textContent = `第 ${myEntry.rank} 名 / ${Math.max(leaderboardTotal, leaderboardEntries.length)} 人`;
+    } else {
+      rankMeBestEl.textContent = `我的纪录：${lastServerBest}`;
+      rankMePosEl.textContent = `共 ${Math.max(leaderboardTotal, leaderboardEntries.length)} 位玩家`;
+    }
+
+    rankListEl.innerHTML = "";
+    if (!leaderboardEntries.length) {
+      const empty = document.createElement("div");
+      empty.className = "tetris-rank-empty";
+      empty.textContent = "暂无服务器成绩，完成一局即可抢占榜首！";
+      rankListEl.appendChild(empty);
+      return;
+    }
+
+    for (const item of leaderboardEntries) {
+      const row = document.createElement("div");
+      const rk = Number(item.rank) || 0;
+      row.className = "tetris-rank-row"
+        + (rk === 1 ? " top1" : rk === 2 ? " top2" : rk === 3 ? " top3" : "")
+        + (item.playerId === myPlayerId ? " is-me" : "");
+
+      const posEl = document.createElement("span");
+      posEl.className = "tetris-rank-pos";
+      posEl.textContent = rk === 1 ? "🥇" : rk === 2 ? "🥈" : rk === 3 ? "🥉" : `#${rk}`;
+
+      const userEl = document.createElement("div");
+      userEl.className = "tetris-rank-user";
+      const avEl = document.createElement("span");
+      avEl.textContent = item.avatar || "⚡";
+      const nickEl = document.createElement("span");
+      nickEl.className = "tetris-rank-nick";
+      nickEl.textContent = item.nick || "战士";
+      userEl.append(avEl, nickEl);
+      if (item.playerId === myPlayerId) {
+        const meTag = document.createElement("span");
+        meTag.className = "tetris-rank-me-tag";
+        meTag.textContent = "我";
+        userEl.appendChild(meTag);
+      }
+
+      const numsEl = document.createElement("div");
+      numsEl.className = "tetris-rank-nums";
+      const scEl = document.createElement("span");
+      scEl.className = "tetris-rank-score";
+      scEl.textContent = String(item.score || 0);
+      const lnEl = document.createElement("span");
+      lnEl.className = "tetris-rank-lines";
+      lnEl.textContent = `${item.lines || 0} 行`;
+      numsEl.append(scEl, lnEl);
+
+      row.append(posEl, userEl, numsEl);
+      rankListEl.appendChild(row);
+    }
+  }
+
+  async function requestServerLeaderboard(method, payload = null) {
+    const canTrySameOrigin = typeof location !== "undefined"
+      && (location.protocol === "http:" || location.protocol === "https:")
+      && !String(location.hostname || "").endsWith(".github.io");
+
+    const doFetch = async (url, timeoutMs = 4500) => {
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+      try {
+        const res = await fetch(url, {
+          method,
+          headers: method === "POST" ? { "Content-Type": "application/json" } : undefined,
+          body: method === "POST" ? JSON.stringify(payload) : undefined,
+          signal: ctrl.signal
+        });
+        const data = await res.json().catch(() => null);
+        if (!res.ok || !data || !data.ok) throw new Error(data?.error || `HTTP ${res.status}`);
+        return data;
+      } finally {
+        clearTimeout(timer);
+      }
+    };
+
+    if (canTrySameOrigin && prefersLocalServer !== false) {
+      try {
+        const localUrl = method === "GET"
+          ? `/api/battle/leaderboard?gameId=tetris&playerId=${encodeURIComponent(myPlayerId)}&limit=20`
+          : "/api/battle/leaderboard";
+        const data = await doFetch(localUrl, 2200);
+        prefersLocalServer = true;
+        return data;
+      } catch (_e) {
+        if (prefersLocalServer === null) prefersLocalServer = false;
+      }
+    }
+
+    const cloudBase = getTetrisCloudBase();
+    const cloudUrl = method === "GET"
+      ? `${cloudBase}/api/leaderboard?gameId=tetris&playerId=${encodeURIComponent(myPlayerId)}&limit=20`
+      : `${cloudBase}/api/leaderboard`;
+    return await doFetch(cloudUrl, 5500);
+  }
+
+  async function fetchLeaderboard() {
+    try {
+      const data = await requestServerLeaderboard("GET");
+      if (destroyed) return;
+      leaderboardEntries = Array.isArray(data.entries) ? data.entries : [];
+      leaderboardMe = data.me || null;
+      leaderboardTotal = Number(data.totalPlayers) || leaderboardEntries.length;
+      leaderboardSource = data.source || "cloud-d1";
+      writeCachedLeaderboard(leaderboardEntries);
+      renderLeaderboard();
+    } catch (_err) {
+      if (destroyed) return;
+      if (leaderboardSource === "cloud-d1" || leaderboardSource === "site-server") return;
+      leaderboardEntries = readCachedLeaderboard();
+      renderLeaderboard();
+    }
+  }
+
+  async function submitServerScore(curScore, curLines, { notifyNewRecord = false } = {}) {
+    if (destroyed || curScore <= 0) return;
+    lastServerSubmitAt = Date.now();
+    const ident = currentPlayerIdentity();
+    const optimistic = mergeLeaderboardEntry(leaderboardEntries, {
+      ...ident,
+      score: curScore,
+      lines: curLines
+    });
+    leaderboardEntries = optimistic;
+    writeCachedLeaderboard(optimistic);
+    if (curScore > lastServerBest) lastServerBest = curScore;
+    renderLeaderboard();
+
+    try {
+      const data = await requestServerLeaderboard("POST", {
+        siteSig: TETRIS_SITE_SIG,
+        gameId: "tetris",
+        playerId: ident.playerId,
+        nick: ident.nick,
+        avatar: ident.avatar,
+        score: curScore,
+        lines: curLines
+      });
+      if (destroyed) return;
+      leaderboardEntries = Array.isArray(data.entries) ? data.entries : leaderboardEntries;
+      leaderboardMe = data.me || null;
+      leaderboardTotal = Number(data.totalPlayers) || leaderboardEntries.length;
+      leaderboardSource = data.source || "cloud-d1";
+      writeCachedLeaderboard(leaderboardEntries);
+      renderLeaderboard();
+      if (notifyNewRecord && data.isNewRecord && data.me?.rank) {
+        rankFootEl.textContent = `🏆 新纪录已上传服务器榜：第 ${data.me.rank} 名！`;
+      }
+    } catch (_err) {
+      if (destroyed) return;
+      if (ctx.net?.getMode?.() === "vlan" && ctx.net?.publishTopic) {
+        ctx.net.publishTopic(TETRIS_MQTT_LB_TOPIC, {
+          sig: TETRIS_SITE_SIG,
+          entries: leaderboardEntries
+        }, true);
+        leaderboardSource = "vlan-mqtt";
+      } else if (leaderboardSource !== "cloud-d1" && leaderboardSource !== "site-server") {
+        leaderboardSource = "local";
+      }
+      renderLeaderboard();
+    }
+  }
+
+  const unsubLbTopic = ctx.net?.onRawTopic?.((topic, payload) => {
+    if (destroyed || topic !== TETRIS_MQTT_LB_TOPIC || !payload || !Array.isArray(payload.entries)) return;
+    if (leaderboardSource === "cloud-d1" || leaderboardSource === "site-server") return;
+    let merged = leaderboardEntries;
+    for (const item of payload.entries) merged = mergeLeaderboardEntry(merged, item);
+    leaderboardEntries = merged;
+    leaderboardTotal = merged.length;
+    leaderboardSource = "vlan-mqtt";
+    writeCachedLeaderboard(merged);
+    renderLeaderboard();
+  }) || null;
+  ctx.net?.subscribeTopics?.([TETRIS_MQTT_LB_TOPIC]);
+
+  function triggerScoreHud(gain = 0, cleared = 0, curCombo = 0) {
+    scoreValEl.textContent = String(score);
+    linesValEl.textContent = String(lines);
+    if (curCombo >= 2) {
+      comboTagEl.hidden = false;
+      comboTagEl.textContent = `🔥 连击 ×${curCombo}`;
+    } else {
+      comboTagEl.hidden = true;
+    }
+    if (gain > 0) {
+      scoreValEl.classList.remove("pop");
+      void scoreValEl.offsetWidth;
+      scoreValEl.classList.add("pop");
+      clearTimeout(hudPopTimer);
+      hudPopTimer = setTimeout(() => scoreValEl.classList.remove("pop"), 170);
+
+      gainEl.textContent = cleared >= 4 ? `+${gain} TETRIS!` : `+${gain}`;
+      gainEl.style.color = cleared >= 4 ? "#facc15" : cleared >= 2 ? "#38bdf8" : "#4ade80";
+      gainEl.classList.add("show");
+      clearTimeout(hudGainTimer);
+      hudGainTimer = setTimeout(() => gainEl.classList.remove("show"), 950);
+    }
+  }
 
   const isEffectivePaused = () => userPaused || !!ctx.isPaused?.();
 
@@ -1280,6 +1682,10 @@ function mountTetris(container, ctx) {
     const nextPaused = Boolean(flag) && !over;
     if (nextPaused === userPaused) return;
     userPaused = nextPaused;
+    if (userPaused) {
+      lastSpaceTapAt = 0;
+      spaceHintUntil = 0;
+    }
     pauseBtn.textContent = userPaused ? "▶ 继续 (P)" : "⏸ 暂停 (P)";
     pauseBtn.classList.toggle("is-paused", userPaused);
     mainCanvas.classList.toggle("tetris-canvas-paused", userPaused);
@@ -1322,6 +1728,8 @@ function mountTetris(container, ctx) {
     const m = SHAPES[type].map((r) => [...r]);
     cur = { m, type, x: Math.floor((COLS - m[0].length) / 2), y: 0 };
     holdUsed = false;
+    lastSpaceTapAt = 0;
+    spaceHintUntil = 0;
     if (collides(cur.m, cur.x, cur.y)) {
       over = true;
       setPaused(false, true);
@@ -1330,6 +1738,7 @@ function mountTetris(container, ctx) {
       ctx.setStatus(`方块到顶 · 最终分 ${score}`);
       ctx.reportPkState?.({ score, over: true }, true);
       if (ctx.isMultiplayer()) ctx.net.sendAction({ type: "tetris_lose", score }, { reliable: true });
+      if (score > 0) submitServerScore(score, lines, { notifyNewRecord: true });
     }
   }
 
@@ -1345,7 +1754,29 @@ function mountTetris(container, ctx) {
     return false;
   }
 
-  function mergePiece() {
+  function spawnClearParticles(rowIdx, rowVals) {
+    for (let c = 0; c < COLS; c++) {
+      const colColor = COLORS[rowVals[c]] || "#38bdf8";
+      const cx = (c + 0.5) * BLOCK;
+      const cy = (rowIdx + 0.5) * BLOCK;
+      for (let k = 0; k < 3; k++) {
+        const angle = -Math.PI * Math.random();
+        const spd = 40 + Math.random() * 130;
+        particles.push({
+          x: cx + (Math.random() - 0.5) * 12,
+          y: cy + (Math.random() - 0.5) * 10,
+          vx: Math.cos(angle) * spd + (Math.random() - 0.5) * 60,
+          vy: Math.sin(angle) * spd - 30,
+          size: 3 + Math.random() * 4,
+          color: colColor,
+          life: 0,
+          maxLife: 0.38 + Math.random() * 0.22
+        });
+      }
+    }
+  }
+
+  function mergePiece({ fromHardDrop = false, dropPts = 0 } = {}) {
     for (let r = 0; r < cur.m.length; r++) {
       for (let c = 0; c < cur.m[r].length; c++) {
         if (cur.m[r][c] && cur.y + r >= 0) {
@@ -1353,29 +1784,83 @@ function mountTetris(container, ctx) {
         }
       }
     }
-    let cleared = 0;
-    for (let r = ROWS - 1; r >= 0; r--) {
+    const clearedRowIndices = [];
+    const clearedSnapshots = [];
+    for (let r = 0; r < ROWS; r++) {
       if (board[r].every((v) => v > 0)) {
-        board.splice(r, 1);
-        board.unshift(new Array(COLS).fill(0));
-        cleared++;
-        r++;
+        clearedRowIndices.push(r);
+        clearedSnapshots.push([...board[r]]);
       }
     }
+    for (let i = clearedRowIndices.length - 1; i >= 0; i--) {
+      board.splice(clearedRowIndices[i], 1);
+      board.unshift(new Array(COLS).fill(0));
+    }
+
+    const cleared = clearedRowIndices.length;
+    const now = performance.now();
     if (cleared > 0) {
-      const pts = [0, 100, 300, 500, 800][cleared] || 800;
-      score += pts;
+      combo += 1;
+      const isTetris = cleared >= 4;
+      const basePts = [0, 100, 300, 500, 800][cleared] || 800;
+      const comboPts = combo > 1 ? (combo - 1) * 50 : 0;
+      const b2bPts = isTetris && lastClearWasTetris ? 400 : 0;
+      const clearGain = basePts + comboPts + b2bPts;
+      lastClearWasTetris = isTetris;
+
+      score += clearGain;
       lines += cleared;
       dropMs = Math.max(150, 700 - lines * 14);
-      ctx.sfx.play("clear");
+
+      const fxColor = isTetris ? "#facc15" : cleared === 3 ? "#c084fc" : cleared === 2 ? "#38bdf8" : "#4ade80";
+      clearFlashes.push({ rows: clearedRowIndices, color: fxColor, startTs: now, duration: 280 });
+      for (let i = 0; i < clearedRowIndices.length; i++) {
+        spawnClearParticles(clearedRowIndices[i], clearedSnapshots[i]);
+      }
+
+      const avgRow = clearedRowIndices.reduce((s, r) => s + r, 0) / cleared;
+      const label = ["", "单消", "双消!", "三连消!!", "TETRIS!!"][cleared] || "TETRIS!!";
+      const subs = [];
+      if (combo > 1) subs.push(`连击 ×${combo} (+${comboPts})`);
+      if (b2bPts > 0) subs.push(`B2B +${b2bPts}`);
+      scorePopups.push({
+        text: `+${clearGain} ${label}`,
+        subtext: subs.join(" · "),
+        x: mainCanvas.width / 2,
+        y: Math.max(46, avgRow * BLOCK),
+        color: fxColor,
+        startTs: now,
+        duration: 980
+      });
+
+      boardFlashColor = fxColor;
+      boardFlashUntil = now + (isTetris ? 420 : 260);
+      if (cleared >= 2) {
+        shakeMag = isTetris ? 5 : cleared === 3 ? 3.5 : 2.2;
+        shakeUntil = now + (isTetris ? 240 : 160);
+      }
+
+      ctx.sfx.play(cleared >= 4 ? "tetris_clear_4" : cleared === 3 ? "tetris_clear_3" : cleared === 2 ? "tetris_clear_2" : "tetris_clear_1");
+      triggerScoreHud(clearGain + dropPts, cleared, combo);
+
       if (ctx.isMultiplayer() && cleared >= 2) {
         ctx.net.sendAction({ type: "tetris_garbage", lines: cleared === 4 ? 4 : cleared - 1 }, { reliable: true });
       }
+      if (score > lastServerBest && Date.now() - lastServerSubmitAt >= 15000) {
+        submitServerScore(score, lines);
+      }
     } else {
-      ctx.sfx.play("drop");
+      combo = 0;
+      ctx.sfx.play(fromHardDrop ? "tetris_drop" : "drop");
+      triggerScoreHud(dropPts, 0, 0);
     }
+
     ctx.onScore(score, "tetris");
-    ctx.setStatus(`分数：${score} · 消行：${lines}`);
+    const statusTags = [`分数：${score}`, `消行：${lines}`];
+    if (combo >= 2) statusTags.push(`🔥连击×${combo}`);
+    if (score > 0 && lastServerBest > 0 && score > lastServerBest) statusTags.push("👑破服务器纪录");
+    ctx.setStatus(statusTags.join(" · "));
+
     if (ctx.isMultiplayer()) ctx.net.sendAction({ type: "tetris_board", board });
     const t = nextType;
     nextType = pullType();
@@ -1424,12 +1909,49 @@ function mountTetris(container, ctx) {
   }
 
   function hardDrop() {
-    if (over) return;
+    if (over || !cur) return;
+    const startY = cur.y;
+    let droppedRows = 0;
     while (!collides(cur.m, cur.x, cur.y + 1)) {
       cur.y++;
-      score += 2;
+      droppedRows++;
     }
-    mergePiece();
+    const dropPts = droppedRows * 2;
+    score += dropPts;
+    const now = performance.now();
+    if (droppedRows > 0) {
+      const activeCols = [];
+      for (let r = 0; r < cur.m.length; r++) {
+        for (let c = 0; c < cur.m[r].length; c++) {
+          if (cur.m[r][c]) activeCols.push(cur.x + c);
+        }
+      }
+      const minC = Math.min(...activeCols);
+      const maxC = Math.max(...activeCols);
+      dropBeams.push({
+        x: minC * BLOCK + 2,
+        w: (maxC - minC + 1) * BLOCK - 4,
+        yFrom: Math.max(0, startY * BLOCK),
+        yTo: (cur.y + cur.m.length) * BLOCK,
+        color: COLORS[cur.type] || "#38bdf8",
+        startTs: now,
+        duration: 210
+      });
+      shakeMag = Math.max(shakeMag, 1.8);
+      shakeUntil = Math.max(shakeUntil, now + 85);
+      if (droppedRows >= 4) {
+        scorePopups.push({
+          text: `+${dropPts}`,
+          subtext: "",
+          x: (minC + (maxC - minC + 1) / 2) * BLOCK,
+          y: Math.max(30, cur.y * BLOCK - 6),
+          color: "#93c5fd",
+          startTs: now,
+          duration: 540
+        });
+      }
+    }
+    mergePiece({ fromHardDrop: true, dropPts });
   }
 
   function drawMini(cg, type) {
@@ -1452,36 +1974,62 @@ function mountTetris(container, ctx) {
 
   function drawOpp() {
     og.fillStyle = "#0b1120";
-    og.fillRect(0, 0, 100, 200);
+    og.fillRect(0, 0, oppCanvas.width, oppCanvas.height);
     if (!oppBoard) {
       og.fillStyle = "#64748b";
       og.font = "11px sans-serif";
       og.textAlign = "center";
-      og.fillText(ctx.isMultiplayer() ? "等待对手同步" : "单人模式", 50, 96);
+      og.fillText(ctx.isMultiplayer() ? "等待对手同步" : "单人模式", oppCanvas.width / 2, oppCanvas.height / 2);
       return;
     }
+    const cellW = oppCanvas.width / COLS;
+    const cellH = oppCanvas.height / ROWS;
     for (let r = 0; r < ROWS; r++) {
       for (let c = 0; c < COLS; c++) {
         const v = oppBoard[r]?.[c] || 0;
         if (v) {
           og.fillStyle = COLORS[v] || "#94a3b8";
-          og.fillRect(c * 10 + 1, r * 10 + 1, 8, 8);
+          og.fillRect(c * cellW + 1, r * cellH + 1, cellW - 2, cellH - 2);
         }
       }
     }
   }
 
   function render(ts) {
+    if (destroyed) return;
     if (!lastTs) lastTs = ts;
     const dt = Math.min(ts - lastTs, 100);
     lastTs = ts;
-    if (!over && !isEffectivePaused()) {
+    const pausedNow = isEffectivePaused();
+
+    if (!over && !pausedNow) {
       dropAcc += dt;
       if (dropAcc >= dropMs) {
         dropAcc = 0;
         if (!collides(cur.m, cur.x, cur.y + 1)) cur.y++;
         else mergePiece();
       }
+      // Step particles only when actively running
+      const dtSec = dt / 1000;
+      for (let i = particles.length - 1; i >= 0; i--) {
+        const pt = particles[i];
+        pt.life += dtSec;
+        if (pt.life >= pt.maxLife) {
+          particles.splice(i, 1);
+          continue;
+        }
+        pt.x += pt.vx * dtSec;
+        pt.y += pt.vy * dtSec;
+        pt.vy += 320 * dtSec;
+      }
+    }
+
+    const now = performance.now();
+    g.save();
+    if (!pausedNow && shakeUntil > now && shakeMag > 0) {
+      const k = (shakeUntil - now) / 240;
+      const mag = shakeMag * Math.min(1, k);
+      g.translate((Math.random() - 0.5) * 2 * mag, (Math.random() - 0.5) * 2 * mag);
     }
 
     g.fillStyle = "#090d16";
@@ -1489,6 +2037,21 @@ function mountTetris(container, ctx) {
     g.strokeStyle = "rgba(148,163,184,0.08)";
     for (let c = 1; c < COLS; c++) { g.beginPath(); g.moveTo(c * BLOCK, 0); g.lineTo(c * BLOCK, ROWS * BLOCK); g.stroke(); }
     for (let r = 1; r < ROWS; r++) { g.beginPath(); g.moveTo(0, r * BLOCK); g.lineTo(COLS * BLOCK, r * BLOCK); g.stroke(); }
+
+    // Hard-drop beams behind blocks
+    for (let i = dropBeams.length - 1; i >= 0; i--) {
+      const bm = dropBeams[i];
+      const p = (now - bm.startTs) / bm.duration;
+      if (p >= 1) { dropBeams.splice(i, 1); continue; }
+      const alpha = Math.max(0, 1 - p) * 0.28;
+      const grad = g.createLinearGradient(0, bm.yFrom, 0, bm.yTo);
+      grad.addColorStop(0, "rgba(255,255,255,0)");
+      grad.addColorStop(1, bm.color);
+      g.globalAlpha = alpha;
+      g.fillStyle = grad;
+      g.fillRect(bm.x, bm.yFrom, bm.w, Math.max(4, bm.yTo - bm.yFrom));
+      g.globalAlpha = 1;
+    }
 
     for (let r = 0; r < ROWS; r++) {
       for (let c = 0; c < COLS; c++) {
@@ -1500,13 +2063,21 @@ function mountTetris(container, ctx) {
       }
     }
 
+    const spaceArmed = !pausedNow && !over && spaceHintUntil > now;
     if (cur && !over) {
       let gy = cur.y;
       while (!collides(cur.m, cur.x, gy + 1)) gy++;
-      g.fillStyle = "rgba(255,255,255,0.14)";
+      g.fillStyle = spaceArmed ? "rgba(56, 189, 248, 0.30)" : "rgba(255,255,255,0.14)";
       for (let r = 0; r < cur.m.length; r++) {
         for (let c = 0; c < cur.m[r].length; c++) {
-          if (cur.m[r][c]) g.fillRect((cur.x + c) * BLOCK + 2, (gy + r) * BLOCK + 2, BLOCK - 4, BLOCK - 4);
+          if (cur.m[r][c]) {
+            g.fillRect((cur.x + c) * BLOCK + 2, (gy + r) * BLOCK + 2, BLOCK - 4, BLOCK - 4);
+            if (spaceArmed) {
+              g.strokeStyle = "#38bdf8";
+              g.lineWidth = 1.5;
+              g.strokeRect((cur.x + c) * BLOCK + 2, (gy + r) * BLOCK + 2, BLOCK - 4, BLOCK - 4);
+            }
+          }
         }
       }
       for (let r = 0; r < cur.m.length; r++) {
@@ -1519,7 +2090,77 @@ function mountTetris(container, ctx) {
       }
     }
 
-    if (garbageAlertUntil > performance.now() && !over) {
+    // Line-clear flash bars
+    for (let i = clearFlashes.length - 1; i >= 0; i--) {
+      const fl = clearFlashes[i];
+      const p = (now - fl.startTs) / fl.duration;
+      if (p >= 1) { clearFlashes.splice(i, 1); continue; }
+      const alpha = (1 - p) * 0.72;
+      for (const r of fl.rows) {
+        g.fillStyle = `rgba(255, 255, 255, ${alpha.toFixed(3)})`;
+        g.fillRect(0, r * BLOCK, mainCanvas.width, BLOCK);
+        g.fillStyle = fl.color;
+        g.globalAlpha = alpha * 0.55;
+        g.fillRect(0, r * BLOCK + 2, mainCanvas.width, BLOCK - 4);
+        g.globalAlpha = 1;
+      }
+    }
+
+    // Line-clear particles
+    for (const pt of particles) {
+      const alpha = Math.max(0, 1 - pt.life / pt.maxLife);
+      g.globalAlpha = alpha;
+      g.fillStyle = pt.color;
+      g.fillRect(pt.x - pt.size / 2, pt.y - pt.size / 2, pt.size, pt.size);
+    }
+    g.globalAlpha = 1;
+
+    // Floating score / clear callouts
+    for (let i = scorePopups.length - 1; i >= 0; i--) {
+      const pop = scorePopups[i];
+      const p = (now - pop.startTs) / pop.duration;
+      if (p >= 1) { scorePopups.splice(i, 1); continue; }
+      const alpha = p < 0.7 ? 1 : Math.max(0, (1 - p) / 0.3);
+      const yy = pop.y - p * 34;
+      g.save();
+      g.globalAlpha = alpha;
+      g.textAlign = "center";
+      g.font = "bold 17px sans-serif";
+      g.lineWidth = 3;
+      g.strokeStyle = "rgba(5, 8, 15, 0.9)";
+      g.strokeText(pop.text, pop.x, yy);
+      g.fillStyle = pop.color || "#38bdf8";
+      g.fillText(pop.text, pop.x, yy);
+      if (pop.subtext) {
+        g.font = "bold 12px sans-serif";
+        g.strokeText(pop.subtext, pop.x, yy + 16);
+        g.fillStyle = "#fde68a";
+        g.fillText(pop.subtext, pop.x, yy + 16);
+      }
+      g.restore();
+    }
+
+    // Board aura border flash
+    if (boardFlashUntil > now && boardFlashColor) {
+      const alpha = Math.min(1, (boardFlashUntil - now) / 280) * 0.85;
+      g.save();
+      g.globalAlpha = alpha;
+      g.strokeStyle = boardFlashColor;
+      g.lineWidth = 4;
+      g.strokeRect(2, 2, mainCanvas.width - 4, mainCanvas.height - 4);
+      g.restore();
+    }
+
+    if (spaceArmed) {
+      g.fillStyle = "rgba(14, 165, 233, 0.88)";
+      g.fillRect(mainCanvas.width / 2 - 74, mainCanvas.height - 28, 148, 22);
+      g.fillStyle = "#fff";
+      g.font = "bold 11.5px sans-serif";
+      g.textAlign = "center";
+      g.fillText("⚡ 再按一次 Space 速降", mainCanvas.width / 2, mainCanvas.height - 13);
+    }
+
+    if (garbageAlertUntil > now && !over) {
       g.fillStyle = "rgba(239, 68, 68, 0.86)";
       g.fillRect(0, 8, mainCanvas.width, 28);
       g.fillStyle = "#fff";
@@ -1527,6 +2168,8 @@ function mountTetris(container, ctx) {
       g.textAlign = "center";
       g.fillText(garbageAlertText, mainCanvas.width / 2, 27);
     }
+
+    g.restore();
 
     if (over) {
       g.fillStyle = "rgba(5, 8, 15, 0.78)";
@@ -1562,7 +2205,17 @@ function mountTetris(container, ctx) {
     bag = [];
     score = 0;
     lines = 0;
+    combo = 0;
+    lastClearWasTetris = false;
     over = false;
+    lastSpaceTapAt = 0;
+    spaceHintUntil = 0;
+    clearFlashes = [];
+    particles = [];
+    dropBeams = [];
+    scorePopups = [];
+    shakeUntil = 0;
+    boardFlashUntil = 0;
     setPaused(false, true);
     pauseBtn.disabled = false;
     dropMs = 700;
@@ -1571,9 +2224,11 @@ function mountTetris(container, ctx) {
     holdType = 0;
     holdUsed = false;
     oppBoard = null;
+    triggerScoreHud(0, 0, 0);
+    gainEl.classList.remove("show");
     nextType = pullType();
     spawnPiece();
-    ctx.setHint("← → 移动 · ↑/W 旋转 · ↓ 加速 · Space 硬降 · C 暂存 · P/Esc 暂停");
+    ctx.setHint("← → 移动 · ↑/W 旋转 · ↓ 加速 · 双击 Space 速降 · C 暂存 · P/Esc 暂停");
     ctx.setStatus("分数：0 · 消行：0");
   }
 
@@ -1586,19 +2241,46 @@ function mountTetris(container, ctx) {
       return;
     }
     if (isEffectivePaused()) return;
-    if (["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", " "].includes(e.key)) e.preventDefault();
+    if (["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", " "].includes(e.key) || e.code === "Space") {
+      e.preventDefault();
+    }
     if (over) return;
     if (e.key === "ArrowLeft" || e.key === "a" || e.key === "A") { if (!collides(cur.m, cur.x - 1, cur.y)) cur.x--; }
     else if (e.key === "ArrowRight" || e.key === "d" || e.key === "D") { if (!collides(cur.m, cur.x + 1, cur.y)) cur.x++; }
-    else if (e.key === "ArrowDown" || e.key === "s" || e.key === "S") { if (!collides(cur.m, cur.x, cur.y + 1)) { cur.y++; score += 1; } }
+    else if (e.key === "ArrowDown" || e.key === "s" || e.key === "S") {
+      if (!collides(cur.m, cur.x, cur.y + 1)) {
+        cur.y++;
+        score += 1;
+        triggerScoreHud(0, 0, combo);
+        ctx.onScore(score, "tetris");
+        ctx.setStatus(`分数：${score} · 消行：${lines}${combo >= 2 ? ` · 🔥连击×${combo}` : ""}`);
+      }
+    }
     else if (e.key === "ArrowUp" || e.key === "w" || e.key === "W") rotatePiece();
-    else if (e.key === " ") hardDrop();
+    else if (e.key === " " || e.code === "Space") {
+      if (e.repeat) return;
+      const now = performance.now();
+      if (lastSpaceTapAt > 0 && (now - lastSpaceTapAt) <= DOUBLE_SPACE_MS) {
+        lastSpaceTapAt = 0;
+        spaceHintUntil = 0;
+        hardDrop();
+      } else {
+        lastSpaceTapAt = now;
+        spaceHintUntil = now + DOUBLE_SPACE_MS;
+        ctx.sfx.play("tetris_tap");
+      }
+    }
     else if (e.key === "c" || e.key === "C" || e.key === "Shift") holdPiece();
   };
 
   const onPauseBtnClick = () => {
     togglePause();
     pauseBtn.blur();
+  };
+  const onRankRefreshClick = () => {
+    rankRefreshBtn.blur();
+    ctx.sfx.play("click");
+    fetchLeaderboard();
   };
   const onCanvasClick = () => {
     if (userPaused && !over && !ctx.isPaused?.()) setPaused(false);
@@ -1611,10 +2293,13 @@ function mountTetris(container, ctx) {
   };
 
   pauseBtn.addEventListener("click", onPauseBtnClick);
+  rankRefreshBtn.addEventListener("click", onRankRefreshClick);
   mainCanvas.addEventListener("click", onCanvasClick);
   document.addEventListener("visibilitychange", onVisibilityChange);
   window.addEventListener("keydown", onKey);
   resetGame();
+  renderLeaderboard();
+  fetchLeaderboard();
   rafId = requestAnimationFrame(render);
 
   return {
@@ -1630,8 +2315,13 @@ function mountTetris(container, ctx) {
       }
     },
     destroy() {
+      destroyed = true;
       cancelAnimationFrame(rafId);
+      clearTimeout(hudPopTimer);
+      clearTimeout(hudGainTimer);
+      if (unsubLbTopic) unsubLbTopic();
       pauseBtn.removeEventListener("click", onPauseBtnClick);
+      rankRefreshBtn.removeEventListener("click", onRankRefreshClick);
       mainCanvas.removeEventListener("click", onCanvasClick);
       document.removeEventListener("visibilitychange", onVisibilityChange);
       window.removeEventListener("keydown", onKey);
