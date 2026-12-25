@@ -448,6 +448,16 @@ const PATTERNS = {
     "...OOOO...", "..OCCCCC..", ".OCBBBBCO.", "O.CBBBBC.O",
     "..OBBBBO..", "...OOOO...", ".OO....OO.", ".BB....BB."
   ],
+  hero2: [
+    "...OOOO...", "..OHHHHO..", "..OHSSHO..", "..OSSESO..",
+    "...OOOO...", "..OCCCCC..", ".OCBBBBCO.", ".OCBBBBCO.",
+    "..OBBBBO..", "...OOOO...", "...OOOO...", "..BB.BB..."
+  ],
+  hero3: [
+    "...OOOO...", "..OHHHHO..", "..OHSSHO..", "..OSSESO..",
+    "...OOOO...", "..OCCCCC..", ".OCBBBBCO.", "O.CBBBBC.O",
+    "..OBBBBO..", "...OOOO...", "..O....OO.", "..B....BB."
+  ],
   bat0: [
     ".W......W.", "WW..OO..WW", "WWWOEEOWWW", ".WWOOOOOW.", "...OOOO...", "...O..O..."
   ],
@@ -495,6 +505,8 @@ function buildSpriteBank() {
     const pal = { O: "#09090b", H: ch.color, S: "#fde68a", E: "#1e293b", C: ch.cape, B: ch.color };
     bank[`hero_${ch.id}_0`] = makeSpriteCanvas(PATTERNS.hero0, 2, pal);
     bank[`hero_${ch.id}_1`] = makeSpriteCanvas(PATTERNS.hero1, 2, pal);
+    bank[`hero_${ch.id}_2`] = makeSpriteCanvas(PATTERNS.hero2, 2, pal);
+    bank[`hero_${ch.id}_3`] = makeSpriteCanvas(PATTERNS.hero3, 2, pal);
     const tc = document.createElement("canvas");
     tc.width = bank[`hero_${ch.id}_0`].width;
     tc.height = bank[`hero_${ch.id}_0`].height;
@@ -545,6 +557,8 @@ const VS_ATLAS = {
   sprites: Object.create(null),
   white: Object.create(null),
   tint: Object.create(null),
+  heroAnim: Object.create(null),
+  fxSheets: Object.create(null),
   tiles: Object.create(null),
   vignettes: Object.create(null),
   waiters: new Set()
@@ -555,6 +569,265 @@ function makeOffscreenCanvas(w, h) {
   c.width = w;
   c.height = h;
   return c;
+}
+
+function drawHeroWeaponAccent(cg, ch, pose) {
+  const raised = pose === "cast" ? -5 : pose === "dash" ? 2 : 0;
+  const fwd = pose === "cast" ? 4 : pose === "dash" ? -2 : 0;
+  const wx = 29 + fwd;
+  const wy = 20 + raised;
+  if (ch.weapon === "whip") {
+    cg.fillStyle = "#7f1d1d";
+    cg.fillRect(wx - 2, wy, 3, 7);
+    cg.fillStyle = "#dc2626";
+    cg.fillRect(wx, wy + 2, 5, 2);
+    cg.fillStyle = "#fda4af";
+    cg.fillRect(wx + 3, wy + (pose === "cast" ? -4 : 4), 2, 4);
+  } else if (ch.weapon === "wand") {
+    cg.fillStyle = "#78350f";
+    cg.fillRect(wx - 1, wy - 2, 2, 10);
+    cg.fillStyle = "#38bdf8";
+    cg.fillRect(wx - 2, wy - 4, 4, 4);
+    cg.fillStyle = "#e0f2fe";
+    cg.fillRect(wx - 1, wy - 3, 2, 2);
+  } else if (ch.weapon === "knife") {
+    cg.fillStyle = "#34d399";
+    cg.fillRect(wx - 1, wy + 1, 7, 2);
+    cg.fillStyle = "#f8fafc";
+    cg.fillRect(wx + 4, wy + 1, 3, 2);
+    cg.fillStyle = "#f59e0b";
+    cg.fillRect(wx - 2, wy, 2, 4);
+  } else if (ch.weapon === "bible") {
+    cg.fillStyle = "#581c87";
+    cg.fillRect(wx - 3, wy - 1, 6, 8);
+    cg.fillStyle = "#fde047";
+    cg.fillRect(wx - 1, wy + 1, 2, 4);
+  } else if (ch.weapon === "axe") {
+    cg.fillStyle = "#78350f";
+    cg.fillRect(wx - 1, wy - 3, 2, 12);
+    cg.fillStyle = "#f97316";
+    cg.fillRect(wx + 1, wy - 4, 5, 6);
+    cg.fillStyle = "#fed7aa";
+    cg.fillRect(wx + 4, wy - 3, 2, 4);
+  } else {
+    cg.fillStyle = "#38bdf8";
+    cg.fillRect(wx - 2, wy, 5, 6);
+    cg.fillStyle = "#e0f2fe";
+    cg.fillRect(wx - 1, wy - 2, 3, 2);
+  }
+}
+
+function bakeHeroPoseFrame(base32, ch, pose, stepIdx = 0) {
+  const S = 40;
+  const c = makeOffscreenCanvas(S, S);
+  const cg = c.getContext("2d");
+  cg.imageSmoothingEnabled = false;
+  const capeSway = pose === "dash" ? -5 : pose === "walk" ? (stepIdx % 2 === 0 ? -3 : -1) : (stepIdx === 1 ? -2 : -1);
+  const bobY = pose === "walk" ? ((stepIdx === 1 || stepIdx === 3) ? -2 : 0) : pose === "idle" ? (stepIdx === 1 ? -1 : 0) : pose === "cast" ? -1 : 1;
+
+  // Dynamic cape pixels behind torso
+  cg.fillStyle = ch.cape || "#1e293b";
+  cg.fillRect(8 + capeSway, 16 + bobY, 10, 14);
+  cg.fillStyle = ch.color || "#38bdf8";
+  cg.fillRect(8 + capeSway, 27 + bobY, 8, 3);
+  if (pose === "dash") {
+    cg.fillStyle = "rgba(255,255,255,0.6)";
+    cg.fillRect(2, 14, 7, 2);
+    cg.fillRect(4, 22, 6, 2);
+  }
+
+  // Base CC0 32x32 sprite centered cleanly in 40x40
+  const ox = pose === "cast" ? 5 : pose === "dash" ? 6 : 4;
+  const oy = 4 + bobY;
+  cg.drawImage(base32, ox, oy, 32, 32);
+
+  // Stride footstep pixels (4-frame walk cycle)
+  if (pose === "walk") {
+    const lOff = stepIdx === 0 ? -2 : stepIdx === 2 ? 2 : 0;
+    const rOff = stepIdx === 0 ? 2 : stepIdx === 2 ? -2 : 0;
+    cg.fillStyle = "#09090b";
+    cg.fillRect(13 + lOff, 34, 4, 3);
+    cg.fillRect(22 + rOff, 34, 4, 3);
+    cg.fillStyle = ch.color || "#cbd5e1";
+    cg.fillRect(14 + lOff, 34, 2, 2);
+    cg.fillRect(23 + rOff, 34, 2, 2);
+  }
+
+  drawHeroWeaponAccent(cg, ch, pose);
+
+  if (pose === "hurt") {
+    cg.globalCompositeOperation = "source-atop";
+    cg.fillStyle = "rgba(239, 68, 68, 0.58)";
+    cg.fillRect(0, 0, S, S);
+  }
+  return c;
+}
+
+function ensureFxSheets() {
+  if (VS_ATLAS.fxSheets.whip_boom) return VS_ATLAS.fxSheets;
+  const buildSheet = (key, sz, drawFn) => {
+    const frames = [];
+    for (let fi = 0; fi < 6; fi++) {
+      const c = makeOffscreenCanvas(sz, sz);
+      const cg = c.getContext("2d");
+      cg.imageSmoothingEnabled = false;
+      drawFn(cg, fi, sz / 2, sz);
+      frames.push(c);
+    }
+    VS_ATLAS.fxSheets[key] = frames;
+  };
+
+  // 1. Antonio Whip Crimson Explosion (6 frames)
+  buildSheet("whip_boom", 56, (cg, fi, mid) => {
+    const r = 7 + fi * 4;
+    cg.globalAlpha = clamp(1 - fi * 0.14, 0.18, 1);
+    cg.strokeStyle = fi <= 1 ? "#fecdd3" : "#991b1b";
+    cg.lineWidth = Math.max(1.5, 4.5 - fi * 0.6);
+    cg.beginPath(); cg.arc(mid, mid, r, 0, Math.PI * 2); cg.stroke();
+    cg.strokeStyle = "#dc2626";
+    cg.lineWidth = 2;
+    for (let k = 0; k < 8; k++) {
+      const a = (Math.PI * 2 * k) / 8 + fi * 0.18;
+      cg.beginPath();
+      cg.moveTo(mid + Math.cos(a) * (r * 0.4), mid + Math.sin(a) * (r * 0.4));
+      cg.lineTo(mid + Math.cos(a) * (r * 1.15), mid + Math.sin(a) * (r * 1.15));
+      cg.stroke();
+    }
+    if (fi < 4) {
+      cg.fillStyle = fi <= 1 ? "#ffe4e6" : "#be123c";
+      cg.fillRect(mid - (5 - fi), mid - (5 - fi), (5 - fi) * 2, (5 - fi) * 2);
+    }
+  });
+
+  // 2. Imelda Arcane Hexagram Nova (6 frames)
+  buildSheet("arcane_nova", 56, (cg, fi, mid) => {
+    const r = 6 + fi * 3.8;
+    cg.globalAlpha = clamp(1 - fi * 0.13, 0.2, 1);
+    cg.save();
+    cg.translate(mid, mid);
+    cg.rotate(fi * 0.35);
+    cg.strokeStyle = fi <= 1 ? "#e0f2fe" : "#38bdf8";
+    cg.lineWidth = 2.2;
+    for (let tri = 0; tri < 2; tri++) {
+      cg.beginPath();
+      for (let k = 0; k < 3; k++) {
+        const a = (Math.PI * 2 * k) / 3 + tri * (Math.PI / 3);
+        if (k === 0) cg.moveTo(Math.cos(a) * r, Math.sin(a) * r);
+        else cg.lineTo(Math.cos(a) * r, Math.sin(a) * r);
+      }
+      cg.closePath();
+      cg.stroke();
+    }
+    cg.fillStyle = "#bae6fd";
+    for (let k = 0; k < 4; k++) {
+      const a = (Math.PI * 0.5) * k + fi * 0.4;
+      cg.fillRect(Math.cos(a) * (r + 3) - 2, Math.sin(a) * (r + 3) - 2, 4, 4);
+    }
+    cg.restore();
+  });
+
+  // 3. Gennaro Emerald Cross Slash (6 frames)
+  buildSheet("shadow_slash", 56, (cg, fi, mid) => {
+    const len = 10 + fi * 3.4;
+    const lw = Math.max(1.5, 5 - fi * 0.65);
+    cg.globalAlpha = clamp(1 - fi * 0.14, 0.18, 1);
+    cg.save();
+    cg.translate(mid, mid);
+    for (const ang of [-0.72, 0.72]) {
+      cg.save();
+      cg.rotate(ang);
+      cg.strokeStyle = fi <= 1 ? "#ecfdf5" : "#10b981";
+      cg.lineWidth = lw;
+      cg.beginPath(); cg.moveTo(-len, 0); cg.lineTo(len, 0); cg.stroke();
+      cg.restore();
+    }
+    cg.fillStyle = "#34d399";
+    for (let k = 0; k < 4; k++) {
+      const a = k * 1.57 + fi * 0.3;
+      cg.fillRect(Math.cos(a) * (6 + fi * 3.5) - 1.5, Math.sin(a) * (6 + fi * 3.5) - 1.5, 3, 3);
+    }
+    cg.restore();
+  });
+
+  // 4. Pasqualina Holy Ward Burst (6 frames)
+  buildSheet("holy_ward", 56, (cg, fi, mid) => {
+    const r = 7 + fi * 3.8;
+    cg.globalAlpha = clamp(1 - fi * 0.13, 0.2, 1);
+    cg.strokeStyle = fi % 2 === 0 ? "#fde047" : "#c084fc";
+    cg.lineWidth = 2.4;
+    cg.beginPath(); cg.arc(mid, mid, r, 0, Math.PI * 2); cg.stroke();
+    cg.strokeStyle = "#f5d0fe";
+    cg.lineWidth = 1.8;
+    cg.beginPath();
+    cg.moveTo(mid - r * 1.1, mid); cg.lineTo(mid + r * 1.1, mid);
+    cg.moveTo(mid, mid - r * 1.1); cg.lineTo(mid, mid + r * 1.1);
+    cg.stroke();
+  });
+
+  // 5. Lama Fiery Axe Cleave (6 frames)
+  buildSheet("flame_cleave", 56, (cg, fi, mid) => {
+    const r = 8 + fi * 3.8;
+    cg.globalAlpha = clamp(1 - fi * 0.14, 0.2, 1);
+    cg.fillStyle = fi <= 2 ? "rgba(251, 146, 60, 0.45)" : "rgba(239, 68, 68, 0.25)";
+    cg.beginPath(); cg.arc(mid, mid, r * 0.85, 0, Math.PI * 2); cg.fill();
+    cg.strokeStyle = fi <= 1 ? "#fef08a" : "#f97316";
+    cg.lineWidth = Math.max(1.5, 4 - fi * 0.45);
+    cg.beginPath(); cg.arc(mid, mid, r, -1.1 + fi * 0.35, 1.3 + fi * 0.35); cg.stroke();
+    cg.beginPath(); cg.arc(mid, mid, r, 2.0 + fi * 0.35, 4.4 + fi * 0.35); cg.stroke();
+  });
+
+  // 6. Clerici Aqua Geyser Splash (6 frames)
+  buildSheet("aqua_geyser", 56, (cg, fi, mid) => {
+    const r = 6 + fi * 4;
+    cg.globalAlpha = clamp(1 - fi * 0.13, 0.2, 1);
+    cg.strokeStyle = "#60a5fa";
+    cg.lineWidth = 2.2;
+    cg.beginPath(); cg.ellipse(mid, mid + 6, r, r * 0.52, 0, 0, Math.PI * 2); cg.stroke();
+    const colH = Math.max(4, 24 - fi * 3);
+    cg.fillStyle = fi <= 2 ? "#e0f2fe" : "#38bdf8";
+    cg.fillRect(mid - Math.max(2, 6 - fi), mid + 6 - colH, Math.max(4, 12 - fi * 2), colH);
+    for (let d = 0; d < 6; d++) {
+      const da = (Math.PI * 2 * d) / 6 + fi * 0.2;
+      cg.fillStyle = "#bae6fd";
+      cg.fillRect(mid + Math.cos(da) * (r * 0.75) - 1.5, mid + Math.sin(da) * (r * 0.38) - fi * 2, 3, 3);
+    }
+  });
+
+  // 7. Elite Boss Abyssal Portal Entrance (6 frames)
+  buildSheet("elite_portal", 64, (cg, fi, mid, sz) => {
+    const p = fi / 5;
+    cg.globalAlpha = 0.88;
+    const beamW = Math.max(6, 26 - fi * 2);
+    const grad = cg.createLinearGradient(mid, 0, mid, sz);
+    grad.addColorStop(0, "rgba(244, 63, 94, 0)");
+    grad.addColorStop(0.5, "rgba(244, 63, 94, 0.65)");
+    grad.addColorStop(1, "rgba(251, 191, 36, 0.85)");
+    cg.fillStyle = grad;
+    cg.fillRect(mid - beamW / 2, 0, beamW, sz - 6);
+    cg.strokeStyle = fi % 2 === 0 ? "#fde047" : "#f43f5e";
+    cg.lineWidth = 2.4;
+    cg.beginPath(); cg.ellipse(mid, sz - 12, 14 + p * 14, 7 + p * 7, 0, 0, Math.PI * 2); cg.stroke();
+    cg.strokeStyle = "#fda4af";
+    cg.lineWidth = 1.6;
+    cg.beginPath();
+    cg.moveTo(mid - (12 + p * 10), sz - 12); cg.lineTo(mid + (12 + p * 10), sz - 12);
+    cg.stroke();
+  });
+
+  return VS_ATLAS.fxSheets;
+}
+
+function drawFxSheetFrame(ctx2d, sheetKey, prog, sx, sy, drawSize, ang = 0) {
+  const frames = VS_ATLAS.fxSheets[sheetKey];
+  if (!frames || frames.length === 0) return false;
+  const idx = clamp(Math.floor(prog * frames.length), 0, frames.length - 1);
+  const img = frames[idx];
+  ctx2d.save();
+  ctx2d.translate(sx, sy);
+  if (ang) ctx2d.rotate(ang);
+  ctx2d.drawImage(img, -drawSize / 2, -drawSize / 2, drawSize, drawSize);
+  ctx2d.restore();
+  return true;
 }
 
 function bakeAtlasAssets(meta, img) {
@@ -587,8 +860,19 @@ function bakeAtlasAssets(meta, img) {
       tg.fillStyle = tCol;
       tg.fillRect(0, 0, f.w, f.h);
       VS_ATLAS.tint[key] = tc;
+      const ch = CHARACTERS[chId];
+      if (ch) {
+        VS_ATLAS.heroAnim[chId] = {
+          idle: [bakeHeroPoseFrame(c, ch, "idle", 0), bakeHeroPoseFrame(c, ch, "idle", 1)],
+          walk: [0, 1, 2, 3].map((wi) => bakeHeroPoseFrame(c, ch, "walk", wi)),
+          cast: bakeHeroPoseFrame(c, ch, "cast", 0),
+          dash: bakeHeroPoseFrame(c, ch, "dash", 0),
+          hurt: bakeHeroPoseFrame(c, ch, "hurt", 0)
+        };
+      }
     }
   }
+  ensureFxSheets();
 
   const bakeTile = (key, tint) => {
     const src = VS_ATLAS.sprites[key];
@@ -920,6 +1204,7 @@ function midiHz(m) {
 // ===== Main Game Mount =====
 function mountVampireVs(container, ctx) {
   const sprites = buildSpriteBank();
+  ensureFxSheets();
   let destroyed = false;
   let meta = loadMeta();
   let chosenCharId = "antonio";
@@ -982,6 +1267,10 @@ function mountVampireVs(container, ctx) {
   coopBanner.className = "vs-coop-banner";
   coopBanner.hidden = true;
 
+  const eliteIntroEl = document.createElement("div");
+  eliteIntroEl.className = "vs-elite-intro";
+  eliteIntroEl.hidden = true;
+
   const modalLayer = document.createElement("div");
   modalLayer.className = "vs-modal-layer";
 
@@ -989,7 +1278,7 @@ function mountVampireVs(container, ctx) {
   stickHint.className = "vs-stick-ring";
   stickHint.hidden = true;
 
-  wrap.append(canvas, hudTop, waveBannerEl, coopBanner, stickHint, modalLayer);
+  wrap.append(canvas, hudTop, waveBannerEl, coopBanner, eliteIntroEl, stickHint, modalLayer);
   container.appendChild(wrap);
 
   const g = canvas.getContext("2d");
@@ -1047,6 +1336,7 @@ function mountVampireVs(container, ctx) {
   let hitSlowTimer = 0;
   let lastComboStage = 0;
   let dashSkillCount = 0;
+  let eliteIntroTimer = 0;
   const GRID_CELL = 84;
   const enemyGrid = new Map();
   const gridBucketPool = [];
@@ -1219,6 +1509,8 @@ function mountVampireVs(container, ctx) {
       lamaStacks: 0,
       overhealCd: 0,
       mainAwakened: false,
+      castAnim: 0,
+      animTick: 0,
       damageDone: d,
       cooldowns: { whip: 0.35, wand: 0.45, knife: 0.3, garlic: 0.2, lightning: 0.9, axe: 0.6, cross: 0.7, water: 0.5, firewand: 0.8 },
       whipStep: 0
@@ -1452,6 +1744,8 @@ function mountVampireVs(container, ctx) {
     comboTimer = 0;
     bannerTimer = 0;
     waveBannerEl.hidden = true;
+    eliteIntroTimer = 0;
+    eliteIntroEl.hidden = true;
     bossBarEl.hidden = true;
     activeLevelState = null;
     clearChestTimers();
@@ -2850,16 +3144,26 @@ function mountVampireVs(container, ctx) {
       blinkCd: 4.8, strafeSign: rng() < 0.5 ? 1 : -1,
       dashChainLeft: 0, pendingSecondRing: 0, pendingRingCol: trait.col,
       flash: 0, hitSquash: 0, kbx: 0, kby: 0,
-      spawnAnim: 1.35, burstDmg: 0, burstShield: 0,
+      spawnAnim: 1.65, entranceBurstDone: false, burstDmg: 0, burstShield: 0,
       skillCd: 2.1, usedSkill1: false, skillCycle: 0,
       windup: 0, windupType: "", windupTarget: null,
       dashTimer: 0, dashVx: 0, dashVy: 0,
       enraged: false, rageEmberCd: 0
     });
-    bossTelegraphs.push({ kind: "summon_pillar", x: ex, y: ey, r: def.r + 46, col: trait.col, life: 0.65, maxLife: 0.65 });
+    bossTelegraphs.push({ kind: "elite_portal", x: ex, y: ey, r: def.r + 54, col: trait.col, life: 1.65, maxLife: 1.65 });
+    eliteIntroEl.innerHTML = `
+      <span class="vs-elite-intro-ico">${atlasIconHtml(`enemy_${typeIdx}`, "💀", 26)}</span>
+      <div class="vs-elite-intro-meta">
+        <span class="vs-elite-intro-tag">💀 深渊破界 · 精英首领降临</span>
+        <span class="vs-elite-intro-name">${escHtml(def.name)}${def.title ? ` · ${escHtml(def.title)}` : ""}</span>
+        <span class="vs-elite-intro-trait">${trait.icon} ${escHtml(trait.name)}（${escHtml(trait.tag)}）</span>
+      </div>
+    `;
+    eliteIntroEl.hidden = false;
+    eliteIntroTimer = 2.6;
     showWaveBanner(`💀⚠️【精英Boss降临】${def.name} · ${trait.icon}${trait.name}（${trait.tag}）！`);
-    playVsTone(110, 0.25, "sawtooth", 0.085, 65, ctx.sfx);
-    playVsTone(165, 0.22, "triangle", 0.075, 85, ctx.sfx, 0.16);
+    playVsTone(110, 0.25, "sawtooth", 0.085, 65, ctx.sfx, 0, "p0");
+    playVsTone(165, 0.22, "triangle", 0.075, 85, ctx.sfx, 0.16, "p0");
     updateHud();
   }
 
@@ -3377,6 +3681,7 @@ function mountVampireVs(container, ctx) {
       if (p.cooldowns.whip <= 0) {
         p.cooldowns.whip = (evo ? 0.95 : Math.max(0.86, 1.32 - lv * 0.08)) * st.cooldownMult;
         p.pulse = Math.max(p.pulse || 0, 0.14);
+        p.castAnim = Math.max(p.castAnim || 0, 0.22);
         const strikes = evo ? (2 + Math.min(2, lb.extraAmt)) : (lv >= 3 ? 2 : 1);
         const reach = (118 + lv * 10) * st.area * lb.areaMult * (evo ? 1.18 : 1);
         const thick = (34 + lv * 3) * st.area * lb.areaMult * (evo ? 1.18 : 1);
@@ -3873,6 +4178,7 @@ function mountVampireVs(container, ctx) {
     const ux = dx / dl, uy = dy / dl;
     const ang = Math.atan2(uy, ux);
     const dmgBase = (22 + level * 4.5) * (st.might || 1);
+    p.castAnim = Math.max(p.castAnim || 0, 0.24);
     dashSkillCount++;
     spawnBurstParticles(p.x, p.y, ch.color || "#38bdf8", 8);
 
@@ -3993,6 +4299,10 @@ function mountVampireVs(container, ctx) {
       bannerTimer -= dt;
       if (bannerTimer <= 0) waveBannerEl.hidden = true;
     }
+    if (eliteIntroTimer > 0) {
+      eliteIntroTimer -= dt;
+      if (eliteIntroTimer <= 0) eliteIntroEl.hidden = true;
+    }
 
     const mDef = currentMapDef();
     const localInp = getLocalInputVec();
@@ -4031,6 +4341,10 @@ function mountVampireVs(container, ctx) {
         triggerHeroDashSkill(p, dx, dy, st);
       }
 
+      if (p.dashLeft > 0) p.dashLeft = p.dashLeft;
+      if (p.castAnim > 0) p.castAnim = Math.max(0, p.castAnim - dt);
+      const isStepping = p.dashLeft <= 0 && Math.hypot(inp.mx, inp.my) > 0.05;
+      p.animTick = (p.animTick || 0) + dt * (isStepping ? 10 : 3.4);
       if (p.dashLeft > 0) {
         if (Array.isArray(p.trail) && (frame % 2 === 0 || p.trail.length < 2)) {
           p.trail.push({ x: p.x, y: p.y, fx: p.fx, life: 0.18, maxLife: 0.18 });
@@ -4370,7 +4684,25 @@ function mountVampireVs(container, ctx) {
       }
       if (e.flash > 0) e.flash = Math.max(0, e.flash - dt);
       if (e.hitSquash > 0) e.hitSquash = Math.max(0, e.hitSquash - dt);
-      if (e.spawnAnim > 0) e.spawnAnim = Math.max(0, e.spawnAnim - dt);
+      if (e.spawnAnim > 0) {
+        e.spawnAnim = Math.max(0, e.spawnAnim - dt);
+        if (e.spawnAnim === 0 && e.isEliteBoss && !e.entranceBurstDone) {
+          e.entranceBurstDone = true;
+          const tCol = ELITE_BOSS_TRAITS.find((x) => x.id === e.eliteTrait)?.col || "#f43f5e";
+          bossTelegraphs.push({ kind: "pulse", x: e.x, y: e.y, r: 145, col: tCol, life: 0.42, maxLife: 0.42 });
+          spawnBurstParticles(e.x, e.y, tCol, 22, true);
+          applyShake(0.24, 6.5);
+          for (const mob of enemies) {
+            if (!mob || mob.hp <= 0 || mob.boss) continue;
+            const d = Math.hypot(mob.x - e.x, mob.y - e.y) || 1;
+            if (d <= 115) {
+              mob.kbx += ((mob.x - e.x) / d) * 210;
+              mob.kby += ((mob.y - e.y) / d) * 210;
+            }
+          }
+          playBossCastSfx("nova", ctx.sfx);
+        }
+      }
       if (e.boss) {
         if (e.burstShield > 0) e.burstShield = Math.max(0, e.burstShield - dt);
         if (e.burstDmg > 0) e.burstDmg = Math.max(0, e.burstDmg - e.mhp * 0.14 * dt);
@@ -5477,6 +5809,22 @@ function mountVampireVs(container, ctx) {
         g.strokeStyle = "rgba(216, 180, 254, 0.75)";
         g.lineWidth = 1.6;
         g.beginPath(); g.arc(sx, sy, rr * (1 - prog * 0.45), 0, Math.PI * 2); g.stroke();
+      } else if (tg.kind === "elite_portal") {
+        const fade = clamp(1 - Math.max(0, prog - 0.72) / 0.28, 0, 1);
+        g.globalAlpha = fade;
+        const r = (tg.r || 68) * (0.45 + Math.sin(prog * Math.PI) * 0.65);
+        drawFxSheetFrame(g, "elite_portal", (prog * 2.2) % 1, sx, sy - 16, r * 2.15, 0);
+        g.translate(sx, sy);
+        g.rotate(-simTime * 3.2);
+        g.strokeStyle = tg.col || "#f43f5e";
+        g.lineWidth = 2.4;
+        g.setLineDash([8, 5]);
+        g.beginPath(); g.arc(0, 0, r * 0.72, 0, Math.PI * 2); g.stroke();
+        g.setLineDash([]);
+        g.rotate(simTime * 6.4);
+        g.strokeStyle = "#fde047";
+        g.lineWidth = 1.6;
+        g.strokeRect(-r * 0.38, -r * 0.38, r * 0.76, r * 0.76);
       } else if (tg.kind === "summon_pillar") {
         const fade = clamp(1 - prog, 0, 1);
         g.globalAlpha = fade;
@@ -5577,16 +5925,18 @@ function mountVampireVs(container, ctx) {
           syMod += 0.08;
         }
 
-        let spScale = 1;
+        let spScale = 1, spDropY = 0;
         if (e.spawnAnim > 0) {
-          const spP = clamp(1 - e.spawnAnim / 0.9, 0, 1);
-          spScale = 0.45 + spP * 0.55;
+          const spDur = e.isEliteBoss ? 1.65 : 1.35;
+          const spP = clamp(1 - e.spawnAnim / spDur, 0, 1);
+          spScale = e.isEliteBoss ? (0.28 + spP * 0.72) : (0.45 + spP * 0.55);
+          if (e.isEliteBoss) spDropY = (1 - spP) * 34;
           g.save();
           g.translate(sx, sy + 4);
-          g.rotate(simTime * 4);
-          g.strokeStyle = `rgba(250, 204, 21, ${(1 - spP * 0.4) * 0.85})`;
-          g.lineWidth = 2.2;
-          g.beginPath(); g.arc(0, 0, half + 10, 0, Math.PI * 2); g.stroke();
+          g.rotate(simTime * (e.isEliteBoss ? 5.5 : 4));
+          g.strokeStyle = e.isEliteBoss ? `rgba(244, 63, 94, ${(1 - spP * 0.3) * 0.92})` : `rgba(250, 204, 21, ${(1 - spP * 0.4) * 0.85})`;
+          g.lineWidth = e.isEliteBoss ? 2.8 : 2.2;
+          g.beginPath(); g.arc(0, 0, half + (e.isEliteBoss ? 14 : 10), 0, Math.PI * 2); g.stroke();
           g.strokeRect(-(half + 4), -(half + 4), (half + 4) * 2, (half + 4) * 2);
           g.restore();
         }
@@ -5636,7 +5986,8 @@ function mountVampireVs(container, ctx) {
         const drawImg = e.flash > 0 ? (VS_ATLAS.white[`enemy_${e.t}`] || eSp) : eSp;
         g.save();
         if (e.isBossClone) g.globalAlpha = 0.60;
-        g.translate(sx + jx, sy - hop + jy);
+        else if (e.spawnAnim > 0 && e.isEliteBoss) g.globalAlpha = clamp(1 - e.spawnAnim / 1.65, 0.25, 1);
+        g.translate(sx + jx, sy - hop - spDropY + jy);
         if (tilt) g.rotate(tilt);
         g.scale((flip ? -1 : 1) * sxMod * spScale, syMod * spScale);
         g.drawImage(drawImg, -half, -half, sz, sz);
@@ -5846,21 +6197,32 @@ function mountVampireVs(container, ctx) {
       const moved = p._lx !== undefined && (Math.abs(p.x - p._lx) > 0.05 || Math.abs(p.y - p._ly) > 0.05);
       p._lx = p.x; p._ly = p.y;
       g.fillStyle = "rgba(0,0,0,0.5)"; g.fillRect(sx - 11, sy + 11, 22, 5);
+      const hAnim = useAtlas ? VS_ATLAS.heroAnim[p.charId] : null;
+      let poseImg = hSp;
+      if (hAnim) {
+        if (p.hurtFlash > 0) poseImg = hAnim.hurt;
+        else if (p.dashLeft > 0) poseImg = hAnim.dash;
+        else if (p.castAnim > 0) poseImg = hAnim.cast;
+        else if (moved) poseImg = hAnim.walk[Math.floor(p.animTick || 0) % hAnim.walk.length];
+        else poseImg = hAnim.idle[Math.floor((p.animTick || 0) * 0.5) % hAnim.idle.length];
+      }
       g.save();
       if (p.invuln > 0 && Math.floor(frame / 3) % 2 === 0) g.globalAlpha = 0.65;
-      if (hSp) {
+      if (poseImg) {
         const pulseMod = p.pulse > 0 ? clamp(p.pulse / 0.25, 0, 1) * 0.20 : 0;
         const tWalk = simTime * 13 + p.slot;
-        const walkHop = moved ? Math.abs(Math.sin(tWalk)) * 3.4 : Math.sin(simTime * 4 + p.slot) * 0.7;
-        const sxS = (moved ? 1 + Math.cos(tWalk * 2) * 0.08 : 1 + Math.sin(simTime * 4 + p.slot) * 0.04) + pulseMod;
-        const syS = (moved ? 1 - Math.cos(tWalk * 2) * 0.08 : 1 - Math.sin(simTime * 4 + p.slot) * 0.04) + pulseMod;
-        const walkTilt = moved ? Math.sin(tWalk) * 0.08 + p.fx * 0.06 : 0;
+        const walkHop = moved ? Math.abs(Math.sin(tWalk)) * 2.4 : Math.sin(simTime * 4 + p.slot) * 0.5;
+        const sxS = (moved ? 1 + Math.cos(tWalk * 2) * 0.06 : 1 + Math.sin(simTime * 4 + p.slot) * 0.03) + pulseMod;
+        const syS = (moved ? 1 - Math.cos(tWalk * 2) * 0.06 : 1 - Math.sin(simTime * 4 + p.slot) * 0.03) + pulseMod;
+        const walkTilt = moved ? Math.sin(tWalk) * 0.06 + p.fx * 0.05 : 0;
+        const dSize = hAnim ? 40 : 34;
         g.translate(sx, sy - walkHop);
         if (walkTilt) g.rotate(walkTilt);
         g.scale((p.fx < 0 ? -1 : 1) * sxS, syS);
-        g.drawImage(hSp, -17, -17, 34, 34);
+        g.drawImage(poseImg, -dSize / 2, -dSize / 2, dSize, dSize);
       } else {
-        const sp = sprites[`hero_${p.charId}_${animIdx}`] || sprites.hero_antonio_0;
+        const animIdx4 = moved ? (Math.floor(p.animTick || 0) & 3) : (animIdx & 1);
+        const sp = sprites[`hero_${p.charId}_${animIdx4}`] || sprites.hero_antonio_0;
         if (p.fx < 0) { g.translate(sx, sy); g.scale(-1, 1); g.drawImage(sp, -Math.floor(sp.width / 2), -Math.floor(sp.height / 2)); }
         else g.drawImage(sp, sx - Math.floor(sp.width / 2), sy - Math.floor(sp.height / 2));
       }
@@ -6162,6 +6524,8 @@ function mountVampireVs(container, ctx) {
         const boomR = thick * (0.42 + bp * 1.15);
         g.save();
         g.translate(tip.x, tip.y);
+        // Multi-frame whip explosion sprite-sheet overlay
+        drawFxSheetFrame(g, "whip_boom", bp, 0, 0, Math.max(46, thick * 1.9), seed);
         // Dark-red outer shockwave ring + sharp white-rose sonic crack ring
         g.globalAlpha = boomFade * 0.72;
         g.strokeStyle = sl.evo ? "#be123c" : "#991b1b";
@@ -6235,6 +6599,22 @@ function mountVampireVs(container, ctx) {
       const prog = clamp(1 - sf.life / Math.max(0.01, sf.maxLife), 0, 1);
       const sx = toSX(sf.x), sy = toSY(sf.y);
       const rr = (sf.r || 15) * (0.45 + prog * 0.72);
+      const sheetMap = {
+        whip_pop: "whip_boom",
+        cast_arcane: "arcane_nova",
+        hit_arcane: "arcane_nova",
+        hit_slash: "shadow_slash",
+        cast_blade: "shadow_slash",
+        hit_holy: "holy_ward",
+        garlic_wave: "holy_ward",
+        cast_cleave: "flame_cleave",
+        hit_cleave: "flame_cleave",
+        hit_fire: "flame_cleave",
+        splash_burst: "aqua_geyser"
+      };
+      if (sheetMap[sf.kind]) {
+        drawFxSheetFrame(g, sheetMap[sf.kind], prog, sx, sy, Math.max(40, (sf.r || 18) * 2.5), sf.ang || 0);
+      }
       g.save();
       g.globalAlpha = clamp(1 - prog, 0, 1);
       if (sf.kind === "whip_pop") {
@@ -6537,6 +6917,16 @@ function mountVampireVs(container, ctx) {
         sigChipText: sigChipEl.textContent
       };
     },
+    getAnimStats: () => ({
+      heroAnimCount: Object.keys(VS_ATLAS.heroAnim).length,
+      antonioWalkFrames: VS_ATLAS.heroAnim.antonio?.walk?.length || 0,
+      fxSheetKeys: Object.keys(VS_ATLAS.fxSheets),
+      fxSheetFramesEach: VS_ATLAS.fxSheets.whip_boom?.length || 0,
+      activeAnimatedFlashes: skillFlashes.length + slashedFx.length,
+      eliteIntroVisible: !eliteIntroEl.hidden,
+      eliteIntroText: eliteIntroEl.textContent.trim(),
+      eliteSpawningCount: enemies.filter((e) => e.isEliteBoss && e.spawnAnim > 0).length
+    }),
     getBalanceReport: () => {
       const me = players[myIdx] || players[0];
       const st = me ? getPlayerStats(me) : null;
