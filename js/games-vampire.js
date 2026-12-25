@@ -61,42 +61,54 @@ const MAPS = [
   }
 ];
 
-// ===== 6 Characters =====
+// ===== 6 Characters (Signature Passive + Unique Dash Skill) =====
 const CHARACTERS = {
   antonio: {
-    id: "antonio", name: "安东尼奥", title: "血鞭猎手", icon: "🩸",
+    id: "antonio", name: "安东尼奥", title: "血鞭猎手", roleTag: "近战吸血", icon: "🩸",
     weapon: "whip", color: "#dc2626", cape: "#7f1d1d",
     desc: "初始【血鞭】· 生命 +20 · 伤害 +10%",
+    sig: { id: "blood_vow", name: "血誓战意", desc: "每8杀叠1层战意(+5%伤害·最高5层)，斩杀首领/精英回8%血", trigger: "onKill", maxStacks: 5 },
+    dashDesc: "猩红突袭：挥出暗红血爆斩，命中≥2怪回血",
     bonus: { maxHp: 20, might: 0.10 }
   },
   imelda: {
-    id: "imelda", name: "伊梅尔达", title: "秘法学徒", icon: "🪄",
+    id: "imelda", name: "伊梅尔达", title: "秘法学徒", roleTag: "奥术连射", icon: "🪄",
     weapon: "wand", color: "#38bdf8", cape: "#1e3a8a",
     desc: "初始【魔杖】· 经验 +20% · 冷却 -6%",
+    sig: { id: "arcane_res", name: "奥术共鸣", desc: "每拾15颗经验石触发3.5秒狂潮(全冷却-12% · 弹幕+1)", trigger: "onGem", maxStacks: 15 },
+    dashDesc: "闪现奥爆：落地追射2枚高追踪奥术光球",
     bonus: { xpMult: 0.20, cdBonus: 0.06 }
   },
   gennaro: {
-    id: "gennaro", name: "杰纳罗", title: "影刃刺客", icon: "🗡️",
+    id: "gennaro", name: "杰纳罗", title: "影刃刺客", roleTag: "高敏暴击", icon: "🗡️",
     weapon: "knife", color: "#10b981", cape: "#064e3b",
     desc: "初始【飞刀】· 全投射物 +1 · 移速 +8%",
+    sig: { id: "shadow_step", name: "追影连刃", desc: "每累计移动240px自动向面前齐射3把追影飞刀", trigger: "onMoveDist", maxStacks: 240 },
+    dashDesc: "影步背刺：CD仅2.1秒，穿刺敌人必出暴击",
     bonus: { amount: 1, speedMult: 0.08 }
   },
   pasqualina: {
-    id: "pasqualina", name: "帕斯夸利娜", title: "圣典修士", icon: "📖",
+    id: "pasqualina", name: "帕斯夸利娜", title: "圣典修士", roleTag: "阵地控场", icon: "📖",
     weapon: "bible", color: "#a855f7", cape: "#581c87",
     desc: "初始【国王圣经】· 范围 +14% · 移速 +10%",
+    sig: { id: "star_pulse", name: "星穹共鸣", desc: "持有圣经/光环时减伤12%，每12次武器命中释放星爆震波", trigger: "onHit", maxStacks: 12 },
+    dashDesc: "圣光扩环：护环短暂加速扩张38%并震退怪群",
     bonus: { areaMult: 0.14, speedMult: 0.10 }
   },
   lama: {
-    id: "lama", name: "拉玛", title: "狂斧蛮将", icon: "🪓",
+    id: "lama", name: "拉玛", title: "狂斧蛮将", roleTag: "狂战爆发", icon: "🪓",
     weapon: "axe", color: "#f97316", cape: "#7c2d12",
     desc: "初始【狂战斧】· 伤害 +9% · 移速 +8%",
+    sig: { id: "fury_surge", name: "逆境嗜血", desc: "周围怪越多伤害越高(至多+36%)；血量<45%额外+16%暴击", trigger: "onCrowd", maxStacks: 6 },
+    dashDesc: "重斧震地：落点掀起烈焰震荡波强力击退",
     bonus: { might: 0.09, speedMult: 0.08 }
   },
   clerici: {
-    id: "clerici", name: "克莱里奇", title: "圣水修女", icon: "💧",
+    id: "clerici", name: "克莱里奇", title: "圣水修女", roleTag: "圣泉续航", icon: "💧",
     weapon: "water", color: "#60a5fa", cape: "#1e40af",
     desc: "初始【圣水瓶】· 范围 +18% · 生命回复 +0.7/s",
+    sig: { id: "holy_ripple", name: "圣佑涌泉", desc: "每6秒扩散圣佑光环推开贴脸怪并回复+3点生命", trigger: "onTick", maxStacks: 6 },
+    dashDesc: "圣泉留痕：冲刺路径洒下2滩临时圣水持续灼烧",
     bonus: { areaMult: 0.18, regen: 0.7 }
   }
 };
@@ -483,6 +495,15 @@ function buildSpriteBank() {
     const pal = { O: "#09090b", H: ch.color, S: "#fde68a", E: "#1e293b", C: ch.cape, B: ch.color };
     bank[`hero_${ch.id}_0`] = makeSpriteCanvas(PATTERNS.hero0, 2, pal);
     bank[`hero_${ch.id}_1`] = makeSpriteCanvas(PATTERNS.hero1, 2, pal);
+    const tc = document.createElement("canvas");
+    tc.width = bank[`hero_${ch.id}_0`].width;
+    tc.height = bank[`hero_${ch.id}_0`].height;
+    const tg = tc.getContext("2d");
+    tg.drawImage(bank[`hero_${ch.id}_0`], 0, 0);
+    tg.globalCompositeOperation = "source-in";
+    tg.fillStyle = ch.color || "#38bdf8";
+    tg.fillRect(0, 0, tc.width, tc.height);
+    bank[`tint_${ch.id}`] = tc;
   }
   const mobs = [
     [0, "bat", 2, { O: "#1e1b4b", W: "#7c3aed", E: "#f43f5e" }],
@@ -523,6 +544,7 @@ const VS_ATLAS = {
   img: null,
   sprites: Object.create(null),
   white: Object.create(null),
+  tint: Object.create(null),
   tiles: Object.create(null),
   vignettes: Object.create(null),
   waiters: new Set()
@@ -553,6 +575,18 @@ function bakeAtlasAssets(meta, img) {
       wg.fillStyle = "#ffffff";
       wg.fillRect(0, 0, f.w, f.h);
       VS_ATLAS.white[key] = wc;
+    }
+    if (key.startsWith("hero_")) {
+      const chId = key.slice(5);
+      const tCol = CHARACTERS[chId]?.color || "#38bdf8";
+      const tc = makeOffscreenCanvas(f.w, f.h);
+      const tg = tc.getContext("2d");
+      tg.imageSmoothingEnabled = false;
+      tg.drawImage(c, 0, 0);
+      tg.globalCompositeOperation = "source-in";
+      tg.fillStyle = tCol;
+      tg.fillRect(0, 0, f.w, f.h);
+      VS_ATLAS.tint[key] = tc;
     }
   }
 
@@ -647,33 +681,95 @@ function atlasIconHtml(key, fallback, sizePx = 18) {
   return fallback;
 }
 
-// ===== WebAudio SFX & 8-bit Gothic Baroque BGM Sequencer =====
+// ===== Feedback Preferences & WebAudio Compressor / Priority Mixer =====
+const VS_FEEDBACK_PREFS_KEY = "drama_battle_vs_feedback_v1";
+function loadFeedbackPrefs() {
+  const def = { version: 1, dmgMode: "full", shakeMode: "full", vfxDensity: "full", audioDensity: "full" };
+  try {
+    const raw = JSON.parse(localStorage.getItem(VS_FEEDBACK_PREFS_KEY) || "null");
+    if (raw && typeof raw === "object") {
+      return {
+        version: 1,
+        dmgMode: ["full", "crit", "off"].includes(raw.dmgMode) ? raw.dmgMode : "full",
+        shakeMode: ["full", "soft", "off"].includes(raw.shakeMode) ? raw.shakeMode : "full",
+        vfxDensity: ["full", "clean"].includes(raw.vfxDensity) ? raw.vfxDensity : "full",
+        audioDensity: ["full", "clean", "mute"].includes(raw.audioDensity) ? raw.audioDensity : "full"
+      };
+    }
+  } catch (_e) {}
+  return def;
+}
+function saveFeedbackPrefs(p) {
+  try { localStorage.setItem(VS_FEEDBACK_PREFS_KEY, JSON.stringify(p)); } catch (_e) {}
+}
+let vsFeedbackPrefs = loadFeedbackPrefs();
+
 let vsAudioCtx = null;
+let vsAudioBus = null; // { comp, master, sfx, bgm }
+let vsActiveVoices = 0;
+let vsBgmDuckUntil = 0;
 function ensureAudio(sfxCtrl) {
+  if (vsFeedbackPrefs.audioDensity === "mute") return null;
   if (sfxCtrl && !sfxCtrl.isEnabled()) return null;
   if (!vsAudioCtx) {
     const Ctor = window.AudioContext || window.webkitAudioContext;
     if (!Ctor) return null;
-    try { vsAudioCtx = new Ctor(); } catch (_e) { return null; }
+    try {
+      vsAudioCtx = new Ctor();
+      const comp = vsAudioCtx.createDynamicsCompressor();
+      comp.threshold.value = -6;
+      comp.knee.value = 12;
+      comp.ratio.value = 12;
+      comp.attack.value = 0.002;
+      comp.release.value = 0.12;
+      const master = vsAudioCtx.createGain();
+      const sfx = vsAudioCtx.createGain();
+      const bgm = vsAudioCtx.createGain();
+      sfx.connect(comp);
+      bgm.connect(comp);
+      comp.connect(master);
+      master.connect(vsAudioCtx.destination);
+      vsAudioBus = { comp, master, sfx, bgm };
+    } catch (_e) {
+      return null;
+    }
   }
   if (vsAudioCtx.state === "suspended") vsAudioCtx.resume().catch(() => {});
   return vsAudioCtx;
 }
 
-function playVsTone(freq, dur = 0.06, type = "triangle", gainVal = 0.055, freqEnd = null, sfxCtrl = null, delay = 0) {
+function canPlayVoice(priority = "p3") {
+  if (vsFeedbackPrefs.audioDensity === "mute") return false;
+  if (priority === "p0") return true;
+  const clean = vsFeedbackPrefs.audioDensity === "clean";
+  if (priority === "p1") return vsActiveVoices < (clean ? 10 : 13);
+  if (priority === "p2") return vsActiveVoices < (clean ? 8 : 11);
+  return vsActiveVoices < (clean ? 5 : 9);
+}
+
+function playVsTone(freq, dur = 0.06, type = "triangle", gainVal = 0.055, freqEnd = null, sfxCtrl = null, delay = 0, priority = "p3", busKind = "sfx") {
+  if (busKind === "sfx" && !canPlayVoice(priority)) return;
   const ctxA = ensureAudio(sfxCtrl);
-  if (!ctxA) return;
+  if (!ctxA || !vsAudioBus) return;
+  const nowPerf = performance.now();
+  if (priority === "p0" && busKind === "sfx") vsBgmDuckUntil = Math.max(vsBgmDuckUntil, nowPerf + 350);
+  const cleanScale = (busKind === "sfx" && priority === "p3" && vsFeedbackPrefs.audioDensity === "clean") ? 0.45 : 1;
   const t = ctxA.currentTime + delay;
   const osc = ctxA.createOscillator();
   const gain = ctxA.createGain();
   osc.type = type;
-  osc.frequency.setValueAtTime(freq, t);
-  if (freqEnd) osc.frequency.exponentialRampToValueAtTime(Math.max(35, freqEnd), t + dur);
+  const jitter = (busKind === "sfx" && (priority === "p2" || priority === "p3")) ? (0.94 + Math.random() * 0.12) : 1;
+  osc.frequency.setValueAtTime(Math.max(30, freq * jitter), t);
+  if (freqEnd) osc.frequency.exponentialRampToValueAtTime(Math.max(35, freqEnd * jitter), t + dur);
   gain.gain.setValueAtTime(0.0001, t);
-  gain.gain.exponentialRampToValueAtTime(gainVal, t + 0.006);
+  gain.gain.exponentialRampToValueAtTime(Math.max(0.0002, gainVal * cleanScale), t + 0.006);
   gain.gain.exponentialRampToValueAtTime(0.0001, t + dur);
   osc.connect(gain);
-  gain.connect(ctxA.destination);
+  gain.connect(busKind === "bgm" ? vsAudioBus.bgm : vsAudioBus.sfx);
+  if (busKind === "sfx") {
+    vsActiveVoices++;
+    osc.onended = () => { vsActiveVoices = Math.max(0, vsActiveVoices - 1); };
+  }
   osc.start(t);
   osc.stop(t + dur + 0.015);
 }
@@ -682,7 +778,8 @@ let vsNoiseBuf = null;
 const vsSfxLastAt = Object.create(null);
 function sfxGate(key, minMs = 55) {
   const now = performance.now();
-  if (vsSfxLastAt[key] && now - vsSfxLastAt[key] < minMs) return false;
+  const mult = vsFeedbackPrefs.audioDensity === "clean" ? 1.7 : 1;
+  if (vsSfxLastAt[key] && now - vsSfxLastAt[key] < minMs * mult) return false;
   vsSfxLastAt[key] = now;
   return true;
 }
@@ -697,9 +794,11 @@ function getNoiseBuffer(ctxA) {
   return buf;
 }
 
-function playVsNoise(dur, filterType, fStart, fEnd, gainVal, sfxCtrl, delay = 0, qVal = 1.5) {
+function playVsNoise(dur, filterType, fStart, fEnd, gainVal, sfxCtrl, delay = 0, qVal = 1.5, priority = "p3") {
+  if (!canPlayVoice(priority)) return;
   const ctxA = ensureAudio(sfxCtrl);
-  if (!ctxA) return;
+  if (!ctxA || !vsAudioBus) return;
+  const cleanScale = (priority === "p3" && vsFeedbackPrefs.audioDensity === "clean") ? 0.45 : 1;
   const t = ctxA.currentTime + delay;
   const src = ctxA.createBufferSource();
   src.buffer = getNoiseBuffer(ctxA);
@@ -710,11 +809,13 @@ function playVsNoise(dur, filterType, fStart, fEnd, gainVal, sfxCtrl, delay = 0,
   if (fEnd) flt.frequency.exponentialRampToValueAtTime(Math.max(40, fEnd), t + dur);
   const gain = ctxA.createGain();
   gain.gain.setValueAtTime(0.0001, t);
-  gain.gain.exponentialRampToValueAtTime(gainVal, t + 0.008);
+  gain.gain.exponentialRampToValueAtTime(Math.max(0.0002, gainVal * cleanScale), t + 0.008);
   gain.gain.exponentialRampToValueAtTime(0.0001, t + dur);
   src.connect(flt);
   flt.connect(gain);
-  gain.connect(ctxA.destination);
+  gain.connect(vsAudioBus.sfx);
+  vsActiveVoices++;
+  src.onended = () => { vsActiveVoices = Math.max(0, vsActiveVoices - 1); };
   src.start(t);
   src.stop(t + dur + 0.02);
 }
@@ -852,6 +953,7 @@ function mountVampireVs(container, ctx) {
         <div class="vs-lv-badge" id="vs-lv-badge">1级</div>
       </div>
       <div class="vs-stat-col">
+        <span class="vs-sig-pill" id="vs-sig-chip" hidden>⚔️ 0/5</span>
         <span class="vs-eco-pill" id="vs-eco-pill" hidden>🌋 异变</span>
         <span class="vs-combo-pill" id="vs-combo-pill" hidden>🔥 0 连斩</span>
         <span class="vs-stat-pill boss" id="vs-boss-pill">👑 0/18</span>
@@ -908,6 +1010,7 @@ function mountVampireVs(container, ctx) {
   const bossHpFillEl = hudTop.querySelector("#vs-boss-hp-fill");
   const timerEl = hudTop.querySelector("#vs-timer");
   const lvBadgeEl = hudTop.querySelector("#vs-lv-badge");
+  const sigChipEl = hudTop.querySelector("#vs-sig-chip");
   const comboPillEl = hudTop.querySelector("#vs-combo-pill");
   const killPillEl = hudTop.querySelector("#vs-kill-pill");
   const goldPillEl = hudTop.querySelector("#vs-gold-pill");
@@ -939,6 +1042,15 @@ function mountVampireVs(container, ctx) {
   let bloodHarvestTimer = 0;
   let shakeTime = 0;
   let shakeMag = 0;
+  let playerHurtFlash = 0;
+  let xpFlashTimer = 0;
+  let hitSlowTimer = 0;
+  let lastComboStage = 0;
+  let dashSkillCount = 0;
+  const GRID_CELL = 84;
+  const enemyGrid = new Map();
+  const gridBucketPool = [];
+  let gridBucketUsed = 0;
   let nextEnemyId = 1;
   let spawnAccum = 0;
   let nextBossIdx = 0;
@@ -977,6 +1089,9 @@ function mountVampireVs(container, ctx) {
   let activeLevelState = null;
   let activeChestTimer = null;
   let chestRevealTimers = [];
+  let chestSessionId = 0;
+  let chestAnimating = false;
+  let skipChestSpinFn = null;
   let bgmTimer = null;
   let bgmStep = 0;
   let rafId = 0;
@@ -1000,18 +1115,33 @@ function mountVampireVs(container, ctx) {
   }
   function startBgm() {
     stopBgm();
-    if (!bgmEnabled || !ctx.sfx.isEnabled()) return;
+    if (!bgmEnabled || !ctx.sfx.isEnabled() || vsFeedbackPrefs.audioDensity === "mute") return;
     bgmTimer = setInterval(() => {
-      if (state !== "play" || ctx.isPaused?.() || !bgmEnabled || !ctx.sfx.isEnabled()) return;
+      if (state !== "play" || ctx.isPaused?.() || !bgmEnabled || !ctx.sfx.isEnabled() || vsFeedbackPrefs.audioDensity === "mute") return;
+      const nowPerf = performance.now();
+      const meP = players[myIdx] || players[0];
+      const hpRatio = meP && meP.alive ? meP.hp / Math.max(1, meP.maxHp) : 1;
+      const duck = nowPerf < vsBgmDuckUntil ? 0.62 : (hpRatio <= 0.30 ? 0.68 : 1);
       const idx = bgmStep % BGM_LEAD.length;
       const leadNote = BGM_LEAD[idx];
       const bassNote = BGM_BASS[idx];
-      playVsTone(midiHz(leadNote), 0.11, "square", 0.022, null, ctx.sfx);
+      playVsTone(midiHz(leadNote), 0.11, "square", 0.022 * duck, null, ctx.sfx, 0, "p3", "bgm");
       if (bassNote > 0) {
-        playVsTone(midiHz(bassNote), 0.13, "triangle", 0.032, null, ctx.sfx);
+        playVsTone(midiHz(bassNote), 0.13, "triangle", 0.032 * duck, null, ctx.sfx, 0, "p3", "bgm");
       }
       bgmStep++;
     }, 125); // 16th-note grid ~ 120 BPM
+  }
+
+  function applyShake(dur, mag) {
+    const mode = vsFeedbackPrefs.shakeMode;
+    if (mode === "off") return;
+    const scale = mode === "soft" ? 0.30 : 1.0;
+    const nextMag = mag * scale;
+    if (shakeTime <= 0 || nextMag >= shakeMag) {
+      shakeMag = nextMag;
+      shakeTime = Math.max(shakeTime, dur);
+    }
   }
 
   bgmBtnEl.onclick = () => {
@@ -1052,6 +1182,9 @@ function mountVampireVs(container, ctx) {
       invuln: 0,
       hurtFlash: 0,
       dashCd: 0,
+      dashMaxCd: 2.8,
+      dashReadyFlash: 0,
+      dashOrbitBoost: 0,
       dashLeft: 0,
       dashVx: 0,
       dashVy: 0,
@@ -1075,6 +1208,17 @@ function mountVampireVs(container, ctx) {
       relicNovaCd: 2.0,
       relicFrostCd: 2.8,
       lockTargetId: null,
+      sigKills: 0,
+      sigStacks: 0,
+      sigTimer: 0,
+      sigGems: 0,
+      sigHits: 0,
+      sigHitCd: 0,
+      sigTickCd: 6.0,
+      stepDist: 0,
+      lamaStacks: 0,
+      overhealCd: 0,
+      mainAwakened: false,
       damageDone: d,
       cooldowns: { whip: 0.35, wand: 0.45, knife: 0.3, garlic: 0.2, lightning: 0.9, axe: 0.6, cross: 0.7, water: 0.5, firewand: 0.8 },
       whipStep: 0
@@ -1143,17 +1287,28 @@ function mountVampireVs(container, ctx) {
     const caps = getStatCaps(p);
     const slowMult = p.slowTimer > 0 ? 0.72 : 1;
 
-    const rawMight = 1 + (ch.bonus.might || 0) + (meta.upgrades.might || 0) * 0.05 + (ps.bracer || 0) * 0.05 + (ps.spinach || 0) * 0.09
+    const chBonusMight = p.charId === "antonio"
+      ? (p.sigStacks || 0) * 0.05
+      : p.charId === "lama"
+        ? (p.lamaStacks || 0) * 0.06
+        : 0;
+    const chBonusCd = p.charId === "imelda" && p.sigTimer > 0 ? 0.12 : 0;
+    const chBonusAmt = p.charId === "imelda" && p.sigTimer > 0 ? 1 : 0;
+    const chBonusCrit = p.charId === "lama" && (p.hp / Math.max(1, p.maxHp)) < 0.45 ? 0.16 : 0;
+    const hasOrbital = (p.weapons?.bible || 0) > 0 || (p.weapons?.garlic || 0) > 0 || (p.weapons?.water || 0) > 0;
+    const chArmorRed = p.charId === "pasqualina" && hasOrbital ? 0.12 : 0;
+
+    const rawMight = 1 + (ch.bonus.might || 0) + chBonusMight + (meta.upgrades.might || 0) * 0.05 + (ps.bracer || 0) * 0.05 + (ps.spinach || 0) * 0.09
       + (rl.blood_chalice || 0) * 0.12 + (rl.dragon_heart || 0) * 0.20 + (rl.reaper_sigil || 0) * 0.28 + (rl.chaos_orb || 0) * 0.24
       + (bf.blood_frenzy || 0) * 0.11;
     const relicCdFactor = Math.max(0.60, 1 - (rl.void_hourglass || 0) * 0.10 - (rl.chaos_orb || 0) * 0.10);
-    const rawCd = (1 - (ch.bonus.cdBonus || 0) - (ps.empty_tome || 0) * 0.06 - (bf.haste_tempo || 0) * 0.06) * relicCdFactor;
+    const rawCd = (1 - (ch.bonus.cdBonus || 0) - chBonusCd - (ps.empty_tome || 0) * 0.06 - (bf.haste_tempo || 0) * 0.06) * relicCdFactor;
     const rawSpeedMult = 1 + (ch.bonus.speedMult || 0) + (meta.upgrades.speed || 0) * 0.04 + (rl.swift_boots || 0) * 0.10 + (bf.haste_tempo || 0) * 0.05;
     const rawArea = 1 + (ch.bonus.areaMult || 0) + (ps.spellbinder || 0) * 0.08 + (ps.candelabrador || 0) * 0.10
       + (rl.titan_gauntlet || 0) * 0.18 + (rl.chaos_orb || 0) * 0.16 + (bf.colossus_domain || 0) * 0.11;
-    const rawAmt = (ch.bonus.amount || 0) + (ps.duplicator || 0) + (rl.astral_codex || 0) + (rl.chaos_orb || 0) + Math.floor((bf.barrage_matrix || 0) / 2);
-    const rawCrit = 0.06 + (ps.clover || 0) * 0.05 + (rl.storm_crown || 0) * 0.10 + (bf.blood_frenzy || 0) * 0.04;
-    const rawArmor = 1 - (rl.iron_aegis || 0) * 0.10 - (bf.iron_bastion || 0) * 0.06;
+    const rawAmt = (ch.bonus.amount || 0) + chBonusAmt + (ps.duplicator || 0) + (rl.astral_codex || 0) + (rl.chaos_orb || 0) + Math.floor((bf.barrage_matrix || 0) / 2);
+    const rawCrit = 0.06 + chBonusCrit + (ps.clover || 0) * 0.05 + (rl.storm_crown || 0) * 0.10 + (bf.blood_frenzy || 0) * 0.04;
+    const rawArmor = 1 - chArmorRed - (rl.iron_aegis || 0) * 0.10 - (bf.iron_bastion || 0) * 0.06;
     const rawBossDmg = (1 + (rl.frost_core || 0) * 0.14) * ((rl.reaper_sigil || 0) > 0 ? 1.12 : 1);
 
     const glassMight = (sp.glass_cannon || 0) * 0.22;
@@ -1245,8 +1400,15 @@ function mountVampireVs(container, ctx) {
   }
 
   function clearChestTimers() {
+    chestSessionId++;
+    chestAnimating = false;
+    skipChestSpinFn = null;
     if (activeChestTimer) { clearTimeout(activeChestTimer); activeChestTimer = null; }
-    while (chestRevealTimers.length) clearTimeout(chestRevealTimers.pop());
+    while (chestRevealTimers.length) {
+      const h = chestRevealTimers.pop();
+      clearTimeout(h);
+      clearInterval(h);
+    }
   }
 
   // ===== Init / Reset Run =====
@@ -1275,6 +1437,12 @@ function mountVampireVs(container, ctx) {
     bloodHarvestTimer = 0;
     shakeTime = 0;
     shakeMag = 0;
+    playerHurtFlash = 0;
+    xpFlashTimer = 0;
+    hitSlowTimer = 0;
+    lastComboStage = 0;
+    dashSkillCount = 0;
+    enemyGrid.clear();
     nextEnemyId = 1;
     spawnAccum = 0;
     nextBossIdx = 0;
@@ -1448,6 +1616,41 @@ function mountVampireVs(container, ctx) {
       renderSlotStrip(pSlotsEl, pItems, false);
       renderRelicStrip(rSlotsEl, me.relics);
       renderBuffStrip(buffSlotsEl, me);
+
+      // Character Signature Passive Status Capsule
+      const mCh = CHARACTERS[me.charId];
+      if (mCh?.sig && state !== "start") {
+        sigChipEl.hidden = false;
+        let activeNow = false;
+        let label = "";
+        if (me.charId === "antonio") {
+          activeNow = (me.sigStacks || 0) > 0;
+          label = `${mCh.icon} 战意 ${me.sigStacks || 0}/5`;
+        } else if (me.charId === "imelda") {
+          activeNow = (me.sigTimer || 0) > 0;
+          label = activeNow ? `${mCh.icon} 共鸣 ${me.sigTimer.toFixed(1)}s` : `${mCh.icon} 魔石 ${me.sigGems || 0}/15`;
+        } else if (me.charId === "gennaro") {
+          const pctStep = Math.min(100, Math.round(((me.stepDist || 0) / 240) * 100));
+          activeNow = pctStep >= 75;
+          label = `${mCh.icon} 影刃 ${pctStep}%`;
+        } else if (me.charId === "pasqualina") {
+          activeNow = (me.sigHits || 0) >= 8;
+          label = `${mCh.icon} 星爆 ${me.sigHits || 0}/12`;
+        } else if (me.charId === "lama") {
+          const lowHp = me.hp / Math.max(1, me.maxHp) < 0.45;
+          activeNow = (me.lamaStacks || 0) > 0 || lowHp;
+          label = `${mCh.icon} 嗜血 +${(me.lamaStacks || 0) * 6}%${lowHp ? "·狂暴" : ""}`;
+        } else {
+          const cd = Math.max(0, me.sigTickCd || 0);
+          activeNow = cd <= 0.6;
+          label = cd <= 0.6 ? `${mCh.icon} 圣佑就绪` : `${mCh.icon} 圣佑 ${cd.toFixed(1)}s`;
+        }
+        sigChipEl.textContent = label;
+        sigChipEl.title = `${mCh.sig.name}：${mCh.sig.desc}`;
+        sigChipEl.classList.toggle("is-active", activeNow);
+      } else {
+        sigChipEl.hidden = true;
+      }
     }
 
     const eco = getSpawnEcoModifiers();
@@ -1527,6 +1730,35 @@ function mountVampireVs(container, ctx) {
   }
 
   // ===== Tabbed Start Screen (Fits 800x520 cleanly without scrolling!) =====
+  function buildPrefsBarHtml() {
+    const btn = (key, val, txt) => `<button type="button" class="vs-pref-btn${vsFeedbackPrefs[key] === val ? " active" : ""}" data-pref="${key}:${val}">${txt}</button>`;
+    return `
+      <div class="vs-prefs-bar">
+        <div class="vs-pref-group"><span>🔢 飘字:</span>${btn("dmgMode", "full", "全部")}${btn("dmgMode", "crit", "仅暴击")}${btn("dmgMode", "off", "关")}</div>
+        <div class="vs-pref-group"><span>📳 震屏:</span>${btn("shakeMode", "full", "强")}${btn("shakeMode", "soft", "柔")}${btn("shakeMode", "off", "关")}</div>
+        <div class="vs-pref-group"><span>✨ 特效:</span>${btn("vfxDensity", "full", "全开")}${btn("vfxDensity", "clean", "精简")}</div>
+        <div class="vs-pref-group"><span>🔊 音效:</span>${btn("audioDensity", "full", "完整")}${btn("audioDensity", "clean", "降噪")}${btn("audioDensity", "mute", "静音")}</div>
+      </div>
+    `;
+  }
+
+  function bindPrefsBar(rootEl) {
+    rootEl.querySelectorAll("[data-pref]").forEach((el) => {
+      el.onclick = () => {
+        const [k, v] = String(el.dataset.pref || "").split(":");
+        if (!k || !v) return;
+        vsFeedbackPrefs[k] = v;
+        saveFeedbackPrefs(vsFeedbackPrefs);
+        if (k === "audioDensity") {
+          if (v === "mute") stopBgm();
+          else if (state === "play" && bgmEnabled) startBgm();
+        }
+        el.closest(".vs-prefs-bar").outerHTML = buildPrefsBarHtml();
+        bindPrefsBar(rootEl);
+      };
+    });
+  }
+
   function renderStartModal() {
     state = "start";
     stopBgm();
@@ -1548,13 +1780,18 @@ function mountVampireVs(container, ctx) {
       const active = c.id === chosenCharId ? " active" : "";
       const wDef = WEAPONS[c.weapon];
       return `
-        <button type="button" class="vs-char-card compact${active}" data-char="${c.id}">
+        <button type="button" class="vs-char-card compact${active}" data-char="${c.id}" style="--vs-hero-col:${c.color}">
           <div class="vs-char-head">
             <span class="vs-char-icon">${atlasIconHtml(`hero_${c.id}`, c.icon, 26)}</span>
             <div><strong>${c.name}</strong><small>${c.title}</small></div>
+            <span class="vs-char-tag">${c.roleTag}</span>
           </div>
           <div class="vs-char-w">${atlasIconHtml(`wpn_${wDef.id}`, wDef.icon, 14)} ${wDef.name} → ${atlasIconHtml(`evo_${wDef.id}`, wDef.evoIcon, 14)} ${wDef.evoName}</div>
           <div class="vs-char-desc">${c.desc}</div>
+          <div class="vs-char-badges">
+            <div class="vs-char-b"><b>被动·${c.sig.name}:</b> ${c.sig.desc}</div>
+            <div class="vs-char-b dash"><b>空格:</b> ${c.dashDesc}</div>
+          </div>
         </button>
       `;
     }).join("");
@@ -1604,8 +1841,10 @@ function mountVampireVs(container, ctx) {
         <div class="vs-start-actions">
           <button type="button" class="vs-play-btn" id="vs-btn-begin">⚔️ 踏入「${currentMapDef().name}」（回车 / 点击开战）</button>
         </div>
+        ${buildPrefsBarHtml()}
       </div>
     `;
+    bindPrefsBar(modalLayer);
 
     modalLayer.querySelectorAll("[data-tab]").forEach((b) => {
       b.onclick = () => {
@@ -1616,14 +1855,19 @@ function mountVampireVs(container, ctx) {
     modalLayer.querySelectorAll("[data-map]").forEach((b) => {
       b.onclick = () => {
         chosenMapId = b.dataset.map;
-        playVsTone(540, 0.05, "triangle", 0.06, 720, ctx.sfx);
+        playVsTone(540, 0.05, "triangle", 0.06, 720, ctx.sfx, 0, "p1");
         renderStartModal();
       };
     });
     modalLayer.querySelectorAll("[data-char]").forEach((btn) => {
       btn.onclick = () => {
         chosenCharId = btn.dataset.char;
-        playVsTone(620, 0.05, "triangle", 0.07, 780, ctx.sfx);
+        if (chosenCharId === "antonio") playWhipSonicSfx(false, ctx.sfx);
+        else if (chosenCharId === "imelda") playArcaneSfx(false, ctx.sfx);
+        else if (chosenCharId === "gennaro") playBladeSfx(false, ctx.sfx);
+        else if (chosenCharId === "pasqualina") playHolyChimeSfx(ctx.sfx);
+        else if (chosenCharId === "lama") playAxeWhooshSfx(false, ctx.sfx);
+        else playFlaskShatterSfx(false, ctx.sfx);
         renderStartModal();
       };
     });
@@ -2074,6 +2318,23 @@ function mountVampireVs(container, ctx) {
     modalLayer.innerHTML = "";
     modalLayer.hidden = true;
     canvas.focus({ preventScroll: true });
+    for (const p of players) {
+      if (!p || !p.alive) continue;
+      p.invuln = Math.max(p.invuln || 0, 0.48);
+      p.pulse = Math.max(p.pulse || 0, 0.25);
+      bossTelegraphs.push({ kind: "pulse", x: p.x, y: p.y, r: 120, col: "#fde047", life: 0.30, maxLife: 0.30 });
+      for (const e of enemies) {
+        if (e.hp <= 0 || e.boss) continue;
+        const dx = e.x - p.x, dy = e.y - p.y;
+        const d = Math.hypot(dx, dy) || 1;
+        if (d <= 125) {
+          const push = (1 - d / 135) * 260 + 90;
+          e.kbx += (dx / d) * push;
+          e.kby += (dy / d) * push;
+        }
+      }
+    }
+    playVsTone(660, 0.11, "triangle", 0.06, 990, ctx.sfx);
     if (isMp) ctx.net.sendAction({ type: "vs_resume" }, { reliable: true });
   }
 
@@ -2210,19 +2471,25 @@ function mountVampireVs(container, ctx) {
 
   function showChestModal(chestData, autoCloseSec = null) {
     clearChestTimers();
+    const mySess = ++chestSessionId;
     state = "chest";
     const { tier, chestTier = 1, bonusGold, rewards } = chestData;
     const hasEvo = rewards.some((r) => r.evo);
     const tMeta = CHEST_TIERS[chestTier] || CHEST_TIERS[1];
+    const cleanVfx = vsFeedbackPrefs.vfxDensity === "clean";
+    const speedDiv = cleanVfx ? 3 : 1;
 
-    // Classic ascending fanfare based on chest tier
+    // Classic ascending fanfare based on chest tier (P0 priority)
     const notes = tier >= 5 || chestTier >= 3
       ? [523, 587, 659, 784, 880, 987, 1046, 1318]
       : tier >= 3 || chestTier === 2
         ? [523, 659, 784, 1046]
         : [587, 880];
     notes.forEach((f, idx) => {
-      chestRevealTimers.push(setTimeout(() => playVsTone(f, 0.14, "triangle", 0.09, null, ctx.sfx), idx * 80));
+      chestRevealTimers.push(setTimeout(() => {
+        if (chestSessionId !== mySess) return;
+        playVsTone(f, 0.14, "triangle", 0.09, null, ctx.sfx, 0, "p0");
+      }, Math.round((idx * 80) / speedDiv)));
     });
 
     const tierLabel = chestTier >= 2
@@ -2236,27 +2503,89 @@ function mountVampireVs(container, ctx) {
     modalLayer.hidden = false;
     modalLayer.innerHTML = `
       <div class="vs-panel vs-chest-panel tier-${tier} chest-t${chestTier}${hasEvo ? " is-evo" : ""}">
-        ${(tier >= 3 || chestTier >= 2) ? `<div class="vs-chest-rays"></div>` : ""}
+        ${(!cleanVfx && (tier >= 3 || chestTier >= 2)) ? `<div class="vs-chest-rays"></div>` : ""}
         <div class="vamp-badge">${tierLabel}</div>
         <h3>${hasEvo ? "圣物与武器突破觉醒！" : `连续获得 ${rewards.length} 项战利品（含 +${bonusGold} 金币）`}</h3>
         <div class="vs-chest-list" id="vs-chest-items"></div>
-        <button type="button" class="vs-play-btn" id="vs-btn-chest-ok">收下战利品 (空格 / 回车)</button>
+        <button type="button" class="vs-play-btn" id="vs-btn-chest-ok">⏩ 跳过动画 (空格)</button>
       </div>
     `;
 
+    const panelEl = modalLayer.querySelector(".vs-chest-panel");
     const listEl = modalLayer.querySelector("#vs-chest-items");
+    const okBtn = modalLayer.querySelector("#vs-btn-chest-ok");
+    const spinIcons = ["🩸", "🪄", "🗡️", "📖", "🪓", "⚡", "✝️", "🔥", "🪙", "💎"];
+    const nodes = [];
+    chestAnimating = true;
+
+    const finalizeItem = (r, idx) => {
+      const node = nodes[idx];
+      if (!node || node.classList.contains("revealed")) return;
+      node.classList.remove("pending", "spinning");
+      node.classList.add("revealed");
+      if (r.evo || (r.relicTier && r.relicTier >= 3)) {
+        node.classList.add("evo-pop");
+        if (!cleanVfx) {
+          panelEl.classList.remove("evo-burst");
+          void panelEl.offsetWidth;
+          panelEl.classList.add("evo-burst");
+        }
+      }
+      node.querySelector(".vs-chest-ic").innerHTML = atlasIconHtml(r.atlasKey, r.icon, 24);
+      node.querySelector("strong").textContent = r.title;
+      node.querySelector("small").textContent = r.desc;
+    };
+
+    const finishAllSpinning = () => {
+      if (chestSessionId !== mySess) return;
+      while (chestRevealTimers.length) {
+        const h = chestRevealTimers.pop();
+        clearTimeout(h);
+        clearInterval(h);
+      }
+      rewards.forEach((r, idx) => finalizeItem(r, idx));
+      chestAnimating = false;
+      okBtn.textContent = "收下战利品 (空格 / 回车)";
+    };
+    skipChestSpinFn = finishAllSpinning;
+
+    let accMs = Math.round(280 / speedDiv);
     rewards.forEach((r, idx) => {
       const node = document.createElement("div");
-      node.className = "vs-chest-item" + (r.evo ? " evo" : "") + (r.relicTier ? ` t${r.relicTier}` : "") + " pending";
+      node.className = "vs-chest-item" + (r.evo ? " evo" : "") + (r.relicTier ? ` t${r.relicTier}` : "") + " pending spinning";
       node.innerHTML = `
-        <span class="vs-chest-ic">${atlasIconHtml(r.atlasKey, r.icon, 24)}</span>
-        <div><strong>${escHtml(r.title)}</strong><small>${escHtml(r.desc)}</small></div>
+        <span class="vs-chest-ic">${spinIcons[idx % spinIcons.length]}</span>
+        <div><strong>命运轮盘转动中...</strong><small>正在鉴定战利品</small></div>
       `;
       listEl.appendChild(node);
-      chestRevealTimers.push(setTimeout(() => {
-        node.classList.remove("pending");
-        node.classList.add("revealed");
-      }, idx * 140 + 40));
+      nodes.push(node);
+
+      let spinStep = 0;
+      const iv = setInterval(() => {
+        if (chestSessionId !== mySess || node.classList.contains("revealed")) {
+          clearInterval(iv);
+          return;
+        }
+        spinStep++;
+        const icEl = node.querySelector(".vs-chest-ic");
+        if (icEl) icEl.textContent = spinIcons[(idx + spinStep) % spinIcons.length];
+        if (!cleanVfx) playVsTone(340 + (spinStep % 6) * 55, 0.028, "triangle", 0.032, null, ctx.sfx, 0, "p2");
+      }, cleanVfx ? 40 : 65);
+      chestRevealTimers.push(iv);
+
+      const suspenseExtra = (r.evo || (r.relicTier && r.relicTier >= 3)) ? 220 : 0;
+      accMs += Math.round((240 + suspenseExtra) / speedDiv);
+      const tLock = setTimeout(() => {
+        if (chestSessionId !== mySess) return;
+        clearInterval(iv);
+        finalizeItem(r, idx);
+        playVsTone(r.evo ? 1046 : 680 + idx * 90, r.evo ? 0.16 : 0.07, "triangle", 0.09, r.evo ? 1318 : null, ctx.sfx, 0, "p0");
+        if (idx === rewards.length - 1) {
+          chestAnimating = false;
+          okBtn.textContent = "收下战利品 (空格 / 回车)";
+        }
+      }, accMs);
+      chestRevealTimers.push(tLock);
     });
 
     const closeChest = () => {
@@ -2270,8 +2599,11 @@ function mountVampireVs(container, ctx) {
         if (isMp && myIdx === 0) ctx.net.sendAction({ type: "vs_resume" }, { reliable: true });
       }
     };
-    const okBtn = modalLayer.querySelector("#vs-btn-chest-ok");
-    okBtn.onclick = () => { okBtn.blur(); closeChest(); };
+    okBtn.onclick = () => {
+      okBtn.blur();
+      if (chestAnimating) finishAllSpinning();
+      else closeChest();
+    };
     if (autoCloseSec) activeChestTimer = setTimeout(closeChest, autoCloseSec * 1000);
   }
 
@@ -2308,12 +2640,14 @@ function mountVampireVs(container, ctx) {
             <div class="vs-pause-box"><h4>📊 核心属性与当前上限</h4>${statsHtml}</div>
             <div class="vs-pause-box"><h4>🌋 当前怪潮异变词条</h4>${ecoHtml}</div>
           </div>
+          ${buildPrefsBarHtml()}
           <div class="vs-start-actions">
             <button type="button" class="vs-play-btn" id="vs-btn-resume">▶ 继续割草 (Esc / P)</button>
             <button type="button" class="vs-refund-btn" id="vs-btn-quit">🏠 返回战备台</button>
           </div>
         </div>
       `;
+      bindPrefsBar(modalLayer);
       modalLayer.querySelector("#vs-btn-resume").onclick = () => togglePause();
       modalLayer.querySelector("#vs-btn-quit").onclick = () => {
         meta.gold += runGold;
@@ -2529,12 +2863,70 @@ function mountVampireVs(container, ctx) {
     updateHud();
   }
 
-  function spawnBurstParticles(x, y, col, count = 6) {
-    if (particles.length > 180) return;
-    for (let i = 0; i < count; i++) {
+  function gridKey(gx, gy) {
+    return ((gx + 4096) * 8192) + (gy + 4096);
+  }
+
+  function rebuildEnemyGrid() {
+    enemyGrid.clear();
+    gridBucketUsed = 0;
+    for (let i = 0; i < enemies.length; i++) {
+      const e = enemies[i];
+      if (!e || e.hp <= 0) continue;
+      const key = gridKey(Math.floor(e.x / GRID_CELL), Math.floor(e.y / GRID_CELL));
+      let bucket = enemyGrid.get(key);
+      if (!bucket) {
+        bucket = gridBucketPool[gridBucketUsed] || (gridBucketPool[gridBucketUsed] = []);
+        bucket.length = 0;
+        gridBucketUsed++;
+        enemyGrid.set(key, bucket);
+      }
+      bucket.push(i);
+    }
+  }
+
+  function pushFloat(item) {
+    const tier = item.tier ?? 0;
+    if (vsFeedbackPrefs.dmgMode === "off" && tier <= 1) return;
+    if (vsFeedbackPrefs.dmgMode === "crit" && tier === 0) return;
+    if (tier === 0) {
+      let normalCount = 0;
+      for (let i = 0; i < floats.length; i++) {
+        if ((floats[i].tier ?? 0) === 0) normalCount++;
+      }
+      if (normalCount >= 36) {
+        const dropIdx = floats.findIndex((f) => (f.tier ?? 0) === 0);
+        if (dropIdx >= 0) floats.splice(dropIdx, 1);
+      }
+    }
+    if (floats.length >= 90) {
+      const dropIdx = floats.findIndex((f) => (f.tier ?? 0) === 0);
+      floats.splice(dropIdx >= 0 ? dropIdx : 0, 1);
+    }
+    const maxLife = item.maxLife || item.life || 0.55;
+    floats.push({
+      x: item.x,
+      y: item.y,
+      txt: item.txt,
+      col: item.col || "#f8fafc",
+      life: item.life ?? maxLife,
+      maxLife,
+      vx: item.vx || 0,
+      vy: item.vy ?? -28,
+      tier,
+      scale0: item.scale0 || (tier === 1 ? 1.45 : tier === 2 ? 1.24 : 1.08)
+    });
+  }
+
+  function spawnBurstParticles(x, y, col, count = 6, highPrio = false) {
+    const clean = vsFeedbackPrefs.vfxDensity === "clean";
+    const cap = clean ? (highPrio ? 95 : 70) : 180;
+    if (particles.length >= cap) return;
+    const actualCount = clean ? Math.max(1, Math.ceil(count * 0.5)) : count;
+    for (let i = 0; i < actualCount; i++) {
       const a = Math.random() * Math.PI * 2;
       const spd = 45 + Math.random() * 105;
-      particles.push({ x, y, vx: Math.cos(a) * spd, vy: Math.sin(a) * spd, col, life: 0.28 + Math.random() * 0.22 });
+      particles.push({ x, y, vx: Math.cos(a) * spd, vy: Math.sin(a) * spd, col, life: (clean ? 0.22 : 0.28) + Math.random() * 0.20 });
     }
   }
 
@@ -2562,7 +2954,7 @@ function mountVampireVs(container, ctx) {
     e.traitCd = 9.5;
     e.burstShield = 0;
     e.stunTimer = 0;
-    shakeTime = 0.3; shakeMag = 7;
+    applyShake(0.3, 7);
     bossTelegraphs.push({ kind: "ring", x: e.x, y: e.y, r: 140, col: "#c084fc", life: 0.55, maxLife: 0.55 });
     floats.push({ x: e.x, y: e.y - e.r - 22, txt: "💀 血条粉碎·三阶段纯进度条!", col: "#e879f9", life: 1.7, vy: -20 });
     showWaveBanner("💀⚠️【最终Boss三阶段·终焉沙漏】血条粉碎！攻击或拾取⚡晶核将破印推进至 100% 终结死神！");
@@ -2636,7 +3028,8 @@ function mountVampireVs(container, ctx) {
           e.stunTimer = 2.4;
           e.burstShield = 0;
           bossTelegraphs.push({ kind: "pulse", x: e.x, y: e.y, r: 96, col: "#fb7185", life: 0.34, maxLife: 0.34 });
-          floats.push({ x: e.x, y: e.y - e.r - 18, txt: "💥 血盾击碎·破防眩晕!", col: "#fde047", life: 1.25, vy: -24 });
+          pushFloat({ x: e.x, y: e.y - e.r - 18, txt: "💥 血盾击碎·破防眩晕!", col: "#fde047", life: 1.25, vy: -24, tier: 2 });
+          if (!isMp) hitSlowTimer = Math.max(hitSlowTimer, 0.042);
           playThunderCrackSfx(true, ctx.sfx);
         } else {
           e.aegisHp -= dmg;
@@ -2667,16 +3060,59 @@ function mountVampireVs(container, ctx) {
     }
     if (ownerPlayer && weaponId && weaponId !== "arcane_overload") {
       ownerPlayer.damageDone[weaponId] = (ownerPlayer.damageDone[weaponId] || 0) + dmg;
+      // Pasqualina Signature: every 12 weapon hits triggers localized Star Pulse shockwave
+      if (ownerPlayer.charId === "pasqualina" && (ownerPlayer.sigHitCd || 0) <= 0) {
+        ownerPlayer.sigHits = (ownerPlayer.sigHits || 0) + 1;
+        if (ownerPlayer.sigHits >= 12) {
+          ownerPlayer.sigHits = 0;
+          ownerPlayer.sigHitCd = 0.45;
+          bossTelegraphs.push({ kind: "pulse", x: e.x, y: e.y, r: 72, col: "#a855f7", life: 0.26, maxLife: 0.26 });
+          const starDmg = Math.round((16 + level * 2.5) * (st.might || 1));
+          for (let si = 0; si < enemies.length; si++) {
+            const sE = enemies[si];
+            if (sE && sE.hp > 0 && !(sE.invulnTimer > 0) && Math.hypot(sE.x - e.x, sE.y - e.y) <= 72 + sE.r) {
+              sE.hp -= sE.boss ? Math.min(starDmg, Math.round(sE.mhp * 0.02)) : starDmg;
+              sE.flash = 0.09;
+            }
+          }
+          playHolyChimeSfx(ctx.sfx);
+        }
+      }
     }
-    if (floats.length < 75) {
-      floats.push({
+    const isRapidDot = !isCrit && e.stunTimer <= 0 && !warded && (weaponId === "garlic" || weaponId === "water" || weaponId === "bible");
+    if (isRapidDot) {
+      const nowDot = performance.now();
+      e._dotAcc = (e._dotAcc || 0) + dmg;
+      if ((e._dotPopAt || 0) <= nowDot) {
+        const shownDot = e._dotAcc;
+        e._dotAcc = 0;
+        e._dotPopAt = nowDot + 150;
+        pushFloat({
+          x: e.x + (Math.random() - 0.5) * 14,
+          y: e.y - e.r - 4,
+          txt: String(shownDot),
+          col: "#cbd5e1",
+          life: 0.44,
+          vx: (Math.random() - 0.5) * 12,
+          vy: -26,
+          tier: 0
+        });
+      }
+    } else {
+      pushFloat({
         x: e.x + (Math.random() - 0.5) * 10,
         y: e.y - e.r - 4,
         txt: warded ? `🛡️${dmg}` : e.stunTimer > 0 ? `💥${dmg}!` : isCrit ? `${dmg}!` : String(dmg),
         col: warded ? "#94a3b8" : e.stunTimer > 0 ? "#fb7185" : isCrit ? "#facc15" : "#f8fafc",
-        life: 0.52,
-        vy: -30
+        life: isCrit ? 0.68 : 0.48,
+        vx: isCrit ? (Math.random() - 0.5) * 28 : (Math.random() - 0.5) * 10,
+        vy: isCrit ? -40 : -28,
+        tier: (warded || e.stunTimer > 0) ? 2 : isCrit ? 1 : 0
       });
+    }
+    if (isCrit) {
+      spawnBurstParticles(e.x, e.y, "#fde047", 4);
+      if (sfxGate("crit", 95)) playVsTone(1560, 0.055, "triangle", 0.04, 2093, ctx.sfx, 0, "p2");
     }
 
     // Storm Crown free sky lightning on crit
@@ -2726,6 +3162,22 @@ function mountVampireVs(container, ctx) {
     kills++;
     comboKills++;
     comboTimer = 2.4;
+    if (comboKills < 25) lastComboStage = 0;
+    else {
+      const stages = [25, 50, 100, 250, 500];
+      for (const ms of stages) {
+        if (comboKills >= ms && lastComboStage < ms) {
+          lastComboStage = ms;
+          if (killerPlayer) {
+            pushFloat({ x: killerPlayer.x, y: killerPlayer.y - 28, txt: `🔥 ${ms} 连斩破阵!`, col: ms >= 100 ? "#fde047" : "#fb923c", life: 1.15, vy: -22, tier: 2 });
+          }
+          if (sfxGate("combo_ms", 120)) {
+            playVsTone(587, 0.09, "triangle", 0.065, 880, ctx.sfx);
+            playVsTone(880, 0.11, "sine", 0.055, 1318, ctx.sfx, 0.05);
+          }
+        }
+      }
+    }
     const def = ENEMY_TYPES[e.t] || ENEMY_TYPES[0];
     const eco = getSpawnEcoModifiers();
     const sz = e.boss ? clamp(Math.round(e.r * 2.15), 48, 56) : e.elite ? 38 : clamp(Math.round(e.r * 2.7), 30, 34);
@@ -2736,6 +3188,19 @@ function mountVampireVs(container, ctx) {
     spawnBurstParticles(e.x, e.y, def.col, e.boss ? 20 : 6);
 
     if (killerPlayer && killerPlayer.alive) {
+      if (killerPlayer.charId === "antonio") {
+        killerPlayer.sigKills = (killerPlayer.sigKills || 0) + 1;
+        killerPlayer.sigTimer = 4.2;
+        if (killerPlayer.sigKills >= 8) {
+          killerPlayer.sigKills = 0;
+          killerPlayer.sigStacks = Math.min(5, (killerPlayer.sigStacks || 0) + 1);
+        }
+        if (e.elite || e.boss) {
+          killerPlayer.hp = Math.min(killerPlayer.maxHp, killerPlayer.hp + Math.round(killerPlayer.maxHp * 0.08));
+        }
+      } else if (killerPlayer.charId === "lama" && (killerPlayer.hp / Math.max(1, killerPlayer.maxHp)) < 0.45 && Math.random() < 0.08) {
+        killerPlayer.hp = Math.min(killerPlayer.maxHp, killerPlayer.hp + 2);
+      }
       if (weaponId === "garlic" && killerPlayer.evos?.garlic && Math.random() < 0.20) {
         killerPlayer.hp = Math.min(killerPlayer.maxHp, killerPlayer.hp + 1);
       }
@@ -2772,8 +3237,8 @@ function mountVampireVs(container, ctx) {
       if (tier >= 3 || e.isEliteBoss) {
         pickups.push({ kind: tier === 4 ? "rosary" : "magnet", x: e.x + 20, y: e.y - 12, val: 1, mag: false });
       }
-      shakeTime = 0.24;
-      shakeMag = 6;
+      applyShake(0.24, 6);
+      if (!isMp) hitSlowTimer = Math.max(hitSlowTimer, 0.044);
       playVsTone(660, 0.22, "triangle", 0.09, 1180, ctx.sfx);
 
       if (!enemies.some((other) => other !== e && other.isProgressBoss)) {
@@ -2800,8 +3265,8 @@ function mountVampireVs(container, ctx) {
     } else if (e.elite) {
       const eTier = eco.seals > 0 || simTime > 240 ? 2 : 1;
       pickups.push({ kind: "chest", x: e.x, y: e.y, val: eTier, mag: false });
-      shakeTime = 0.16;
-      shakeMag = 4.5;
+      applyShake(0.16, 4.5);
+      if (!isMp) hitSlowTimer = Math.max(hitSlowTimer, 0.036);
     } else if (pickups.length < 220) {
       const upgraded = eco.lootBonus > 0 && Math.random() < eco.lootBonus * 0.22;
       const gKind = e.xp >= 12 ? "gem_r" : (e.xp >= 5 || upgraded) ? "gem_g" : "gem_b";
@@ -2820,15 +3285,39 @@ function mountVampireVs(container, ctx) {
   function findAutoTargets(p, maxDist = 460, count = 1, preferBoss = false) {
     if (!p || enemies.length === 0) return [];
     const cand = [];
-    for (let i = 0; i < enemies.length; i++) {
-      const e = enemies[i];
-      if (e.hp <= 0) continue;
-      const d = Math.hypot(e.x - p.x, e.y - p.y);
-      if (d <= maxDist) {
-        const score = preferBoss
-          ? (e.boss && d < 320 ? d * 0.55 : e.elite && d < 280 ? d * 0.72 : d)
-          : d;
-        cand.push({ e, d, score });
+    if (enemyGrid.size > 0 && maxDist <= 520) {
+      const gx0 = Math.floor((p.x - maxDist) / GRID_CELL);
+      const gx1 = Math.floor((p.x + maxDist) / GRID_CELL);
+      const gy0 = Math.floor((p.y - maxDist) / GRID_CELL);
+      const gy1 = Math.floor((p.y + maxDist) / GRID_CELL);
+      for (let gx = gx0; gx <= gx1; gx++) {
+        for (let gy = gy0; gy <= gy1; gy++) {
+          const bucket = enemyGrid.get(gridKey(gx, gy));
+          if (!bucket) continue;
+          for (let bi = 0; bi < bucket.length; bi++) {
+            const e = enemies[bucket[bi]];
+            if (!e || e.hp <= 0) continue;
+            const d = Math.hypot(e.x - p.x, e.y - p.y);
+            if (d <= maxDist) {
+              const score = preferBoss
+                ? (e.boss && d < 320 ? d * 0.55 : e.elite && d < 280 ? d * 0.72 : d)
+                : d;
+              cand.push({ e, d, score });
+            }
+          }
+        }
+      }
+    } else {
+      for (let i = 0; i < enemies.length; i++) {
+        const e = enemies[i];
+        if (e.hp <= 0) continue;
+        const d = Math.hypot(e.x - p.x, e.y - p.y);
+        if (d <= maxDist) {
+          const score = preferBoss
+            ? (e.boss && d < 320 ? d * 0.55 : e.elite && d < 280 ? d * 0.72 : d)
+            : d;
+          cand.push({ e, d, score });
+        }
       }
     }
     if (cand.length === 0) return [];
@@ -3016,8 +3505,9 @@ function mountVampireVs(container, ctx) {
       const evo = !!p.evos.bible;
       const lb = getWeaponLimitBonus(p, "bible");
       const count = Math.min(8, (evo ? 4 : 1 + Math.ceil(lv * 0.8)) + st.amount + lb.extraAmt);
-      const orbitR = (76 + lv * 4) * st.area * lb.areaMult * (evo ? 1.12 : 1);
-      const spinSpd = evo ? 4.3 : 2.9 + lv * 0.22;
+      const orbitBoost = p.dashOrbitBoost > 0 ? 1.38 : 1;
+      const orbitR = (76 + lv * 4) * st.area * lb.areaMult * (evo ? 1.12 : 1) * orbitBoost;
+      const spinSpd = (evo ? 4.3 : 2.9 + lv * 0.22) * orbitBoost;
       const dmg = (13 + lv * 4) * st.might * lb.dmgMult * (evo ? 1.32 : 1);
       if (frame % 9 === 0) {
         let bibleHit = false;
@@ -3069,8 +3559,7 @@ function mountVampireVs(container, ctx) {
           }
           breakBraziersInCircle(tx, ty, blastR);
         }
-        shakeTime = 0.08;
-        shakeMag = 2.5;
+        applyShake(0.08, 2.5);
         playThunderCrackSfx(evo, ctx.sfx);
       }
     }
@@ -3252,10 +3741,10 @@ function mountVampireVs(container, ctx) {
     p.hp = Math.max(0, p.hp - dmg);
     p.invuln = 0.24;
     p.hurtFlash = 0.18;
+    playerHurtFlash = Math.max(playerHurtFlash, 0.22);
     p.pulse = Math.max(p.pulse || 0, 0.14);
-    shakeTime = 0.09;
-    shakeMag = 3;
-    playVsTone(140, 0.08, "sawtooth", 0.055, 75, ctx.sfx);
+    applyShake(0.09, 3);
+    playVsTone(140, 0.08, "sawtooth", 0.06, 75, ctx.sfx, 0, "p1");
 
     if (p.hp <= 0) {
       if ((p.revives || 0) > 0) {
@@ -3264,8 +3753,7 @@ function mountVampireVs(container, ctx) {
         p.hp = Math.max(1, Math.round(p.maxHp * (hasChrono ? 0.45 : 0.65)));
         p.invuln = 2.4;
         p.pulse = 0.35;
-        shakeTime = 0.25;
-        shakeMag = 5.5;
+        applyShake(0.25, 5.5);
         spawnBurstParticles(p.x, p.y, hasChrono ? "#38bdf8" : "#fde047", 18);
         bossTelegraphs.push({ kind: "pulse", x: p.x, y: p.y, r: 160, col: hasChrono ? "#38bdf8" : "#fde047", life: 0.36, maxLife: 0.36 });
         if (hasChrono) {
@@ -3379,12 +3867,117 @@ function mountVampireVs(container, ctx) {
   }
 
   // ===== Step Host Simulation =====
+  function triggerHeroDashSkill(p, dx, dy, st) {
+    const ch = CHARACTERS[p.charId] || CHARACTERS.antonio;
+    const dl = Math.hypot(dx, dy) || 1;
+    const ux = dx / dl, uy = dy / dl;
+    const ang = Math.atan2(uy, ux);
+    const dmgBase = (22 + level * 4.5) * (st.might || 1);
+    dashSkillCount++;
+    spawnBurstParticles(p.x, p.y, ch.color || "#38bdf8", 8);
+
+    if (ch.id === "antonio") {
+      // 猩红突袭：落点方向挥出暗红血爆斩，命中 >= 2 怪小幅回血
+      const reach = 108 * (st.area || 1);
+      const cx = p.x + ux * (reach * 0.56), cy = p.y + uy * (reach * 0.56);
+      slashedFx.push({ x: cx, y: cy, ox: p.x, oy: p.y, w: reach, h: 36, ang, evo: true, seed: Math.random() * 6.28, life: 0.30, maxLife: 0.30, sign: ux >= 0 ? 1 : -1 });
+      if (isMp && netVfxQueue.length < 14) netVfxQueue.push([0, Math.round(cx), Math.round(cy), Math.round(reach), 36, 1, ux >= 0 ? 1 : -1, Number(ang.toFixed(2)), Math.round(p.x), Math.round(p.y)]);
+      let hits = 0;
+      for (let i = enemies.length - 1; i >= 0; i--) {
+        const e = enemies[i];
+        if (Math.hypot(e.x - cx, e.y - cy) <= reach * 0.62 + e.r) {
+          hits++;
+          if (damageEnemy(e, dmgBase * 1.15, p, ch.weapon, 130, p.x, p.y, false)) enemies.splice(i, 1);
+        }
+      }
+      if (hits >= 2) p.hp = Math.min(p.maxHp, p.hp + 2);
+      playWhipSonicSfx(true, ctx.sfx);
+    } else if (ch.id === "imelda") {
+      // 闪现奥爆：原地释放 2 枚追踪奥术球
+      const tgts = findAutoTargets(p, 380, 2, true);
+      for (let i = 0; i < 2; i++) {
+        const tgt = tgts[i % Math.max(1, tgts.length)];
+        const ba = tgt ? Math.atan2(tgt.y - p.y, tgt.x - p.x) : ang + (i === 0 ? -0.35 : 0.35);
+        projectiles.push({
+          kind: 1, owner: p.slot, wId: ch.weapon,
+          x: p.x, y: p.y, vx: Math.cos(ba) * 350, vy: Math.sin(ba) * 350,
+          r: 8 * (st.area || 1), dmg: dmgBase, pierce: 2, homing: 4.8,
+          trail: [{ x: p.x, y: p.y }], hitIds: new Set(), life: 1.4
+        });
+      }
+      pushSkillFlash({ kind: "cast_arcane", x: p.x, y: p.y, r: 22, col: "#38bdf8", ang, life: 0.22, maxLife: 0.22 });
+      playArcaneSfx(true, ctx.sfx);
+    } else if (ch.id === "gennaro") {
+      // 影步背刺：突袭路径暴击背刺斩
+      for (let i = enemies.length - 1; i >= 0; i--) {
+        const e = enemies[i];
+        const px = p.x + ux * 44, py = p.y + uy * 44;
+        if (Math.hypot(e.x - px, e.y - py) <= 68 + e.r) {
+          pushSkillFlash({ kind: "hit_slash", x: e.x, y: e.y, ang, col: "#34d399", life: 0.18, maxLife: 0.18 });
+          if (damageEnemy(e, dmgBase * 1.1, p, ch.weapon, 55, p.x, p.y, true)) enemies.splice(i, 1);
+        }
+      }
+      playBladeSfx(true, ctx.sfx);
+    } else if (ch.id === "pasqualina") {
+      // 圣光扩环：0.85s 护环加速扩张 + 推开近身怪
+      p.dashOrbitBoost = 0.85;
+      const rad = 112 * (st.area || 1);
+      bossTelegraphs.push({ kind: "pulse", x: p.x, y: p.y, r: rad, col: "#a855f7", life: 0.28, maxLife: 0.28 });
+      for (let i = enemies.length - 1; i >= 0; i--) {
+        const e = enemies[i];
+        if (Math.hypot(e.x - p.x, e.y - p.y) <= rad + e.r) {
+          if (damageEnemy(e, dmgBase * 0.9, p, ch.weapon, 150, p.x, p.y)) enemies.splice(i, 1);
+        }
+      }
+      playHolyChimeSfx(ctx.sfx);
+    } else if (ch.id === "lama") {
+      // 重斧震地：落点冲击重击波 + 强击退
+      const sx = p.x + ux * 54, sy = p.y + uy * 54;
+      const rad = 110 * (st.area || 1);
+      bossTelegraphs.push({ kind: "pulse", x: sx, y: sy, r: rad, col: "#f97316", life: 0.30, maxLife: 0.30 });
+      pushSkillFlash({ kind: "hit_cleave", x: sx, y: sy, r: 28, ang, col: "#fb923c", life: 0.24, maxLife: 0.24 });
+      for (let i = enemies.length - 1; i >= 0; i--) {
+        const e = enemies[i];
+        if (Math.hypot(e.x - sx, e.y - sy) <= rad + e.r) {
+          if (damageEnemy(e, dmgBase * 1.28, p, ch.weapon, 195, sx, sy)) enemies.splice(i, 1);
+        }
+      }
+      applyShake(0.12, 4);
+      playFireBlastSfx(true, ctx.sfx);
+    } else {
+      // 克莱里奇 圣泉留痕：沿途撒出 2 滩临时圣水区
+      for (let k = 0; k < 2 && holyZones.length < 22; k++) {
+        holyZones.push({
+          owner: p.slot,
+          x: p.x + ux * (k * 42),
+          y: p.y + uy * (k * 42),
+          r: 48 * (st.area || 1),
+          dmg: dmgBase * 0.42,
+          evo: false,
+          life: 2.2,
+          tickCd: 0
+        });
+      }
+      pushSkillFlash({ kind: "splash_burst", x: p.x, y: p.y, r: 42, col: "#60a5fa", life: 0.28, maxLife: 0.28 });
+      playFlaskShatterSfx(false, ctx.sfx);
+    }
+  }
+
   function stepHost(dt) {
+    if (!isMp && hitSlowTimer > 0) {
+      hitSlowTimer = Math.max(0, hitSlowTimer - dt);
+      dt *= 0.28;
+    }
     simTime += dt;
     frame++;
     if (freezeTimer > 0) freezeTimer = Math.max(0, freezeTimer - dt);
     if (bloodHarvestTimer > 0) bloodHarvestTimer = Math.max(0, bloodHarvestTimer - dt);
     if (shakeTime > 0) shakeTime = Math.max(0, shakeTime - dt);
+    if (playerHurtFlash > 0) playerHurtFlash = Math.max(0, playerHurtFlash - dt);
+    if (xpFlashTimer > 0) {
+      xpFlashTimer = Math.max(0, xpFlashTimer - dt);
+      xpFillEl.classList.toggle("is-glow", xpFlashTimer > 0);
+    }
     if (pendingEliteBossTimer > 0) {
       pendingEliteBossTimer -= dt;
       if (pendingEliteBossTimer <= 0) {
@@ -3408,7 +4001,12 @@ function mountVampireVs(container, ctx) {
       const st = getPlayerStats(p);
       if (p.invuln > 0) p.invuln = Math.max(0, p.invuln - dt);
       if (p.hurtFlash > 0) p.hurtFlash = Math.max(0, p.hurtFlash - dt);
-      if (p.dashCd > 0) p.dashCd = Math.max(0, p.dashCd - dt);
+      if (p.dashCd > 0) {
+        p.dashCd = Math.max(0, p.dashCd - dt);
+        if (p.dashCd === 0) p.dashReadyFlash = 0.26;
+      }
+      if (p.dashReadyFlash > 0) p.dashReadyFlash = Math.max(0, p.dashReadyFlash - dt);
+      if (p.dashOrbitBoost > 0) p.dashOrbitBoost = Math.max(0, p.dashOrbitBoost - dt);
       if (p.pulse > 0) p.pulse = Math.max(0, p.pulse - dt);
       if (p.slowTimer > 0) p.slowTimer = Math.max(0, p.slowTimer - dt);
       if (Array.isArray(p.trail)) {
@@ -3422,13 +4020,15 @@ function mountVampireVs(container, ctx) {
         const dx = Math.abs(inp.mx) > 0.05 || Math.abs(inp.my) > 0.05 ? inp.mx : p.fx;
         const dy = Math.abs(inp.mx) > 0.05 || Math.abs(inp.my) > 0.05 ? inp.my : p.fy;
         const dl = Math.hypot(dx, dy) || 1;
+        const baseCd = p.charId === "gennaro" ? 2.1 : 2.8;
         p.dashLeft = 0.16;
-        p.dashCd = 2.8 * (st.dashCdMult || 1);
+        p.dashMaxCd = baseCd * (st.dashCdMult || 1);
+        p.dashCd = p.dashMaxCd;
+        p.dashReadyFlash = 0;
         p.invuln = Math.max(p.invuln, 0.28);
         p.pulse = 0.22;
         p.dashVx = (dx / dl) * 530; p.dashVy = (dy / dl) * 530;
-        spawnBurstParticles(p.x, p.y, "#38bdf8", 6);
-        playVsTone(420, 0.09, "triangle", 0.06, 980, ctx.sfx);
+        triggerHeroDashSkill(p, dx, dy, st);
       }
 
       if (p.dashLeft > 0) {
@@ -3439,14 +4039,79 @@ function mountVampireVs(container, ctx) {
         p.dashLeft = Math.max(0, p.dashLeft - dt);
         p.x += p.dashVx * dt; p.y += p.dashVy * dt;
       } else if (Math.hypot(inp.mx, inp.my) > 0.05) {
-        p.x += inp.mx * st.speed * dt; p.y += inp.my * st.speed * dt;
+        const moveDist = st.speed * dt;
+        p.x += inp.mx * moveDist; p.y += inp.my * moveDist;
         const l = Math.hypot(inp.mx, inp.my) || 1;
         p.fx = inp.mx / l; p.fy = inp.my / l;
+        if (p.charId === "gennaro") {
+          p.stepDist = (p.stepDist || 0) + moveDist;
+          if (p.stepDist >= 240) {
+            p.stepDist = 0;
+            const baseA = Math.atan2(p.fy, p.fx);
+            const evoK = !!p.evos?.knife;
+            for (let ki = -1; ki <= 1; ki++) {
+              const ka = baseA + ki * 0.18;
+              projectiles.push({
+                kind: evoK ? 3 : 2, owner: p.slot, wId: "knife",
+                x: p.x, y: p.y, vx: Math.cos(ka) * 420, vy: Math.sin(ka) * 420,
+                r: 6, dmg: (14 + level * 3) * (st.might || 1), pierce: evoK ? 3 : 1,
+                trail: [{ x: p.x, y: p.y }], hitIds: new Set(), life: 1.0
+              });
+            }
+            playBladeSfx(evoK, ctx.sfx);
+          }
+        }
         p.dustCd = (p.dustCd || 0) - dt;
         if (p.dustCd <= 0 && particles.length < 180) {
           p.dustCd = 0.13;
           particles.push({ x: p.x - p.fx * 6 + (Math.random() - 0.5) * 6, y: p.y + 12, vx: -p.fx * 18, vy: -8 - Math.random() * 10, col: "rgba(226,232,240,0.45)", life: 0.24 });
         }
+      }
+      // Hero Signature Per-Frame State & Main Weapon Awakening Check
+      if (p.sigHitCd > 0) p.sigHitCd = Math.max(0, p.sigHitCd - dt);
+      if (p.overhealCd > 0) p.overhealCd = Math.max(0, p.overhealCd - dt);
+      if (p.sigTimer > 0) {
+        p.sigTimer = Math.max(0, p.sigTimer - dt);
+        if (p.sigTimer === 0 && p.charId === "antonio" && p.sigStacks > 0) {
+          p.sigStacks = Math.max(0, p.sigStacks - 1);
+          if (p.sigStacks > 0) p.sigTimer = 1.6;
+        }
+      }
+      if (p.charId === "lama" && frame % 10 === 0) {
+        let nearCnt = 0;
+        const gx0 = Math.floor((p.x - 160) / GRID_CELL), gx1 = Math.floor((p.x + 160) / GRID_CELL);
+        const gy0 = Math.floor((p.y - 160) / GRID_CELL), gy1 = Math.floor((p.y + 160) / GRID_CELL);
+        for (let gx = gx0; gx <= gx1; gx++) {
+          for (let gy = gy0; gy <= gy1; gy++) {
+            const bkt = enemyGrid.get(gridKey(gx, gy));
+            if (bkt) nearCnt += bkt.length;
+          }
+        }
+        p.lamaStacks = Math.min(6, Math.floor(nearCnt / 6));
+      }
+      if (p.charId === "clerici") {
+        p.sigTickCd = (p.sigTickCd ?? 6.0) - dt;
+        if (p.sigTickCd <= 0) {
+          p.sigTickCd = 6.0;
+          p.hp = Math.min(p.maxHp, p.hp + 3);
+          bossTelegraphs.push({ kind: "pulse", x: p.x, y: p.y, r: 95, col: "#60a5fa", life: 0.30, maxLife: 0.30 });
+          for (const e of enemies) {
+            if (!e || e.hp <= 0 || e.boss) continue;
+            const d = Math.hypot(e.x - p.x, e.y - p.y) || 1;
+            if (d <= 95 + e.r) {
+              e.kbx += ((e.x - p.x) / d) * 140;
+              e.kby += ((e.y - p.y) / d) * 140;
+            }
+          }
+          playHolyChimeSfx(ctx.sfx);
+        }
+      }
+      const chHero = CHARACTERS[p.charId];
+      if (!p.mainAwakened && chHero && p.evos?.[chHero.weapon]) {
+        p.mainAwakened = true;
+        const wD = WEAPONS[chHero.weapon];
+        showWaveBanner(`${wD.evoIcon}【本命觉醒】${chHero.name} 进化【${wD.evoName}】，完全体姿态开启！`);
+        bossTelegraphs.push({ kind: "pulse", x: p.x, y: p.y, r: 140, col: chHero.color, life: 0.38, maxLife: 0.38 });
       }
       if (mDef.boundedY) p.y = clamp(p.y, -LIB_HALF_H + 18, LIB_HALF_H - 18);
     };
@@ -3761,8 +4426,7 @@ function mountVampireVs(container, ctx) {
               e.enraged = true;
               e.burstShield = Math.max(e.burstShield || 0, 1.0);
               e.spd *= 1.20;
-              shakeTime = 0.18;
-              shakeMag = 4.5;
+              applyShake(0.18, 4.5);
               floats.push({ x: e.x, y: e.y - e.r - 12, txt: "🔥 首领狂暴护盾!", col: "#ef4444", life: 1.2, vy: -22 });
             }
             if (e.enraged) {
@@ -4076,21 +4740,37 @@ function mountVampireVs(container, ctx) {
       }
     }
 
+    rebuildEnemyGrid();
     const len = enemies.length;
-    for (let i = 0; i < len; i++) {
+    const sepStride = len >= 300 ? 3 : len >= 180 ? 2 : 1;
+    const sepPhase = frame % sepStride;
+    for (let i = sepPhase; i < len; i += sepStride) {
       const a = enemies[i];
-      for (let j = i + 1; j < Math.min(len, i + 9); j++) {
-        const b = enemies[j];
-        const dx = a.x - b.x, dy = a.y - b.y, dist = Math.hypot(dx, dy), minD = a.r + b.r;
-        if (dist > 0.1 && dist < minD) {
-          const push = (minD - dist) * 0.34;
-          a.x += (dx / dist) * push; a.y += (dy / dist) * push;
-          b.x -= (dx / dist) * push; b.y -= (dy / dist) * push;
+      if (!a || a.hp <= 0) continue;
+      const agx = Math.floor(a.x / GRID_CELL);
+      const agy = Math.floor(a.y / GRID_CELL);
+      for (let gx = agx - 1; gx <= agx + 1; gx++) {
+        for (let gy = agy - 1; gy <= agy + 1; gy++) {
+          const bucket = enemyGrid.get(gridKey(gx, gy));
+          if (!bucket) continue;
+          for (let bi = 0; bi < bucket.length; bi++) {
+            const j = bucket[bi];
+            if (j <= i) continue;
+            const b = enemies[j];
+            if (!b || b.hp <= 0) continue;
+            const dx = a.x - b.x, dy = a.y - b.y, dist = Math.hypot(dx, dy), minD = a.r + b.r;
+            if (dist > 0.1 && dist < minD) {
+              const push = (minD - dist) * 0.34;
+              a.x += (dx / dist) * push; a.y += (dy / dist) * push;
+              b.x -= (dx / dist) * push; b.y -= (dy / dist) * push;
+            }
+          }
         }
       }
     }
 
-    // Pickups & Magnet Vacuum
+    // Two-Stage Elastic Magnet Vacuum & Pentatonic Gem Chimes
+    const MAG_SCALE = [523, 587, 659, 784, 880, 1046, 1175, 1318];
     for (let i = pickups.length - 1; i >= 0; i--) {
       const pk = pickups[i];
       let nearest = null, nearD = 99999;
@@ -4102,20 +4782,57 @@ function mountVampireVs(container, ctx) {
       const st = getPlayerStats(nearest);
       const isGem = pk.kind.startsWith("gem") || pk.kind === "coin";
       if ((isGem && nearD < st.magnet) || pk.mag) {
-        pk.mag = true;
+        if (!pk.mag) {
+          pk.mag = true;
+          pk.magPhase = 1;
+          pk.magTimer = 0;
+          pk.trail = [];
+        } else if (!pk.magPhase) {
+          pk.magPhase = 1;
+          pk.magTimer = pk.magTimer || 0;
+          if (!pk.trail) pk.trail = [];
+        }
+        pk.magTimer += dt;
         const dx = nearest.x - pk.x, dy = nearest.y - pk.y, d = Math.hypot(dx, dy) || 1;
-        pk.x += (dx / d) * 410 * dt; pk.y += (dy / d) * 410 * dt;
+        const ux = dx / d, uy = dy / d;
+        if (pk.magTimer < 0.13) {
+          // Stage 1: brief outward tension pop
+          const outSpd = 135 * (1 - pk.magTimer / 0.13);
+          pk.x -= ux * outSpd * dt;
+          pk.y -= uy * outSpd * dt;
+        } else {
+          // Stage 2: accelerating pull + glowing ribbon trail
+          pk.magPhase = 2;
+          pk.trail.push({ x: pk.x, y: pk.y });
+          if (pk.trail.length > 4) pk.trail.shift();
+          const pullT = pk.magTimer - 0.13;
+          const spd = Math.min(1180, 270 + pullT * pullT * 3200);
+          pk.x += ux * spd * dt;
+          pk.y += uy * spd * dt;
+        }
       }
 
       if (Math.hypot(nearest.x - pk.x, nearest.y - pk.y) <= 18) {
         pickups.splice(i, 1);
         if (pk.kind.startsWith("gem")) {
           xp += Math.max(1, Math.round(pk.val * st.xpMult));
+          xpFlashTimer = 0.18;
+          xpFillEl.classList.add("is-glow");
+          if (nearest.charId === "imelda") {
+            nearest.sigGems = (nearest.sigGems || 0) + 1;
+            if (nearest.sigGems >= 15) {
+              nearest.sigGems = 0;
+              nearest.sigTimer = 3.5;
+              bossTelegraphs.push({ kind: "pulse", x: nearest.x, y: nearest.y, r: 76, col: "#38bdf8", life: 0.28, maxLife: 0.28 });
+              pushFloat({ x: nearest.x, y: nearest.y - 24, txt: "🪄 奥术共鸣开启!", col: "#7dd3fc", life: 1.0, vy: -24, tier: 2 });
+              playArcaneSfx(true, ctx.sfx);
+            }
+          }
           const now = performance.now();
-          if (now - lastXpChimeAt > 48) {
-            gemCombo = now - lastXpChimeAt < 260 ? Math.min(12, gemCombo + 1) : 0;
+          if (now - lastXpChimeAt > 44) {
+            gemCombo = now - lastXpChimeAt < 280 ? (gemCombo + 1) % MAG_SCALE.length : 0;
             lastXpChimeAt = now;
-            playVsTone(580 + gemCombo * 42, 0.045, "sine", 0.04, null, ctx.sfx);
+            playVsTone(MAG_SCALE[gemCombo], 0.055, "sine", 0.042, null, ctx.sfx, 0, "p2");
           }
           if (xp >= nextXp) {
             xp -= nextXp;
@@ -4126,18 +4843,27 @@ function mountVampireVs(container, ctx) {
         } else if (pk.kind === "coin") {
           const gGain = Math.round(pk.val * st.greed);
           runGold += gGain;
-          floats.push({ x: pk.x, y: pk.y - 12, txt: `+${gGain}🪙`, col: "#facc15", life: 0.7, vy: -24 });
+          pushFloat({ x: pk.x, y: pk.y - 12, txt: `+${gGain}🪙`, col: "#facc15", life: 0.7, vy: -24, tier: 3 });
           playVsTone(980, 0.05, "triangle", 0.05, 1320, ctx.sfx);
         } else if (pk.kind === "chicken") {
           nearest.hp = Math.min(nearest.maxHp, nearest.hp + 30);
           nearest.pulse = 0.2;
-          floats.push({ x: nearest.x, y: nearest.y - 16, txt: "+30❤️", col: "#4ade80", life: 0.9, vy: -26 });
+          pushFloat({ x: nearest.x, y: nearest.y - 16, txt: "+30❤️", col: "#4ade80", life: 0.9, vy: -26, tier: 3 });
           playVsTone(660, 0.09, "sine", 0.07, 880, ctx.sfx);
         } else if (pk.kind === "magnet") {
-          for (const other of pickups) if (other.kind.startsWith("gem") || other.kind === "coin") other.mag = true;
-          nearest.pulse = 0.2;
-          floats.push({ x: nearest.x, y: nearest.y - 20, txt: "🧲 全图吸星!", col: "#38bdf8", life: 1.1, vy: -22 });
-          playVsTone(740, 0.14, "triangle", 0.07, 1480, ctx.sfx);
+          for (const other of pickups) {
+            if (other.kind.startsWith("gem") || other.kind === "coin") {
+              other.mag = true;
+              other.magPhase = 1;
+              other.magTimer = 0;
+              other.trail = [];
+            }
+          }
+          nearest.pulse = 0.26;
+          bossTelegraphs.push({ kind: "pulse", x: nearest.x, y: nearest.y, r: 220, col: "#38bdf8", life: 0.42, maxLife: 0.42 });
+          pushFloat({ x: nearest.x, y: nearest.y - 20, txt: "🧲 全图吸星!", col: "#38bdf8", life: 1.15, vy: -22, tier: 2 });
+          playVsTone(440, 0.08, "triangle", 0.07, 220, ctx.sfx, 0);
+          playVsTone(520, 0.16, "triangle", 0.075, 1480, ctx.sfx, 0.06);
         } else if (pk.kind === "freeze") {
           freezeTimer = 6.0;
           nearest.pulse = 0.2;
@@ -4149,7 +4875,7 @@ function mountVampireVs(container, ctx) {
             if (!enemies[ei].boss) { killEnemy(enemies.splice(ei, 1)[0], nearest, null); cleared++; }
           }
           nearest.pulse = 0.26;
-          shakeTime = 0.25; shakeMag = 6;
+          applyShake(0.25, 6);
           floats.push({ x: nearest.x, y: nearest.y - 22, txt: `📿 圣光清屏 (${cleared})`, col: "#fef08a", life: 1.2, vy: -20 });
           playVsTone(1046, 0.22, "triangle", 0.09, 523, ctx.sfx);
         } else if (pk.kind === "seal_node") {
@@ -4207,9 +4933,20 @@ function mountVampireVs(container, ctx) {
     for (let i = particles.length - 1; i >= 0; i--) {
       const pt = particles[i];
       pt.x += pt.vx * dt; pt.y += pt.vy * dt; pt.life -= dt;
-      if (pt.life <= 0) particles.splice(i, 1);
+      if (pt.life <= 0) {
+        particles[i] = particles[particles.length - 1];
+        particles.pop();
+      }
     }
-    for (let i = floats.length - 1; i >= 0; i--) { floats[i].life -= dt; floats[i].y += floats[i].vy * dt; if (floats[i].life <= 0) floats.splice(i, 1); }
+    for (let i = floats.length - 1; i >= 0; i--) {
+      floats[i].life -= dt;
+      if (floats[i].vx) floats[i].x += floats[i].vx * dt;
+      floats[i].y += floats[i].vy * dt;
+      if (floats[i].life <= 0) {
+        floats[i] = floats[floats.length - 1];
+        floats.pop();
+      }
+    }
   }
 
   // ===== Network Sync =====
@@ -4522,9 +5259,24 @@ function mountVampireVs(container, ctx) {
       }
     }
 
-    // 4. Pickups (Tiered Chest Halo & Seal Nodes)
+    // 4. Pickups (Tiered Chest Halo, Seal Nodes & Two-Stage Magnet Ribbon Trails)
     for (const pk of pickups) {
       const sx = toSX(pk.x), sy = toSY(pk.y);
+      if (pk.mag && Array.isArray(pk.trail) && pk.trail.length > 0) {
+        const tCol = pk.kind === "gem_r" ? "#f43f5e" : pk.kind === "gem_g" ? "#4ade80" : pk.kind === "coin" ? "#facc15" : "#38bdf8";
+        g.save();
+        g.strokeStyle = tCol;
+        g.lineCap = "round";
+        for (let ti = 0; ti < pk.trail.length; ti++) {
+          const n0 = pk.trail[ti];
+          const n1 = ti + 1 < pk.trail.length ? pk.trail[ti + 1] : pk;
+          const frac = (ti + 1) / (pk.trail.length + 1);
+          g.globalAlpha = frac * 0.72;
+          g.lineWidth = Math.max(1.5, 3.2 * frac);
+          g.beginPath(); g.moveTo(toSX(n0.x), toSY(n0.y)); g.lineTo(toSX(n1.x), toSY(n1.y)); g.stroke();
+        }
+        g.restore();
+      }
       if (sx < -26 || sx > W + 26 || sy < -26 || sy > H + 26) continue;
       if (pk.kind === "seal_node") {
         const pulse = 12 + Math.sin(frame * 0.25 + pk.x) * 3;
@@ -5029,15 +5781,22 @@ function mountVampireVs(container, ctx) {
       }
 
       const hSp = useAtlas ? VS_ATLAS.sprites[`hero_${p.charId}`] : null;
-      if (hSp && Array.isArray(p.trail)) {
+      const hTintSp = useAtlas ? VS_ATLAS.tint[`hero_${p.charId}`] : sprites[`tint_${p.charId}`];
+      if (Array.isArray(p.trail) && p.trail.length > 0) {
         for (const tr of p.trail) {
           const tx = toSX(tr.x), ty = toSY(tr.y);
-          const alpha = clamp(tr.life / tr.maxLife, 0, 1) * 0.42;
+          const alpha = clamp(tr.life / tr.maxLife, 0, 1) * 0.52;
           g.save();
-          g.globalAlpha = alpha;
           g.translate(tx, ty);
           if (tr.fx < 0) g.scale(-1, 1);
-          g.drawImage(hSp, -17, -17, 34, 34);
+          if (hTintSp) {
+            g.globalAlpha = alpha;
+            g.drawImage(hTintSp, -17, -17, 34, 34);
+          }
+          if (hSp) {
+            g.globalAlpha = alpha * 0.45;
+            g.drawImage(hSp, -17, -17, 34, 34);
+          }
           g.restore();
         }
       }
@@ -5046,8 +5805,9 @@ function mountVampireVs(container, ctx) {
         const lv = p.weapons.bible, evo = !!p.evos.bible, st = getPlayerStats(p);
         const lb = getWeaponLimitBonus(p, "bible");
         const count = Math.min(10, (evo ? 4 : 1 + lv) + st.amount + lb.extraAmt);
-        const orbitR = (78 + lv * 4) * st.area * lb.areaMult * (evo ? 1.15 : 1);
-        const spinSpd = evo ? 4.5 : 3.0 + lv * 0.22;
+        const orbitBoost = p.dashOrbitBoost > 0 ? 1.38 : 1;
+        const orbitR = (78 + lv * 4) * st.area * lb.areaMult * (evo ? 1.15 : 1) * orbitBoost;
+        const spinSpd = (evo ? 4.5 : 3.0 + lv * 0.22) * orbitBoost;
         const bSp = useAtlas ? VS_ATLAS.sprites[evo ? "evo_bible" : "wpn_bible"] : null;
 
         // Luminous circular mana track
@@ -5118,6 +5878,36 @@ function mountVampireVs(container, ctx) {
       g.fillStyle = "#09090b"; g.fillRect(sx - 16, sy + 16, 32, 4);
       g.fillStyle = p.slot === myIdx ? "#22c55e" : "#38bdf8";
       g.fillRect(sx - 16, sy + 16, clamp((p.hp / Math.max(1, p.maxHp)) * 32, 0, 32), 4);
+      // Hero Dash Cooldown Arc & Ready Flash
+      const heroCol = CHARACTERS[p.charId]?.color || "#38bdf8";
+      if (p.mainAwakened || level >= 15) {
+        g.save();
+        g.translate(sx, sy + 10);
+        g.rotate(simTime * 0.9);
+        g.globalAlpha = 0.24 + Math.sin(simTime * 3) * 0.06;
+        g.strokeStyle = heroCol;
+        g.lineWidth = 1.4;
+        g.setLineDash([5, 4]);
+        g.beginPath(); g.arc(0, 0, 22, 0, Math.PI * 2); g.stroke();
+        g.restore();
+      }
+      if (p.dashCd > 0) {
+        const readyFrac = clamp(1 - p.dashCd / Math.max(0.5, p.dashMaxCd || 2.8), 0, 1);
+        g.save();
+        g.strokeStyle = "rgba(148, 163, 184, 0.32)";
+        g.lineWidth = 2;
+        g.beginPath(); g.arc(sx, sy + 10, 18, 0.22 * Math.PI, 0.78 * Math.PI); g.stroke();
+        g.strokeStyle = heroCol;
+        g.beginPath(); g.arc(sx, sy + 10, 18, 0.22 * Math.PI, 0.22 * Math.PI + 0.56 * Math.PI * readyFrac); g.stroke();
+        g.restore();
+      } else {
+        g.save();
+        g.globalAlpha = p.dashReadyFlash > 0 ? 0.95 : 0.42;
+        g.strokeStyle = p.dashReadyFlash > 0 ? "#ffffff" : heroCol;
+        g.lineWidth = p.dashReadyFlash > 0 ? 2.6 : 1.5;
+        g.beginPath(); g.arc(sx, sy + 10, 18 - (p.dashReadyFlash > 0 ? (1 - p.dashReadyFlash / 0.26) * 4 : 0), 0.25 * Math.PI, 0.75 * Math.PI); g.stroke();
+        g.restore();
+      }
       if (isMp) {
         g.font = "bold 10px monospace"; g.textAlign = "center";
         g.fillStyle = p.slot === 0 ? "#fde047" : "#38bdf8";
@@ -5530,13 +6320,29 @@ function mountVampireVs(container, ctx) {
       g.restore();
     }
 
-    // 10. Floating Damage Numbers
-    g.font = "bold 12px monospace"; g.textAlign = "center";
+    // 10. Tiered Floating Damage Numbers (Overshoot Pop on Crits & Mechanics)
+    g.textAlign = "center";
     for (const fl of floats) {
       const sx = toSX(fl.x), sy = toSY(fl.y);
-      g.globalAlpha = clamp(fl.life * 2, 0, 1);
-      g.fillStyle = "#000"; g.fillText(fl.txt, sx + 1, sy + 1);
-      g.fillStyle = fl.col; g.fillText(fl.txt, sx, sy);
+      const tier = fl.tier ?? 0;
+      const maxL = fl.maxLife || 0.55;
+      const p = clamp(1 - fl.life / maxL, 0, 1);
+      const alpha = clamp(fl.life * 2.2, 0, 1);
+      let sc = 1;
+      if (tier >= 1) {
+        sc = p < 0.16 ? 0.8 + (p / 0.16) * ((fl.scale0 || 1.35) - 0.8) : Math.max(1, (fl.scale0 || 1.35) - (p - 0.16) * 0.65);
+      }
+      g.save();
+      g.globalAlpha = alpha;
+      g.translate(sx, sy);
+      if (sc !== 1) g.scale(sc, sc);
+      g.font = tier === 1 ? "bold 15px monospace" : tier === 2 ? "bold 13.5px sans-serif" : "bold 11.5px monospace";
+      g.lineWidth = tier >= 1 ? 3 : 2;
+      g.strokeStyle = "rgba(0, 0, 0, 0.9)";
+      g.strokeText(fl.txt, 0, 0);
+      g.fillStyle = fl.col;
+      g.fillText(fl.txt, 0, 0);
+      g.restore();
     }
     g.globalAlpha = 1; g.textAlign = "left";
 
@@ -5558,14 +6364,49 @@ function mountVampireVs(container, ctx) {
     for (const mk of markers) {
       const sx = toSX(mk.x), sy = toSY(mk.y);
       if (sx < 14 || sx > W - 14 || sy < 50 || sy > H - 14) {
-        const ix = clamp(sx, 20, W - 20), iy = clamp(sy, 56, H - 20);
-        g.fillStyle = mk.col; g.beginPath(); g.arc(ix, iy, 12, 0, Math.PI * 2); g.fill();
-        g.font = "13px sans-serif"; g.textAlign = "center"; g.fillText(mk.icon, ix, iy + 5); g.textAlign = "left";
+        const ix = clamp(sx, 22, W - 22), iy = clamp(sy, 58, H - 22);
+        const ang = Math.atan2(sy - H / 2, sx - W / 2);
+        const pulseR = (mk.icon === "🎁" || mk.icon === "⚡") ? 12 + Math.sin(simTime * 6) * 1.5 : 12;
+        g.save();
+        g.fillStyle = mk.col;
+        g.beginPath(); g.arc(ix, iy, pulseR, 0, Math.PI * 2); g.fill();
+        // Outward directional triangle chevron
+        const tx = ix + Math.cos(ang) * (pulseR + 6);
+        const ty = iy + Math.sin(ang) * (pulseR + 6);
+        g.beginPath();
+        g.moveTo(tx, ty);
+        g.lineTo(ix + Math.cos(ang + 0.42) * (pulseR + 0.5), iy + Math.sin(ang + 0.42) * (pulseR + 0.5));
+        g.lineTo(ix + Math.cos(ang - 0.42) * (pulseR + 0.5), iy + Math.sin(ang - 0.42) * (pulseR + 0.5));
+        g.closePath();
+        g.fill();
+        g.font = "13px sans-serif"; g.textAlign = "center"; g.fillText(mk.icon, ix, iy + 5);
+        g.restore();
       }
     }
 
-    // 12. Cached Map Atmosphere Vignette
+    // 12. Cached Map Atmosphere Vignette + Low-HP Heartbeat & Hurt Edge Flash
     g.drawImage(getVsVignette(mDef.id, freezeTimer > 0), 0, 0);
+    const viewP = players[myIdx] || players[0];
+    if (viewP && viewP.alive && state === "play" && vsFeedbackPrefs.shakeMode !== "off") {
+      const hpRatio = viewP.hp / Math.max(1, viewP.maxHp);
+      const vScale = vsFeedbackPrefs.vfxDensity === "clean" ? 0.55 : 1;
+      let redAlpha = 0;
+      if (hpRatio <= 0.30) {
+        const beatFreq = hpRatio <= 0.15 ? 11.5 : 6.5;
+        const beat = 0.5 + 0.5 * Math.sin(simTime * beatFreq);
+        redAlpha = 0.10 + (0.30 - hpRatio) * 0.45 + beat * 0.12;
+      }
+      if (playerHurtFlash > 0) {
+        redAlpha = Math.max(redAlpha, (playerHurtFlash / 0.22) * 0.38);
+      }
+      if (redAlpha * vScale > 0.01) {
+        const rGrad = g.createRadialGradient(W / 2, H / 2, H * 0.30, W / 2, H / 2, W * 0.68);
+        rGrad.addColorStop(0, "rgba(220, 38, 38, 0)");
+        rGrad.addColorStop(1, `rgba(220, 38, 38, ${Math.min(0.52, redAlpha * vScale).toFixed(3)})`);
+        g.fillStyle = rGrad;
+        g.fillRect(0, 0, W, H);
+      }
+    }
   }
 
   function loop(ts) {
@@ -5606,7 +6447,9 @@ function mountVampireVs(container, ctx) {
       return;
     }
     if (state === "chest" && (e.key === " " || e.key === "Enter")) {
-      modalLayer.querySelector("#vs-btn-chest-ok")?.click();
+      e.preventDefault();
+      if (chestAnimating && typeof skipChestSpinFn === "function") skipChestSpinFn();
+      else modalLayer.querySelector("#vs-btn-chest-ok")?.click();
       return;
     }
     if ((e.key === "Escape" || e.key === "p" || e.key === "P") && (state === "play" || state === "pause")) {
@@ -5615,6 +6458,15 @@ function mountVampireVs(container, ctx) {
   };
   const onKeyUp = (e) => { keys[e.code] = false; keys[e.key] = false; };
   const onBlur = () => { for (const k of Object.keys(keys)) delete keys[k]; stickActive = false; stickHint.hidden = true; };
+  const onVisChangeAudio = () => {
+    if (!vsAudioCtx || !vsAudioBus) return;
+    const t = vsAudioCtx.currentTime;
+    try {
+      vsAudioBus.master.gain.cancelScheduledValues(t);
+      vsAudioBus.master.gain.linearRampToValueAtTime(document.hidden ? 0.0001 : 1, t + 0.25);
+    } catch (_e) {}
+  };
+  document.addEventListener("visibilitychange", onVisChangeAudio);
 
   const updateStickPos = (cx, cy) => {
     const dx = cx - stickOrigin.x, dy = cy - stickOrigin.y, dist = Math.hypot(dx, dy);
@@ -5661,6 +6513,30 @@ function mountVampireVs(container, ctx) {
         x: Math.round(players[myIdx === 0 ? 1 : 0].x), y: Math.round(players[myIdx === 0 ? 1 : 0].y), alive: players[myIdx === 0 ? 1 : 0].alive
       } : null
     }),
+    getFeedbackStats: () => {
+      const byTier = { 0: 0, 1: 0, 2: 0, 3: 0 };
+      for (const fl of floats) {
+        const t = fl.tier ?? 0;
+        byTier[t] = (byTier[t] || 0) + 1;
+      }
+      const viewP = players[myIdx] || players[0];
+      return {
+        enemyGridCells: enemyGrid.size,
+        floatsTotal: floats.length,
+        floatsByTier: byTier,
+        activeMagTrails: pickups.filter((pk) => pk.mag && pk.magPhase === 2).length,
+        dashSkillCount,
+        dashCd: viewP ? Number((viewP.dashCd || 0).toFixed(2)) : 0,
+        playerHurtFlash: Number(playerHurtFlash.toFixed(2)),
+        xpFlashTimer: Number(xpFlashTimer.toFixed(2)),
+        hitSlowTimer: Number(hitSlowTimer.toFixed(3)),
+        hasHeroTintAtlas: Object.keys(VS_ATLAS.tint).length,
+        chestAnimating,
+        activeVoices: vsActiveVoices,
+        prefs: { ...vsFeedbackPrefs },
+        sigChipText: sigChipEl.textContent
+      };
+    },
     getBalanceReport: () => {
       const me = players[myIdx] || players[0];
       const st = me ? getPlayerStats(me) : null;
@@ -5930,6 +6806,7 @@ function mountVampireVs(container, ctx) {
       window.removeEventListener("keydown", onKeyDown);
       window.removeEventListener("keyup", onKeyUp);
       window.removeEventListener("blur", onBlur);
+      document.removeEventListener("visibilitychange", onVisChangeAudio);
       canvas.removeEventListener("pointerdown", onPointerDown);
       window.removeEventListener("pointermove", onPointerMove);
       window.removeEventListener("pointerup", onPointerUp);
