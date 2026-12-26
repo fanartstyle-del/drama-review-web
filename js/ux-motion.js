@@ -232,7 +232,7 @@
     }).observe(segListEl, { childList: true, subtree: true, attributes: true, attributeFilter: ["class"] });
   }
 
-  // ===== 5. Shortcuts Footer Toggle =====
+  // ===== 5. Shortcuts Footer & Regen Quick-Chips Toggles =====
   const btnToggleShortcutsBar = document.getElementById("btn-toggle-shortcuts-bar");
   const shortcutsHintEl = document.getElementById("shortcuts-hint");
   btnToggleShortcutsBar?.addEventListener("click", () => {
@@ -240,6 +240,16 @@
     const nextHidden = !shortcutsHintEl.hidden;
     shortcutsHintEl.hidden = nextHidden;
     btnToggleShortcutsBar.textContent = nextHidden ? "⌨️ 快捷键提示 (/) ▾" : "⌨️ 快捷键提示 ▴";
+  });
+
+  const btnToggleRegenChips = document.getElementById("btn-toggle-regen-chips");
+  const regenChipsEl = document.getElementById("regen-chips");
+  btnToggleRegenChips?.addEventListener("click", () => {
+    if (!regenChipsEl) return;
+    const nextHidden = !regenChipsEl.hidden;
+    regenChipsEl.hidden = nextHidden;
+    btnToggleRegenChips.textContent = nextHidden ? "+ 快捷标签 ▾" : "+ 快捷标签 ▴";
+    btnToggleRegenChips.classList.toggle("is-active", !nextHidden);
   });
 
   // ===== 6. Subtle Ambient Welcome Glow (Empty State Only, Zero Play Interference) =====
@@ -276,6 +286,7 @@
             el.dataset.revealBound = "1";
             el.classList.add("reveal-item");
             revealObs.observe(el);
+            setTimeout(() => el.classList.add("is-revealed"), 180);
           }
         });
       }).observe(rootEl, { childList: true });

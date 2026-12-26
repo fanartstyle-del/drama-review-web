@@ -1947,7 +1947,7 @@ function loadCurrent(keepVideo = false) {
   const flagged = flags[seg.segment_id];
   const flagKeyLabel = shortcutCtrl ? formatBinding(shortcutCtrl.getBindings().toggleFlag) : "R";
   btnFlag.className = flagged ? "flag-active" : "";
-  btnFlag.textContent = flagged ? "⚑ 已标记重跑（点击取消）" : `⚑ 标记此场需重跑 (${flagKeyLabel})`;
+  btnFlag.textContent = flagged ? "⚑ 已标重跑" : `⚑ 重跑 (${flagKeyLabel})`;
   flagNoteEl.value = flagged ? (flagged.note || "") : "";
 
   const btnApprove = document.getElementById("btn-approve-seg");
@@ -1955,7 +1955,7 @@ function loadCurrent(keepVideo = false) {
     const isAppr = reviews[seg.segment_id] === "approved";
     const apKeyLbl = shortcutCtrl ? formatBinding(shortcutCtrl.getBindings().toggleApprove) : "A";
     btnApprove.classList.toggle("approved", isAppr);
-    btnApprove.textContent = isAppr ? "✅ 已通过" : `✅ 通过 (${apKeyLbl})`;
+    btnApprove.textContent = isAppr ? "✓ 已通过" : `✓ 通过 (${apKeyLbl})`;
   }
   if (abCompareActive && !keepVideo) {
     if (!seg.versions || seg.versions.length <= 1) exitAbCompare();

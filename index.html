@@ -7,7 +7,7 @@
 <title>短剧实时听译审片台 · 纯浏览器网页版</title>
 <link rel="icon" type="image/svg+xml" href="./icon.svg">
 <link rel="manifest" href="./manifest.json">
-<link rel="stylesheet" href="./styles.css?v=13.0">
+<link rel="stylesheet" href="./styles.css?v=13.1">
 </head>
 <body>
 <div id="drama-review-app">
@@ -250,8 +250,8 @@
       <div class="controls-bar notranslate" translate="no">
         <div class="ctrl-zone ctrl-nav">
           <div class="ctrl-seg-pair">
-            <button id="btn-prev" title="切到上一分场">← 上一场</button>
-            <button id="btn-next" title="切到下一分场">下一场 →</button>
+            <button id="btn-prev" title="切到上一分场">←</button>
+            <button id="btn-next" title="切到下一分场">→</button>
           </div>
           <span id="version-bar"></span>
         </div>
@@ -289,7 +289,7 @@
           <button id="btn-cinema" title="一键收起左右侧栏进入影院专注模式 (W)">🖥 专注</button>
         </div>
         <div class="ctrl-zone ctrl-decision">
-          <button type="button" id="btn-approve-seg" class="btn-decision-ok" title="标记本场审片通过 (A)">✅ 通过</button>
+          <button type="button" id="btn-approve-seg" class="btn-decision-ok" title="标记本场审片通过 (A)">✓ 通过</button>
           <button type="button" id="btn-flag" class="btn-decision-flag" title="标记此场需要重新生成 (R)">⚑ 重跑</button>
         </div>
       </div>
@@ -324,14 +324,15 @@
         <div class="note-section notranslate" translate="no">
           <div class="note-mode-bar">
             <div class="mode-tabs">
-              <button id="tab-note-regen" class="mode-tab active" title="给生成师改视频用的重跑备注">🔄 生成师模式 (<span id="regen-tab-count">0</span>)</button>
-              <button id="tab-note-approval" class="mode-tab" title="给审片人按第几集第几秒打批注">📋 审批模式 (<span id="approval-tab-count">0</span>)</button>
+              <button id="tab-note-regen" class="mode-tab active" title="给生成师改视频用的重跑备注">生成师 (<span id="regen-tab-count">0</span>)</button>
+              <button id="tab-note-approval" class="mode-tab" title="给审片人按第几集第几秒打批注">审批 (<span id="approval-tab-count">0</span>)</button>
             </div>
-            <span id="note-mode-desc" class="note-mode-desc">给生成师改片</span>
+            <button type="button" id="btn-toggle-regen-chips" class="chips-toggle-pill" title="展开/收起常用穿帮快捷标签">+ 快捷标签 ▾</button>
+            <span id="note-mode-desc" class="note-mode-desc" hidden>给生成师改片</span>
           </div>
 
           <div id="pane-note-regen">
-            <div class="quick-chips" id="regen-chips">
+            <div class="quick-chips" id="regen-chips" hidden>
               <button type="button" class="chip-btn" data-chip="人物穿帮">+ 人物穿帮</button>
               <button type="button" class="chip-btn" data-chip="嘴型不对">+ 嘴型不对</button>
               <button type="button" class="chip-btn" data-chip="配音异常">+ 配音异常</button>
@@ -1262,7 +1263,7 @@
   </div>
 </div>
 
-<script type="module" src="./js/app.js?v=13.0"></script>
-<script type="module" src="./js/ux-motion.js?v=13.0"></script>
+<script type="module" src="./js/app.js?v=13.1"></script>
+<script type="module" src="./js/ux-motion.js?v=13.1"></script>
 </body>
 </html>
