@@ -300,6 +300,9 @@
   // ===== 8. Pro Studio Playback Stage & Custom Transport (v13.2) =====
   const videoWrapEl = document.querySelector(".video-wrap");
   const playerEl = document.getElementById("player");
+  const ambilightCanvas = document.getElementById("stage-ambilight-canvas");
+  const stageVideoFrame = document.getElementById("stage-video-frame");
+  const btnStageAmbient = document.getElementById("btn-stage-ambient");
   const btnStagePlay = document.getElementById("btn-stage-play");
   const stagePlayRipple = document.getElementById("stage-play-ripple");
   const stageFloatHud = document.getElementById("stage-float-hud");
@@ -313,6 +316,17 @@
     let hudHover = false;
     let clickTimer = null;
     let downPt = null;
+    const AMBIENT_KEY = "drama_web_stage_ambient_v1";
+    let ambientEnabled = (() => {
+      try {
+        return localStorage.getItem(AMBIENT_KEY) !== "0";
+      } catch {
+        return true;
+      }
+    })();
+    let ambCtx = ambilightCanvas ? ambilightCanvas.getContext("2d", { alpha: false }) : null;
+    let ambRafId = 0;
+    let lastAmbDraw = 0;
 
     const hasPlayableMedia = () => {
       const emptyVisible =
@@ -325,6 +339,94 @@
 
     const isFullscreenNow = () =>
       Boolean(document.fullscreenElement || document.webkitFullscreenElement);
+
+    const drawAmbilightFrame = () => {
+      if (!ambCtx || !ambilightCanvas || !ambientEnabled || !hasPlayableMedia()) return;
+      if (videoWrapEl.classList.contains("ab-active") || isFullscreenNow()) return;
+      if (playerEl.readyState < 2 || !playerEl.videoWidth || !playerEl.videoHeight) return;
+      try {
+        ambCtx.drawImage(playerEl, 0, 0, ambilightCanvas.width, ambilightCanvas.height);
+        ambilightCanvas.classList.add("is-ready");
+      } catch {}
+    };
+
+    const stopAmbilightLoop = () => {
+      if (ambRafId) {
+        cancelAnimationFrame(ambRafId);
+        ambRafId = 0;
+      }
+    };
+
+    const tickAmbilight = (now) => {
+      ambRafId = 0;
+      if (!ambientEnabled || !hasPlayableMedia() || playerEl.paused || playerEl.ended) return;
+      if (videoWrapEl.classList.contains("ab-active") || isFullscreenNow()) return;
+      if (now - lastAmbDraw >= 78) {
+        lastAmbDraw = now;
+        drawAmbilightFrame();
+      }
+      ambRafId = requestAnimationFrame(tickAmbilight);
+    };
+
+    const syncAmbilightState = () => {
+      videoWrapEl.classList.toggle("ambient-on", ambientEnabled);
+      if (btnStageAmbient) {
+        btnStageAmbient.classList.toggle("is-active", ambientEnabled);
+        btnStageAmbient.setAttribute("aria-pressed", ambientEnabled ? "true" : "false");
+        btnStageAmbient.title = ambientEnabled
+          ? "流光环境背景：已开启（点击切换纯净暗房背景）"
+          : "流光环境背景：已关闭（点击开启柔和流光去黑边）";
+      }
+      if (!ambientEnabled || !hasPlayableMedia()) {
+        stopAmbilightLoop();
+        ambilightCanvas?.classList.remove("is-ready");
+        return;
+      }
+      drawAmbilightFrame();
+      if (!playerEl.paused && !playerEl.ended && !prefersReduced()) {
+        if (!ambRafId) ambRafId = requestAnimationFrame(tickAmbilight);
+      } else {
+        stopAmbilightLoop();
+      }
+    };
+
+    const syncVideoFrameBox = () => {
+      if (!stageVideoFrame) return;
+      const showFrame =
+        hasPlayableMedia() &&
+        playerEl.videoWidth > 0 &&
+        playerEl.videoHeight > 0 &&
+        !videoWrapEl.classList.contains("zoomed") &&
+        !videoWrapEl.classList.contains("ab-active") &&
+        !isFullscreenNow();
+      if (!showFrame) {
+        stageVideoFrame.hidden = true;
+        return;
+      }
+      const cw = videoWrapEl.clientWidth;
+      const ch = videoWrapEl.clientHeight;
+      if (cw <= 0 || ch <= 0) {
+        stageVideoFrame.hidden = true;
+        return;
+      }
+      const vr = playerEl.videoWidth / playerEl.videoHeight;
+      const cr = cw / ch;
+      let rw, rh;
+      if (vr > cr) {
+        rw = cw;
+        rh = cw / vr;
+      } else {
+        rh = ch;
+        rw = ch * vr;
+      }
+      const left = Math.round((cw - rw) / 2);
+      const top = Math.round((ch - rh) / 2);
+      stageVideoFrame.hidden = false;
+      stageVideoFrame.style.left = `${left}px`;
+      stageVideoFrame.style.top = `${top}px`;
+      stageVideoFrame.style.width = `${Math.round(rw)}px`;
+      stageVideoFrame.style.height = `${Math.round(rh)}px`;
+    };
 
     const wakeHud = (keepMs = 1900) => {
       videoWrapEl.classList.add("is-hud-active");
@@ -369,6 +471,8 @@
       } else if (playing) {
         wakeHud(1600);
       }
+      syncAmbilightState();
+      syncVideoFrameBox();
     };
 
     const syncVolumeUi = () => {
@@ -434,6 +538,14 @@
     };
 
     btnStagePlay?.addEventListener("click", () => toggleStagePlay(false));
+
+    btnStageAmbient?.addEventListener("click", () => {
+      ambientEnabled = !ambientEnabled;
+      try {
+        localStorage.setItem(AMBIENT_KEY, ambientEnabled ? "1" : "0");
+      } catch {}
+      syncAmbilightState();
+    });
 
     btnStageMute?.addEventListener("click", () => {
       if (!playerEl.muted && playerEl.volume <= 0.001) {
@@ -509,12 +621,32 @@
       triggerStageRipple(SVG_ICONS.rippleFs);
     });
 
-    for (const ev of ["play", "pause", "ended", "loadedmetadata", "emptied", "loadstart"]) {
+    for (const ev of ["play", "pause", "ended", "loadedmetadata", "loadeddata", "canplay", "seeked", "emptied", "loadstart"]) {
       playerEl.addEventListener(ev, syncStageMediaState);
     }
     playerEl.addEventListener("volumechange", syncVolumeUi);
-    document.addEventListener("fullscreenchange", syncFsUi);
-    document.addEventListener("webkitfullscreenchange", syncFsUi);
+    document.addEventListener("fullscreenchange", () => {
+      syncFsUi();
+      syncAmbilightState();
+      syncVideoFrameBox();
+    });
+    document.addEventListener("webkitfullscreenchange", () => {
+      syncFsUi();
+      syncAmbilightState();
+      syncVideoFrameBox();
+    });
+
+    if ("ResizeObserver" in window) {
+      new ResizeObserver(() => syncVideoFrameBox()).observe(videoWrapEl);
+    }
+    let prevModeKey = "";
+    new MutationObserver(() => {
+      const nextKey = `${videoWrapEl.classList.contains("ab-active")}|${videoWrapEl.classList.contains("zoomed")}|${videoWrapEl.classList.contains("is-fullscreen")}`;
+      if (nextKey === prevModeKey) return;
+      prevModeKey = nextKey;
+      syncAmbilightState();
+      syncVideoFrameBox();
+    }).observe(videoWrapEl, { attributes: true, attributeFilter: ["class"] });
 
     if (emptyStateEl) {
       new MutationObserver(syncStageMediaState).observe(emptyStateEl, {
@@ -530,5 +662,7 @@
     syncStageMediaState();
     syncVolumeUi();
     syncFsUi();
+    syncAmbilightState();
+    syncVideoFrameBox();
   }
 })();

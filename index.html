@@ -7,7 +7,7 @@
 <title>短剧实时听译审片台 · 纯浏览器网页版</title>
 <link rel="icon" type="image/svg+xml" href="./icon.svg">
 <link rel="manifest" href="./manifest.json">
-<link rel="stylesheet" href="./styles.css?v=13.2">
+<link rel="stylesheet" href="./styles.css?v=13.3">
 </head>
 <body>
 <div id="drama-review-app">
@@ -181,6 +181,9 @@
 
     <section class="stage">
       <div class="video-wrap">
+        <canvas id="stage-ambilight-canvas" class="stage-ambilight-canvas" width="64" height="36" aria-hidden="true"></canvas>
+        <div class="stage-ambilight-scrim" aria-hidden="true"></div>
+        <div id="stage-video-frame" class="stage-video-frame" aria-hidden="true"></div>
         <video id="player" playsinline>
           <track id="live-vtt-track" kind="subtitles" srclang="auto" label="实时字幕">
         </video>
@@ -196,6 +199,10 @@
         </div>
         <div id="stage-play-ripple" class="stage-play-ripple notranslate" translate="no" aria-hidden="true"></div>
         <div id="stage-float-hud" class="stage-float-hud notranslate" translate="no">
+          <button type="button" id="btn-stage-ambient" class="stage-hud-btn is-active" title="流光环境背景（消除两侧黑边）" aria-label="切换流光环境背景" aria-pressed="true">
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l1.9 4.6L18.5 9.5l-4.6 1.9L12 16l-1.9-4.6L5.5 9.5l4.6-1.9L12 3z"></path><path d="M19 15l.9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9L19 15z"></path></svg>
+          </button>
+          <span class="stage-hud-sep" aria-hidden="true"></span>
           <button type="button" id="btn-stage-mute" class="stage-hud-btn" title="静音 / 恢复音量 (M)" aria-label="静音或恢复音量">
             <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon><path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path><path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path></svg>
           </button>
@@ -1279,7 +1286,7 @@
   </div>
 </div>
 
-<script type="module" src="./js/app.js?v=13.2"></script>
-<script type="module" src="./js/ux-motion.js?v=13.2"></script>
+<script type="module" src="./js/app.js?v=13.3"></script>
+<script type="module" src="./js/ux-motion.js?v=13.3"></script>
 </body>
 </html>
