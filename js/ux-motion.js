@@ -712,7 +712,8 @@
     const wingAutoNextBtn = document.getElementById("wing-btn-autonext");
     const wingLoopOneBtn = document.getElementById("wing-btn-loopone");
     const wingQuickChips = document.getElementById("wing-quick-chips");
-    const mirrorToolBtns = Array.from(document.querySelectorAll(".stage-wing [data-mirror-btn]"));
+    const wingZoomSubEl = document.getElementById("wing-zoom-sub");
+    const mirrorToolBtns = Array.from(document.querySelectorAll(".video-wrap [data-mirror-btn]"));
 
     const curSegTitleEl = document.getElementById("cur-seg-title");
     const btnFpsCycleEl = document.getElementById("btn-fps-cycle");
@@ -784,7 +785,7 @@
 
     const syncWingRates = () => {
       const rate = Number((playerEl.playbackRate || 1).toFixed(2));
-      if (wingRateBadge) wingRateBadge.textContent = `${rate}x`;
+      if (wingRateBadge) wingRateBadge.textContent = `${rate}×`;
       for (const btn of wingRateBtns) {
         const target = parseFloat(btn.dataset.wingRate || "1");
         btn.classList.toggle("is-active", Math.abs(target - rate) < 0.03);
@@ -793,10 +794,14 @@
 
     const syncWingCheckboxes = () => {
       if (wingAutoNextBtn && autoNextChk) {
-        wingAutoNextBtn.classList.toggle("is-active", Boolean(autoNextChk.checked));
+        const on = Boolean(autoNextChk.checked);
+        wingAutoNextBtn.classList.toggle("is-active", on);
+        wingAutoNextBtn.setAttribute("aria-pressed", on ? "true" : "false");
       }
       if (wingLoopOneBtn && loopOneChk) {
-        wingLoopOneBtn.classList.toggle("is-active", Boolean(loopOneChk.checked));
+        const on = Boolean(loopOneChk.checked);
+        wingLoopOneBtn.classList.toggle("is-active", on);
+        wingLoopOneBtn.setAttribute("aria-pressed", on ? "true" : "false");
       }
     };
 
@@ -806,8 +811,9 @@
         const srcEl = srcId ? document.getElementById(srcId) : null;
         if (!srcEl) continue;
         btn.classList.toggle("is-active", srcEl.classList.contains("active"));
-        if (srcId === "btn-zoom-toggle") {
-          btn.textContent = (srcEl.textContent || "🔍 1x").trim();
+        if (srcId === "btn-zoom-toggle" && wingZoomSubEl) {
+          const m = (srcEl.textContent || "").match(/(\d+(?:\.\d+)?)\s*x/i);
+          wingZoomSubEl.textContent = m ? `${m[1]}×` : "1×";
         }
       }
     };
@@ -817,15 +823,15 @@
       const srcChips = Array.from(regenChipsSrc.querySelectorAll(".chip-btn"));
       wingQuickChips.innerHTML = "";
       for (const srcBtn of srcChips.slice(0, 6)) {
-        const val = srcBtn.dataset.chip || srcBtn.textContent.replace(/^\+\s*/, "").trim();
+        const val = (srcBtn.dataset.chip || srcBtn.textContent.replace(/^\+\s*/, "")).trim();
         const cloneBtn = document.createElement("button");
         cloneBtn.type = "button";
         cloneBtn.className = "wing-chip-btn";
-        cloneBtn.textContent = srcBtn.textContent.trim();
+        cloneBtn.textContent = val;
         cloneBtn.title = `一键在当前时间打点记录「${val}」`;
         cloneBtn.addEventListener("click", () => {
           const target = Array.from(regenChipsSrc.querySelectorAll(".chip-btn")).find(
-            (b) => (b.dataset.chip || "") === val || b.textContent.trim() === srcBtn.textContent.trim()
+            (b) => (b.dataset.chip || "") === val || b.textContent.replace(/^\+\s*/, "").trim() === val
           );
           target?.click();
           cloneBtn.classList.add("is-flash");
