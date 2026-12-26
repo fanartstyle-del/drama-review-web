@@ -262,7 +262,7 @@ input:focus, select:focus, textarea:focus {
 .battle-stage.is-solo-wide {
   grid-template-columns: minmax(0, 1fr);
 }
-.battle-stage.is-solo-wide .stage-right {
+.battle-stage.is-solo-wide .stage-mp {
   display: none;
 }
 .stage-left {
@@ -649,6 +649,51 @@ input:focus, select:focus, textarea:focus {
   display: flex;
   flex-direction: column;
   gap: 10px;
+}
+.battle-lb-card {
+  width: 100%;
+  box-sizing: border-box;
+}
+.battle-lb-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.battle-lb-refresh {
+  background: rgba(30, 41, 59, 0.9);
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  color: #cbd5e1;
+  border-radius: 6px;
+  padding: 2px 6px;
+  font-size: 11px;
+  cursor: pointer;
+}
+.battle-lb-refresh:hover { border-color: rgba(56, 189, 248, 0.65); color: #f8fafc; }
+.battle-lb-manual {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+.battle-lb-manual input {
+  flex: 1;
+  min-width: 0;
+  background: rgba(15, 23, 42, 0.9);
+  border: 1px solid rgba(148, 163, 184, 0.3);
+  border-radius: 7px;
+  color: #f8fafc;
+  padding: 5px 8px;
+  font-size: 12px;
+}
+.battle-lb-manual button {
+  background: rgba(56, 189, 248, 0.2);
+  border: 1px solid rgba(56, 189, 248, 0.5);
+  color: #bae6fd;
+  border-radius: 7px;
+  padding: 5px 10px;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  flex-shrink: 0;
 }
 .mp-head { display: flex; align-items: center; justify-content: space-between; font-size: 13px; }
 .mp-tag {

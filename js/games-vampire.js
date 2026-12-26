@@ -1202,7 +1202,7 @@ function midiHz(m) {
 }
 
 // ===== Main Game Mount =====
-function mountVampireVs(container, ctx) {
+function mountVampireVsClassic(container, ctx) {
   const sprites = buildSpriteBank();
   ensureFxSheets();
   let destroyed = false;
@@ -7201,6 +7201,104 @@ function mountVampireVs(container, ctx) {
       window.removeEventListener("pointermove", onPointerMove);
       window.removeEventListener("pointerup", onPointerUp);
       delete window.__vampireDebug;
+    }
+  };
+}
+
+function mountVampireVs(container, ctx) {
+  if (ctx?.isMultiplayer?.()) {
+    return mountVampireVsClassic(container, ctx);
+  }
+  let activeSub = null;
+  let destroyed = false;
+
+  const wrap = document.createElement("div");
+  wrap.className = "game-inner-col";
+  wrap.style.width = "100%";
+  wrap.style.gap = "8px";
+
+  const tipBar = document.createElement("div");
+  tipBar.style.display = "flex";
+  tipBar.style.alignItems = "center";
+  tipBar.style.justifyContent = "space-between";
+  tipBar.style.flexWrap = "wrap";
+  tipBar.style.gap = "8px";
+  tipBar.style.fontSize = "12px";
+  tipBar.style.color = "#d1d5db";
+  tipBar.innerHTML = `
+    <div>
+      <b style="color:#fb7185">🦀 暗夜幸存者 · Rust + Bevy 0.15.3 WebAssembly 新版</b>
+      <span style="color:#9ca3af;margin-left:6px">9 帧角色姿态 · 6 帧技能特效 · 18 首领 + 精英传送门 · 独立 WebAudio 混音</span>
+    </div>
+    <div style="display:flex;gap:6px;align-items:center">
+      <button type="button" id="vs-bevy-reset" style="background:#1f162a;color:#f3f4f6;border:1px solid rgba(244,63,94,.45);border-radius:6px;padding:3px 9px;cursor:pointer;font-size:11.5px">🔄 重启引擎</button>
+      <button type="button" id="vs-switch-classic" style="background:#182032;color:#93c5fd;border:1px solid rgba(59,130,246,.4);border-radius:6px;padding:3px 9px;cursor:pointer;font-size:11.5px">👥 切回 2P 联机经典版</button>
+    </div>
+  `;
+
+  const iframe = document.createElement("iframe");
+  iframe.id = "vampire-runner-frame";
+  iframe.allow = "fullscreen; autoplay";
+  iframe.style.width = "min(1120px, 100%)";
+  iframe.style.height = "680px";
+  iframe.style.border = "1px solid rgba(244, 63, 94, 0.45)";
+  iframe.style.borderRadius = "10px";
+  iframe.style.background = "#07050c";
+  iframe.src = "./vampire-runner.html?v=1.0";
+  iframe.addEventListener("load", () => {
+    try {
+      iframe.focus();
+      iframe.contentWindow?.focus();
+    } catch (_e) {}
+  });
+
+  const onMsg = (ev) => {
+    if (destroyed) return;
+    let score = null;
+    if (typeof ev.data === "string" && ev.data.startsWith("VS_BEVY_SCORE:")) {
+      score = Number(ev.data.split(":")[1]) || 0;
+    } else if (ev.data && typeof ev.data === "object" && ev.data.type === "vs_bevy_score") {
+      score = Number(ev.data.score) || 0;
+    }
+    if (score !== null && score > 0) {
+      ctx?.onScore?.(score, "vampire_vs");
+    }
+  };
+  window.addEventListener("message", onMsg);
+
+  wrap.append(tipBar, iframe);
+  container.innerHTML = "";
+  container.appendChild(wrap);
+
+  ctx?.setHint?.("WASD/方向键移动 · Space 专属冲刺 · 1/2/3 升级选卡 · R 重抽 · Esc 暂停 · 点击画面解锁 WebAudio 音效");
+  ctx?.setStatus?.("Rust + Bevy 0.15.3 WebAssembly 新版重制");
+
+  tipBar.querySelector("#vs-bevy-reset")?.addEventListener("click", () => {
+    iframe.src = `./vampire-runner.html?v=1.0&t=${Date.now()}`;
+  });
+  tipBar.querySelector("#vs-switch-classic")?.addEventListener("click", () => {
+    window.removeEventListener("message", onMsg);
+    iframe.src = "about:blank";
+    activeSub = mountVampireVsClassic(container, ctx);
+  });
+
+  return {
+    onNetMessage(pkt, fromId) {
+      if (activeSub?.onNetMessage) activeSub.onNetMessage(pkt, fromId);
+    },
+    reset() {
+      if (activeSub?.reset) activeSub.reset();
+      else iframe.src = `./vampire-runner.html?v=1.0&t=${Date.now()}`;
+    },
+    destroy() {
+      destroyed = true;
+      window.removeEventListener("message", onMsg);
+      if (activeSub?.destroy) {
+        activeSub.destroy();
+      } else {
+        iframe.src = "about:blank";
+        wrap.remove();
+      }
     }
   };
 }

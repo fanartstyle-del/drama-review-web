@@ -514,7 +514,7 @@ const server = http.createServer(async (req, res) => {
     try {
       if (req.method === "GET" && urlObj.pathname === "/api/battle/leaderboard") {
         const gameId = String(urlObj.searchParams.get("gameId") || "tetris").trim().toLowerCase();
-        if (gameId !== "tetris") {
+        if (!/^[a-z0-9][a-z0-9_-]{1,31}$/.test(gameId)) {
           sendJson(res, 400, { ok: false, error: "不支持的游戏排行榜" });
           return;
         }
@@ -533,7 +533,7 @@ const server = http.createServer(async (req, res) => {
         }
         const gameId = String(body.gameId || "tetris").trim().toLowerCase();
         const playerId = String(body.playerId || "").trim();
-        if (gameId !== "tetris" || !/^[A-Za-z0-9_-]{4,48}$/.test(playerId)) {
+        if (!/^[a-z0-9][a-z0-9_-]{1,31}$/.test(gameId) || !/^[A-Za-z0-9_-]{4,48}$/.test(playerId)) {
           sendJson(res, 400, { ok: false, error: "无效的玩家或游戏标识" });
           return;
         }

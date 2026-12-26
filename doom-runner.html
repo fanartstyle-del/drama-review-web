@@ -1347,6 +1347,19 @@ function startHudLoop() {
       }
 
       if (inLevel) {
+        if (!netMode) {
+          const soloNow = performance.now();
+          if (soloNow - lastStatsSentAt >= 1000) {
+            lastStatsSentAt = soloNow;
+            try {
+              window.parent?.postMessage({
+                __doomStats: true,
+                kills: modRef._doom_get_player_kills?.() || 0,
+                hp: modRef._doom_get_player_hp?.() || 0
+              }, "*");
+            } catch {}
+          }
+        }
         if (lastInLevel !== true) {
           lastInLevel = true;
           crosshairLayer.hidden = false;

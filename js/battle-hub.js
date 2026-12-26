@@ -11,10 +11,19 @@ import { MP_GAMES } from "./games-mp.js?v=12.2";
 import { GAMES_3D } from "./games-3d.js?v=8.9";
 import { GAMES_PIXEL } from "./games-pixel.js?v=8.9";
 import { GAMES_DOOM } from "./games-doom.js?v=11.1";
-import { VAMPIRE_GAMES } from "./games-vampire.js?v=12.7";
+import { VAMPIRE_GAMES } from "./games-vampire.js?v=12.8";
 import { OPENTTD_GAMES } from "./games-openttd.js?v=8.9";
 import { QUAKE_GAMES } from "./games-quake.js?v=10.2";
 import { GITHUB_TOP10_GAMES } from "./games-github.js?v=11.1";
+import { createBattleLeaderboard } from "./battle-leaderboard.js?v=12.9";
+
+const AUTO_SCORE_GAMES = new Set([
+  "vampire_vs", "doom1_px", "doom2_px",
+  "tunnel3d", "stack3d", "racer3d", "voxel3d",
+  "snake", "gomoku", "pong", "connect4", "reflex",
+  "dino_px", "invaders_px", "breakout_px", "tank_px", "survivor_px",
+  "suika", "g2048", "minesweeper", "flappy"
+]);
 
 const BEST_KEY_PREFIX = "drama_battle_best_v1_";
 const PROFILE_KEY = "drama_battle_player_profile_v12";
@@ -50,7 +59,7 @@ const GAMES_CATALOG = [
   // 像素经典 毁灭战士 1 & 2 与 吸血鬼幸存者（置顶展示）
   { id: "doom1_px", name: "毁灭战士 1 · 1993 中文版", icon: "🔫", engine: "pixel", cats: ["3d", "pixel", "solo", "mp"], mp: true, maxPlayers: 2, keywords: "doom crispy wad jump 跳跃", desc: "经典 1993 怀旧射击全中文战备台 + 底部状态栏汉化！支持雷神式空格跳跃、全视角、磁吸锁敌，以及 2 人真同图合作/死斗联机！" },
   { id: "doom2_px", name: "毁灭战士 2 · 32关中文版", icon: "🔥", engine: "pixel", cats: ["3d", "pixel", "solo", "mp"], mp: true, maxPlayers: 2, keywords: "doom2 freedoom wad jump 跳跃", desc: "全 32 关中文选关直通 + 状态栏中文覆盖！支持雷神式空格跳跃、2 人同图合作 / 死斗联机、全方位自由视角与磁吸准星！" },
-  { id: "vampire_vs", name: "吸血鬼幸存者", icon: "🦇", engine: "pixel", cats: ["pixel", "solo", "mp"], mp: true, maxPlayers: 2, keywords: "vampire survivors", desc: "数值平衡与策略升级！每2个Boss降临强敌【精英Boss】（血盾/极速/分身/重力场），最终关终焉死神觉醒【短暂无敌+纯进度条三阶段】！" },
+  { id: "vampire_vs", name: "吸血鬼幸存者 · Bevy WASM 新版", icon: "🦇", engine: "pixel", cats: ["pixel", "solo", "mp"], mp: true, maxPlayers: 2, keywords: "vampire survivors bevy rust wasm", desc: "全新 Rust + Bevy 0.15.3 WebGL2/WASM 重制版！6英雄9帧姿态/6帧特效/10超武/18首领/精英传送门/独立PCM混音，同时保留2P联机模式切换！" },
   { id: "openttd_hd", name: "运输大亨豪华版 · 汉化高清版", icon: "🚂", engine: "pixel", cats: ["pixel", "solo", "puzzle"], mp: false, maxPlayers: 1, keywords: "openttd transport tycoon deluxe 运输大亨 模拟经营 铁路 高清 汉化", desc: "经典开源模拟经营神作 OpenTTD 网页原生版！内置官方简体中文 + 文泉驿高清矢量中文字体 + OpenGFX2 重制高清图形 + 150% HiDPI 高清界面缩放与原版爵士配乐，支持本地永久存档！" },
   { id: "librequake", name: "雷神之锤 1 · LibreQuake 完整3D版", icon: "🪓", engine: "3d", cats: ["3d", "solo"], mp: false, maxPlayers: 1, keywords: "quake librequake fteqw fps 3d 雷神之锤 射击 半条命前身 开源", desc: "半条命 GoldSrc 引擎亲生前身！基于 FTEQW WebGL 引擎 + 100% 开源 LibreQuake 完整资产包，内置全套高清贴图、8 大武器、3D 怪物、动态光影与 10 张完整战役关卡，点开即玩！" },
   // GitHub 开源热度 Top 10 精选（已去重 & 简体中文汉化）
@@ -204,6 +213,23 @@ const setNickEl = document.getElementById("set-nick-input");
 const setAvatarEl = document.getElementById("set-avatar-select");
 const setSfxEl = document.getElementById("set-sfx-toggle");
 const toastEl = document.getElementById("battle-toast");
+const mpRoomCardEl = document.getElementById("mp-room-card");
+const leaderboardCtrl = createBattleLeaderboard({
+  cardEl: document.getElementById("battle-leaderboard-card"),
+  titleEl: document.getElementById("battle-lb-title"),
+  srcEl: document.getElementById("battle-lb-src"),
+  meBestEl: document.getElementById("battle-lb-me-best"),
+  mePosEl: document.getElementById("battle-lb-me-pos"),
+  listEl: document.getElementById("battle-lb-list"),
+  footEl: document.getElementById("battle-lb-foot"),
+  refreshBtnEl: document.getElementById("btn-battle-lb-refresh"),
+  manualRowEl: document.getElementById("battle-lb-manual-row"),
+  manualInputEl: document.getElementById("battle-lb-manual-input"),
+  manualBtnEl: document.getElementById("btn-battle-lb-submit"),
+  getProfile: () => loadPlayerProfile(),
+  getNet: () => net,
+  onStatusToast: (msg) => showToast(msg)
+});
 
 let toastTimer = null;
 function showToast(text) {
@@ -547,6 +573,7 @@ function renderRoomState(room) {
 }
 
 function destroyActiveGame() {
+  leaderboardCtrl.flush();
   if (activeInstance) {
     try { activeInstance.destroy(); } catch (_e) {}
     activeInstance = null;
@@ -563,7 +590,12 @@ async function openGame(gameId) {
   currentGameId = gameId;
   lobbyViewEl.hidden = true;
   stageViewEl.hidden = false;
-  stageViewEl.classList.toggle("is-solo-wide", !meta.mp);
+  stageViewEl.classList.remove("is-solo-wide");
+  if (mpRoomCardEl) mpRoomCardEl.hidden = !meta.mp;
+  leaderboardCtrl.setGame(gameId, {
+    name: meta.name,
+    autoScore: AUTO_SCORE_GAMES.has(gameId)
+  });
   btnLobbyBackEl.hidden = false;
   stageTitleEl.textContent = `${meta.icon} ${meta.name}`;
   stageBestEl.textContent = `最高分 ${getBestScore(gameId)}`;
@@ -589,7 +621,10 @@ async function openGame(gameId) {
     onScore: (score, key = gameId) => {
       const best = setBestScore(key, score);
       stageBestEl.textContent = `最高分 ${best}`;
-      if (key === currentGameId) reportPkState({ score });
+      if (key === currentGameId) {
+        reportPkState({ score });
+        if (key !== "tetris") leaderboardCtrl.reportScore(key, score);
+      }
     },
     setStatus: (txt) => { stageStatusEl.textContent = txt; },
     setHint: (txt) => { stageHintEl.textContent = txt; }
@@ -605,6 +640,8 @@ function backToLobby() {
   clearCountdown();
   warmupBypassWait = false;
   destroyActiveGame();
+  leaderboardCtrl.clear();
+  if (mpRoomCardEl) mpRoomCardEl.hidden = false;
   currentGameId = "";
   stageViewEl.hidden = true;
   stageViewEl.classList.remove("is-solo-wide");

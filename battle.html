@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#090c15">
 <title>⚡ 战斗爽模式 · 跨网虚拟局域网与开源小游戏大厅</title>
 <link rel="icon" type="image/svg+xml" href="./icon.svg">
-<link rel="stylesheet" href="./battle.css?v=12.7">
+<link rel="stylesheet" href="./battle.css?v=12.9">
 </head>
 <body>
 <!-- 阶段一：统一入口口令门禁 -->
@@ -157,7 +157,27 @@
     </section>
 
     <aside id="battle-mp-panel" class="stage-mp">
-      <div class="mp-card">
+      <div id="battle-leaderboard-card" class="tetris-rank-card battle-lb-card" hidden>
+        <div class="tetris-rank-head">
+          <strong id="battle-lb-title">🏆 服务器排行榜</strong>
+          <div class="battle-lb-head-actions">
+            <span id="battle-lb-src" class="tetris-rank-src">☁️ 云端服</span>
+            <button type="button" id="btn-battle-lb-refresh" class="battle-lb-refresh" title="刷新排行榜">🔄</button>
+          </div>
+        </div>
+        <div class="tetris-rank-me">
+          <span id="battle-lb-me-best">我的纪录：0</span>
+          <span id="battle-lb-me-pos">暂无排名</span>
+        </div>
+        <div id="battle-lb-list" class="tetris-rank-list"></div>
+        <div id="battle-lb-manual-row" class="battle-lb-manual" hidden>
+          <input type="number" id="battle-lb-manual-input" min="1" max="10000000" placeholder="输入本局得分...">
+          <button type="button" id="btn-battle-lb-submit">上传榜</button>
+        </div>
+        <div id="battle-lb-foot" class="tetris-rank-foot"></div>
+      </div>
+
+      <div id="mp-room-card" class="mp-card">
         <div class="mp-head">
           <strong>⚔️ 房间码联机室</strong>
           <span id="mp-mode-tag" class="mp-tag">检测中</span>
@@ -244,6 +264,6 @@
 
 <div id="battle-toast" class="battle-toast" hidden></div>
 
-<script type="module" src="./js/battle-hub.js?v=12.7"></script>
+<script type="module" src="./js/battle-hub.js?v=12.9"></script>
 </body>
 </html>

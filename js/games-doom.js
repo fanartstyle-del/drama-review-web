@@ -108,11 +108,18 @@ function mountCrispyDoom(container, ctx, mode, hintText) {
       return;
     }
 
+    if (d.__doomStats) {
+      const kills = Number(d.kills) || 0;
+      if (kills > 0) ctx.onScore?.(kills, mode === "doom2" ? "doom2_px" : "doom1_px");
+      return;
+    }
+
     if (d.__doomNet === "stats") {
       if (!activeSeed || String(d.seed) !== activeSeed) return;
       const kills = Number(d.kills) || 0;
       const hp = Number(d.hp) || 0;
       const over = !!(d.inLevel && doomDm && hp <= 0);
+      if (kills > 0) ctx.onScore?.(kills, mode === "doom2" ? "doom2_px" : "doom1_px");
       ctx.reportPkState?.({
         score: kills,
         over,
