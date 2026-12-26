@@ -17,7 +17,7 @@ export const DEFAULT_PREFS = {
   theme: "midnight",
   accent: "",
   subFontSize: 18,
-  subBottomOffset: 54,
+  subBottomOffset: 26,
   subColor: "#ffffff",
   subBgOpacity: 0.84,
   subFontFamily: "system",

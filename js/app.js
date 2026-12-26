@@ -4392,7 +4392,7 @@ function applyPrefs(nextPrefs) {
   }
 
   const fs = Math.max(13, Math.min(28, Number(prefs.subFontSize || 18)));
-  const bo = Math.max(20, Math.min(160, Number(prefs.subBottomOffset ?? 54)));
+  const bo = Math.max(12, Math.min(160, Number(prefs.subBottomOffset ?? 26)));
   const bgOp = Math.max(0, Math.min(0.95, Number(prefs.subBgOpacity ?? 0.84)));
   const rw = Math.max(320, Math.min(520, Number(prefs.rightPaneWidth || 390)));
   const subCol = prefs.subColor || "#ffffff";

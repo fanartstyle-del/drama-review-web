@@ -296,4 +296,239 @@
     watchContainer(document.getElementById("cur-dialogues"), ".dlg-line");
     watchContainer(document.getElementById("guide-grid"), ".guide-card");
   }
+
+  // ===== 8. Pro Studio Playback Stage & Custom Transport (v13.2) =====
+  const videoWrapEl = document.querySelector(".video-wrap");
+  const playerEl = document.getElementById("player");
+  const btnStagePlay = document.getElementById("btn-stage-play");
+  const stagePlayRipple = document.getElementById("stage-play-ripple");
+  const stageFloatHud = document.getElementById("stage-float-hud");
+  const btnStageMute = document.getElementById("btn-stage-mute");
+  const stageVolSlider = document.getElementById("stage-vol-slider");
+  const stageVolPct = document.getElementById("stage-vol-pct");
+  const btnStageFs = document.getElementById("btn-stage-fullscreen");
+
+  if (videoWrapEl && playerEl) {
+    let hudTimer = null;
+    let hudHover = false;
+    let clickTimer = null;
+    let downPt = null;
+
+    const hasPlayableMedia = () => {
+      const emptyVisible =
+        emptyStateEl &&
+        getComputedStyle(emptyStateEl).display !== "none" &&
+        !emptyStateEl.hidden;
+      const src = playerEl.currentSrc || playerEl.getAttribute("src") || "";
+      return Boolean(src) && playerEl.style.display !== "none" && !emptyVisible;
+    };
+
+    const isFullscreenNow = () =>
+      Boolean(document.fullscreenElement || document.webkitFullscreenElement);
+
+    const wakeHud = (keepMs = 1900) => {
+      videoWrapEl.classList.add("is-hud-active");
+      clearTimeout(hudTimer);
+      if (hudHover || playerEl.paused || playerEl.ended || !hasPlayableMedia()) return;
+      hudTimer = setTimeout(() => {
+        if (!hudHover && !playerEl.paused && !playerEl.ended) {
+          videoWrapEl.classList.remove("is-hud-active");
+        }
+      }, keepMs);
+    };
+
+    const SVG_ICONS = {
+      play: '<svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor" aria-hidden="true"><polygon points="7 4 20 12 7 20 7 4"></polygon></svg>',
+      pause: '<svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor" aria-hidden="true"><rect x="6" y="5" width="4" height="14" rx="1"></rect><rect x="14" y="5" width="4" height="14" rx="1"></rect></svg>',
+      volHigh: '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon><path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path><path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path></svg>',
+      volLow: '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon><path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path></svg>',
+      volMute: '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon><line x1="23" y1="9" x2="17" y2="15"></line><line x1="17" y1="9" x2="23" y2="15"></line></svg>',
+      fsEnter: '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="15 3 21 3 21 9"></polyline><polyline points="9 21 3 21 3 15"></polyline><line x1="21" y1="3" x2="14" y2="10"></line><line x1="3" y1="21" x2="10" y2="14"></line></svg>',
+      fsExit: '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="4 14 10 14 10 20"></polyline><polyline points="20 10 14 10 14 4"></polyline><line x1="14" y1="10" x2="21" y2="3"></line><line x1="3" y1="21" x2="10" y2="14"></line></svg>',
+      ripplePlay: '<svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor" aria-hidden="true"><polygon points="7 4 20 12 7 20 7 4"></polygon></svg>',
+      ripplePause: '<svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor" aria-hidden="true"><rect x="6" y="5" width="4" height="14" rx="1"></rect><rect x="14" y="5" width="4" height="14" rx="1"></rect></svg>',
+      rippleFs: '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="15 3 21 3 21 9"></polyline><polyline points="9 21 3 21 3 15"></polyline><line x1="21" y1="3" x2="14" y2="10"></line><line x1="3" y1="21" x2="10" y2="14"></line></svg>',
+    };
+
+    const syncStageMediaState = () => {
+      const mediaReady = hasPlayableMedia();
+      videoWrapEl.classList.toggle("has-media", mediaReady);
+      const playing = mediaReady && !playerEl.paused && !playerEl.ended;
+      videoWrapEl.classList.toggle("is-playing", playing);
+      if (btnStagePlay) {
+        const stateKey = playing ? "pause" : "play";
+        if (btnStagePlay.dataset.state !== stateKey) {
+          btnStagePlay.dataset.state = stateKey;
+          btnStagePlay.innerHTML = SVG_ICONS[stateKey];
+        }
+        btnStagePlay.classList.toggle("is-playing", playing);
+        btnStagePlay.setAttribute("aria-label", playing ? "暂停播放" : "开始播放");
+      }
+      if (!playing && mediaReady) {
+        wakeHud();
+      } else if (playing) {
+        wakeHud(1600);
+      }
+    };
+
+    const syncVolumeUi = () => {
+      const vol = Number.isFinite(playerEl.volume) ? playerEl.volume : 1;
+      const muted = Boolean(playerEl.muted || vol <= 0.001);
+      const pct = muted ? 0 : Math.round(vol * 100);
+      if (btnStageMute) {
+        const volKey = muted ? "volMute" : pct < 45 ? "volLow" : "volHigh";
+        if (btnStageMute.dataset.state !== volKey) {
+          btnStageMute.dataset.state = volKey;
+          btnStageMute.innerHTML = SVG_ICONS[volKey];
+        }
+        btnStageMute.classList.toggle("is-muted", muted);
+      }
+      if (stageVolSlider) {
+        stageVolSlider.value = muted ? "0" : String(Number(vol.toFixed(2)));
+        stageVolSlider.style.setProperty("--vol-pct", `${pct}%`);
+      }
+      if (stageVolPct) stageVolPct.textContent = `${pct}%`;
+    };
+
+    const syncFsUi = () => {
+      const fs = isFullscreenNow();
+      videoWrapEl.classList.toggle("is-fullscreen", fs);
+      if (btnStageFs) {
+        const fsKey = fs ? "fsExit" : "fsEnter";
+        if (btnStageFs.dataset.state !== fsKey) {
+          btnStageFs.dataset.state = fsKey;
+          btnStageFs.innerHTML = SVG_ICONS[fsKey];
+        }
+        btnStageFs.classList.toggle("is-active", fs);
+        btnStageFs.title = fs ? "退出全屏 (F / 双击画面)" : "全屏审片 (F / 双击画面)";
+      }
+    };
+
+    const triggerStageRipple = (iconHtml) => {
+      if (!stagePlayRipple || prefersReduced()) return;
+      stagePlayRipple.innerHTML = iconHtml;
+      stagePlayRipple.classList.remove("is-bursting");
+      void stagePlayRipple.offsetWidth;
+      stagePlayRipple.classList.add("is-bursting");
+    };
+
+    const toggleStagePlay = (withRipple = false) => {
+      if (!hasPlayableMedia()) return;
+      if (playerEl.paused || playerEl.ended) {
+        playerEl.play().catch(() => {});
+        if (withRipple) triggerStageRipple(SVG_ICONS.ripplePlay);
+      } else {
+        playerEl.pause();
+        if (withRipple) triggerStageRipple(SVG_ICONS.ripplePause);
+      }
+    };
+
+    const toggleStageFullscreen = () => {
+      if (isFullscreenNow()) {
+        const exitFn = document.exitFullscreen || document.webkitExitFullscreen;
+        if (exitFn) exitFn.call(document).catch(() => {});
+      } else {
+        const reqFn = videoWrapEl.requestFullscreen || videoWrapEl.webkitRequestFullscreen;
+        if (reqFn) reqFn.call(videoWrapEl).catch(() => {});
+      }
+    };
+
+    btnStagePlay?.addEventListener("click", () => toggleStagePlay(false));
+
+    btnStageMute?.addEventListener("click", () => {
+      if (!playerEl.muted && playerEl.volume <= 0.001) {
+        playerEl.volume = 0.8;
+        playerEl.muted = false;
+      } else {
+        playerEl.muted = !playerEl.muted;
+      }
+      syncVolumeUi();
+    });
+
+    stageVolSlider?.addEventListener("input", () => {
+      const next = Math.max(0, Math.min(1, parseFloat(stageVolSlider.value) || 0));
+      playerEl.volume = next;
+      playerEl.muted = next <= 0.001;
+      syncVolumeUi();
+    });
+
+    btnStageFs?.addEventListener("click", toggleStageFullscreen);
+
+    if (stageFloatHud) {
+      stageFloatHud.addEventListener("pointerenter", () => {
+        hudHover = true;
+        wakeHud();
+      });
+      stageFloatHud.addEventListener("pointerleave", () => {
+        hudHover = false;
+        wakeHud(1400);
+      });
+    }
+
+    videoWrapEl.addEventListener("pointermove", () => {
+      if (hasPlayableMedia()) wakeHud(1900);
+    });
+    videoWrapEl.addEventListener("pointerleave", () => {
+      hudHover = false;
+      clearTimeout(hudTimer);
+      if (!playerEl.paused && !playerEl.ended) {
+        hudTimer = setTimeout(() => {
+          if (!hudHover && !playerEl.paused && !playerEl.ended) {
+            videoWrapEl.classList.remove("is-hud-active");
+          }
+        }, 260);
+      }
+    });
+
+    playerEl.addEventListener("pointerdown", (e) => {
+      downPt = e.button === 0 ? { x: e.clientX, y: e.clientY } : null;
+    });
+
+    playerEl.addEventListener("click", (e) => {
+      if (!hasPlayableMedia() || videoWrapEl.classList.contains("zoomed")) return;
+      if (e.target !== playerEl) return;
+      if (downPt && Math.hypot(e.clientX - downPt.x, e.clientY - downPt.y) > 5) {
+        downPt = null;
+        return;
+      }
+      downPt = null;
+      if (e.detail >= 2) return;
+      clearTimeout(clickTimer);
+      clickTimer = setTimeout(() => {
+        clickTimer = null;
+        toggleStagePlay(true);
+      }, 175);
+    });
+
+    playerEl.addEventListener("dblclick", (e) => {
+      if (!hasPlayableMedia() || videoWrapEl.classList.contains("zoomed")) return;
+      if (e.target !== playerEl) return;
+      clearTimeout(clickTimer);
+      clickTimer = null;
+      toggleStageFullscreen();
+      triggerStageRipple(SVG_ICONS.rippleFs);
+    });
+
+    for (const ev of ["play", "pause", "ended", "loadedmetadata", "emptied", "loadstart"]) {
+      playerEl.addEventListener(ev, syncStageMediaState);
+    }
+    playerEl.addEventListener("volumechange", syncVolumeUi);
+    document.addEventListener("fullscreenchange", syncFsUi);
+    document.addEventListener("webkitfullscreenchange", syncFsUi);
+
+    if (emptyStateEl) {
+      new MutationObserver(syncStageMediaState).observe(emptyStateEl, {
+        attributes: true,
+        attributeFilter: ["style", "hidden"],
+      });
+    }
+    new MutationObserver(syncStageMediaState).observe(playerEl, {
+      attributes: true,
+      attributeFilter: ["style", "src"],
+    });
+
+    syncStageMediaState();
+    syncVolumeUi();
+    syncFsUi();
+  }
 })();

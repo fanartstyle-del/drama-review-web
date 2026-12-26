@@ -12,7 +12,7 @@
   --timeline-bg: #0b0d13;
   --right-pane-w: 390px;
   --sub-size: 18px;
-  --sub-bottom: 54px;
+  --sub-bottom: 26px;
   --sub-color: #ffffff;
   --sub-bg: rgba(8, 10, 14, 0.84);
   --ok: #2ecc71;
@@ -3814,4 +3814,251 @@ header.studio-header {
 #flag-note:focus {
   outline: none;
   border-color: var(--accent);
+}
+
+/* =====================================================================
+   v13.2 PRO STUDIO PLAYBACK STAGE (No Native Browser Controls, HUD Pill,
+   Transport Play Button, Click Ripple & Refined Timeline Scrub)
+   ===================================================================== */
+.video-wrap {
+  background: radial-gradient(circle at 50% 44%, #141925 0%, #07090d 78%, #040507 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.06),
+    0 14px 36px rgba(0, 0, 0, 0.34);
+}
+.video-wrap > video#player {
+  background: transparent;
+}
+.video-wrap.has-media > video#player {
+  cursor: pointer;
+}
+.video-wrap.zoomed.has-media > video#player {
+  cursor: grab;
+}
+.video-wrap.is-fullscreen {
+  border-radius: 0;
+  border: none;
+  background: #000;
+  box-shadow: none;
+}
+
+/* Floating Auto-Hiding Stage HUD (Volume + Fullscreen) */
+.stage-float-hud {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  z-index: 9;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 9px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--panel) 74%, rgba(7, 9, 13, 0.88));
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border: 1px solid rgba(255, 255, 255, 0.13);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.42);
+  opacity: 0;
+  pointer-events: none;
+  transform: translateY(-4px);
+  transition:
+    opacity 0.2s var(--ease-studio),
+    transform 0.2s var(--ease-studio),
+    border-color 0.16s ease;
+}
+.video-wrap.has-media.is-hud-active .stage-float-hud,
+.video-wrap.has-media:not(.is-playing) .stage-float-hud,
+.video-wrap.has-media .stage-float-hud:focus-within {
+  opacity: 1;
+  pointer-events: auto;
+  transform: translateY(0);
+}
+.stage-hud-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border-radius: 50%;
+  border: 1px solid transparent;
+  background: transparent;
+  color: #e8edf7;
+  font-size: 13px;
+  line-height: 1;
+  cursor: pointer;
+  transition: background 0.14s ease, color 0.14s ease, transform 0.12s ease;
+}
+.stage-hud-btn:hover {
+  background: rgba(255, 255, 255, 0.14);
+  color: #ffffff;
+}
+.stage-hud-btn:active {
+  transform: scale(0.92);
+}
+.stage-hud-btn.is-muted,
+.stage-hud-btn.is-active {
+  color: var(--accent-text);
+  background: color-mix(in srgb, var(--accent) 20%, transparent);
+}
+.stage-vol-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 56px;
+  height: 4px;
+  border-radius: 999px;
+  background: linear-gradient(
+    90deg,
+    var(--accent, #4c8dff) 0%,
+    var(--accent, #4c8dff) var(--vol-pct, 100%),
+    rgba(255, 255, 255, 0.22) var(--vol-pct, 100%),
+    rgba(255, 255, 255, 0.22) 100%
+  );
+  outline: none;
+  cursor: pointer;
+}
+.stage-vol-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  background: #fff;
+  border: 1.5px solid var(--accent, #4c8dff);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.55);
+  transition: transform 0.12s ease;
+}
+.stage-vol-slider:hover::-webkit-slider-thumb {
+  transform: scale(1.18);
+}
+.stage-vol-pct {
+  min-width: 32px;
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
+  color: rgba(235, 240, 250, 0.78);
+  text-align: right;
+  user-select: none;
+}
+.stage-hud-sep {
+  width: 1px;
+  height: 14px;
+  background: rgba(255, 255, 255, 0.16);
+}
+
+/* Center Play/Pause Ripple Pulse */
+.stage-play-ripple {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  z-index: 9;
+  width: 58px;
+  height: 58px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  background: rgba(10, 13, 20, 0.74);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  color: #ffffff;
+  font-size: 21px;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+  pointer-events: none;
+  opacity: 0;
+  transform: translate(-50%, -50%) scale(0.8);
+}
+.stage-play-ripple.is-bursting {
+  animation: stageRippleBurst 0.44s var(--ease-studio) forwards;
+}
+@keyframes stageRippleBurst {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(0.76);
+  }
+  26% {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1.02);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(1.26);
+  }
+}
+
+/* A/B Stage Tag & Side-by-Side Polish */
+.ab-stage-tag-a {
+  display: none;
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  z-index: 7;
+  padding: 3px 9px;
+  border-radius: 6px;
+  background: rgba(10, 13, 20, 0.8);
+  border: 1px solid color-mix(in srgb, var(--accent) 65%, transparent);
+  color: var(--accent-text);
+  font-size: 11px;
+  font-weight: 600;
+  pointer-events: none;
+}
+.video-wrap.ab-active .ab-stage-tag-a {
+  display: inline-flex;
+  align-items: center;
+}
+.video-wrap.ab-active {
+  gap: 8px;
+  padding: 8px;
+}
+.video-wrap.ab-active > video {
+  border-radius: 10px;
+}
+.ab-compare-pane {
+  border-radius: 10px;
+}
+
+/* Primary Transport Play Button inside .controls-bar */
+.controls-bar .btn-stage-play {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 34px;
+  height: 28px;
+  padding: 0 9px;
+  border-radius: 8px;
+  background: var(--accent);
+  border: 1px solid color-mix(in srgb, var(--accent) 85%, #fff);
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 700;
+  box-shadow: 0 2px 10px color-mix(in srgb, var(--accent) 34%, transparent);
+  transition: background 0.14s ease, transform 0.1s ease, box-shadow 0.14s ease;
+}
+.controls-bar .btn-stage-play:hover {
+  filter: brightness(1.08);
+}
+.controls-bar .btn-stage-play:active {
+  transform: scale(0.94);
+}
+.controls-bar .btn-stage-play.is-playing {
+  background: color-mix(in srgb, var(--accent) 18%, var(--panel-2));
+  border-color: color-mix(in srgb, var(--accent) 55%, transparent);
+  color: var(--accent-text);
+  box-shadow: none;
+}
+
+/* Timeline Visual Polish */
+.timeline-bar {
+  padding: 5px 12px;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.18);
+}
+.timeline-timecode {
+  padding: 2px 7px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--bg) 52%, transparent);
+  border: 1px solid color-mix(in srgb, var(--border) 42%, transparent);
+}
+.timeline-track:hover .timeline-thumb {
+  transform: translate(-50%, -50%) scale(1.14);
 }

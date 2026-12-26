@@ -7,7 +7,7 @@
 <title>短剧实时听译审片台 · 纯浏览器网页版</title>
 <link rel="icon" type="image/svg+xml" href="./icon.svg">
 <link rel="manifest" href="./manifest.json">
-<link rel="stylesheet" href="./styles.css?v=13.1">
+<link rel="stylesheet" href="./styles.css?v=13.2">
 </head>
 <body>
 <div id="drama-review-app">
@@ -181,9 +181,10 @@
 
     <section class="stage">
       <div class="video-wrap">
-        <video id="player" controls playsinline>
+        <video id="player" playsinline>
           <track id="live-vtt-track" kind="subtitles" srclang="auto" label="实时字幕">
         </video>
+        <div id="ab-stage-tag-a" class="ab-stage-tag-a notranslate" translate="no" aria-hidden="true">A · 主版</div>
         <div id="ab-compare-pane" class="ab-compare-pane" hidden>
           <div class="ab-bar notranslate" translate="no">
             <span class="ab-label">🆚 B: <select id="ab-ver-b-sel"></select></span>
@@ -192,6 +193,18 @@
             <button type="button" id="btn-ab-close" title="退出 A/B 对比">✕</button>
           </div>
           <video id="player-b" playsinline muted></video>
+        </div>
+        <div id="stage-play-ripple" class="stage-play-ripple notranslate" translate="no" aria-hidden="true"></div>
+        <div id="stage-float-hud" class="stage-float-hud notranslate" translate="no">
+          <button type="button" id="btn-stage-mute" class="stage-hud-btn" title="静音 / 恢复音量 (M)" aria-label="静音或恢复音量">
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon><path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path><path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path></svg>
+          </button>
+          <input type="range" id="stage-vol-slider" class="stage-vol-slider" min="0" max="1" step="0.02" value="1" aria-label="音量调节">
+          <span id="stage-vol-pct" class="stage-vol-pct">100%</span>
+          <span class="stage-hud-sep" aria-hidden="true"></span>
+          <button type="button" id="btn-stage-fullscreen" class="stage-hud-btn" title="全屏审片 (F / 双击画面)" aria-label="全屏审片">
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="15 3 21 3 21 9"></polyline><polyline points="9 21 3 21 3 15"></polyline><line x1="21" y1="3" x2="14" y2="10"></line><line x1="3" y1="21" x2="10" y2="14"></line></svg>
+          </button>
         </div>
         <div id="subtitle-overlay">
           <div class="sub-card" id="sub-card" title="可按住直接拖拽调整字幕位置"></div>
@@ -249,6 +262,9 @@
 
       <div class="controls-bar notranslate" translate="no">
         <div class="ctrl-zone ctrl-nav">
+          <button type="button" id="btn-stage-play" class="btn-stage-play" title="播放 / 暂停 (空格)" aria-label="播放或暂停">
+            <svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor" aria-hidden="true"><polygon points="7 4 20 12 7 20 7 4"></polygon></svg>
+          </button>
           <div class="ctrl-seg-pair">
             <button id="btn-prev" title="切到上一分场">←</button>
             <button id="btn-next" title="切到下一分场">→</button>
@@ -603,8 +619,8 @@
           <input type="range" id="sub-font-size" min="13" max="28" value="18">
         </label>
         <label class="settings-slider">
-          <span>距底部高度：<b id="sub-bottom-val">54px</b></span>
-          <input type="range" id="sub-bottom-offset" min="20" max="160" value="54">
+          <span>距底部高度：<b id="sub-bottom-val">26px</b></span>
+          <input type="range" id="sub-bottom-offset" min="12" max="160" value="26">
         </label>
         <label class="settings-slider">
           <span>背景底色透明度（0% 为纯描边）：<b id="sub-bg-opacity-val">84%</b></span>
@@ -1263,7 +1279,7 @@
   </div>
 </div>
 
-<script type="module" src="./js/app.js?v=13.1"></script>
-<script type="module" src="./js/ux-motion.js?v=13.1"></script>
+<script type="module" src="./js/app.js?v=13.2"></script>
+<script type="module" src="./js/ux-motion.js?v=13.2"></script>
 </body>
 </html>
