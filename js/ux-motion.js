@@ -302,6 +302,7 @@
   const playerEl = document.getElementById("player");
   const ambilightCanvas = document.getElementById("stage-ambilight-canvas");
   const stageVideoFrame = document.getElementById("stage-video-frame");
+  const btnStageWings = document.getElementById("btn-stage-wings");
   const btnStageAmbient = document.getElementById("btn-stage-ambient");
   const btnStagePlay = document.getElementById("btn-stage-play");
   const stagePlayRipple = document.getElementById("stage-play-ripple");
@@ -317,9 +318,17 @@
     let clickTimer = null;
     let downPt = null;
     const AMBIENT_KEY = "drama_web_stage_ambient_v1";
+    const WINGS_KEY = "drama_web_stage_wings_v1";
     let ambientEnabled = (() => {
       try {
         return localStorage.getItem(AMBIENT_KEY) !== "0";
+      } catch {
+        return true;
+      }
+    })();
+    let wingsEnabled = (() => {
+      try {
+        return localStorage.getItem(WINGS_KEY) !== "0";
       } catch {
         return true;
       }
@@ -401,12 +410,14 @@
         !isFullscreenNow();
       if (!showFrame) {
         stageVideoFrame.hidden = true;
+        videoWrapEl.classList.remove("wings-visible");
         return;
       }
       const cw = videoWrapEl.clientWidth;
       const ch = videoWrapEl.clientHeight;
       if (cw <= 0 || ch <= 0) {
         stageVideoFrame.hidden = true;
+        videoWrapEl.classList.remove("wings-visible");
         return;
       }
       const vr = playerEl.videoWidth / playerEl.videoHeight;
@@ -426,6 +437,21 @@
       stageVideoFrame.style.top = `${top}px`;
       stageVideoFrame.style.width = `${Math.round(rw)}px`;
       stageVideoFrame.style.height = `${Math.round(rh)}px`;
+
+      const sideGap = Math.floor((cw - rw) / 2);
+      const showWings = wingsEnabled && sideGap >= 150;
+      videoWrapEl.classList.toggle("wings-visible", showWings);
+      if (showWings) {
+        const wingW = Math.min(226, Math.max(130, sideGap - 22));
+        videoWrapEl.style.setProperty("--wing-w", `${wingW}px`);
+      }
+      if (btnStageWings) {
+        btnStageWings.classList.toggle("is-active", wingsEnabled);
+        btnStageWings.setAttribute("aria-pressed", wingsEnabled ? "true" : "false");
+        btnStageWings.title = wingsEnabled
+          ? "两侧审片信息卡：已开启（点击隐藏，仅留流光背景）"
+          : "两侧审片信息卡：已隐藏（点击显示快捷信息卡）";
+      }
     };
 
     const wakeHud = (keepMs = 1900) => {
@@ -538,6 +564,14 @@
     };
 
     btnStagePlay?.addEventListener("click", () => toggleStagePlay(false));
+
+    btnStageWings?.addEventListener("click", () => {
+      wingsEnabled = !wingsEnabled;
+      try {
+        localStorage.setItem(WINGS_KEY, wingsEnabled ? "1" : "0");
+      } catch {}
+      syncVideoFrameBox();
+    });
 
     btnStageAmbient?.addEventListener("click", () => {
       ambientEnabled = !ambientEnabled;
@@ -664,5 +698,209 @@
     syncFsUi();
     syncAmbilightState();
     syncVideoFrameBox();
+
+    // ===== 9. Pro Studio Side Wings Live Sync (v13.4) =====
+    const wingTitleEl = document.getElementById("wing-seg-title");
+    const wingStatusEl = document.getElementById("wing-seg-status");
+    const wingResEl = document.getElementById("wing-spec-res");
+    const wingResLblEl = document.getElementById("wing-spec-res-lbl");
+    const wingFpsEl = document.getElementById("wing-spec-fps");
+    const wingFrameEl = document.getElementById("wing-spec-frame");
+    const wingTrimEl = document.getElementById("wing-spec-trim");
+    const wingRateBadge = document.getElementById("wing-rate-badge");
+    const wingRateBtns = Array.from(document.querySelectorAll("[data-wing-rate]"));
+    const wingAutoNextBtn = document.getElementById("wing-btn-autonext");
+    const wingLoopOneBtn = document.getElementById("wing-btn-loopone");
+    const wingQuickChips = document.getElementById("wing-quick-chips");
+    const mirrorToolBtns = Array.from(document.querySelectorAll(".stage-wing [data-mirror-btn]"));
+
+    const curSegTitleEl = document.getElementById("cur-seg-title");
+    const btnFpsCycleEl = document.getElementById("btn-fps-cycle");
+    const trimBadgeEl = document.getElementById("trim-badge");
+    const btnApproveSegEl = document.getElementById("btn-approve-seg");
+    const btnFlagEl = document.getElementById("btn-flag");
+    const speedSelEl = document.getElementById("speed-sel");
+    const autoNextChk = document.getElementById("auto-next");
+    const loopOneChk = document.getElementById("loop-one");
+    const regenChipsSrc = document.getElementById("regen-chips");
+
+    const parseEffectiveFps = () => {
+      const raw = btnFpsCycleEl?.textContent || "25fps";
+      const n = parseFloat(raw);
+      return Number.isFinite(n) && n > 0 ? n : 25;
+    };
+
+    const syncWingFrame = () => {
+      if (wingResEl) {
+        if (playerEl.videoWidth > 0 && playerEl.videoHeight > 0) {
+          const ratio = playerEl.videoWidth / playerEl.videoHeight;
+          const tag =
+            Math.abs(ratio - 9 / 16) < 0.04
+              ? "9:16"
+              : Math.abs(ratio - 16 / 9) < 0.04
+                ? "16:9"
+                : Math.abs(ratio - 3 / 4) < 0.04
+                  ? "3:4"
+                  : `${ratio.toFixed(2)}:1`;
+          if (wingResLblEl) wingResLblEl.textContent = `画幅 (${tag})`;
+          wingResEl.textContent = `${playerEl.videoWidth}×${playerEl.videoHeight}`;
+        } else {
+          if (wingResLblEl) wingResLblEl.textContent = "画幅规格";
+          wingResEl.textContent = "--";
+        }
+      }
+      if (wingFrameEl) {
+        const fps = parseEffectiveFps();
+        const cur = Number.isFinite(playerEl.currentTime) ? playerEl.currentTime : 0;
+        const dur = Number.isFinite(playerEl.duration) ? playerEl.duration : 0;
+        const fCur = Math.max(0, Math.round(cur * fps));
+        const fTot = Math.max(0, Math.round(dur * fps));
+        wingFrameEl.textContent = `F${fCur} / F${fTot}`;
+      }
+    };
+
+    const syncWingMetadata = () => {
+      if (wingTitleEl && curSegTitleEl) {
+        const txt = (curSegTitleEl.textContent || "").trim();
+        wingTitleEl.textContent = txt && txt !== "-" ? txt : "当前分场";
+        wingTitleEl.title = wingTitleEl.textContent;
+      }
+      if (wingFpsEl && btnFpsCycleEl) {
+        wingFpsEl.textContent = (btnFpsCycleEl.textContent || "25fps").replace(/fps/i, " fps");
+      }
+      if (wingTrimEl && trimBadgeEl) {
+        const hasTrim = !trimBadgeEl.hidden && (trimBadgeEl.textContent || "").trim().length > 0;
+        wingTrimEl.textContent = hasTrim ? trimBadgeEl.textContent.trim() : "未裁切";
+        wingTrimEl.classList.toggle("is-accent", hasTrim);
+      }
+      if (wingStatusEl) {
+        const isOk = Boolean(btnApproveSegEl?.classList.contains("active"));
+        const isFlag = Boolean(btnFlagEl?.classList.contains("active"));
+        wingStatusEl.classList.toggle("is-ok", isOk);
+        wingStatusEl.classList.toggle("is-flag", isFlag);
+        wingStatusEl.textContent = isOk ? "✓ 已通过" : isFlag ? "⚑ 待重跑" : "待审";
+      }
+    };
+
+    const syncWingRates = () => {
+      const rate = Number((playerEl.playbackRate || 1).toFixed(2));
+      if (wingRateBadge) wingRateBadge.textContent = `${rate}x`;
+      for (const btn of wingRateBtns) {
+        const target = parseFloat(btn.dataset.wingRate || "1");
+        btn.classList.toggle("is-active", Math.abs(target - rate) < 0.03);
+      }
+    };
+
+    const syncWingCheckboxes = () => {
+      if (wingAutoNextBtn && autoNextChk) {
+        wingAutoNextBtn.classList.toggle("is-active", Boolean(autoNextChk.checked));
+      }
+      if (wingLoopOneBtn && loopOneChk) {
+        wingLoopOneBtn.classList.toggle("is-active", Boolean(loopOneChk.checked));
+      }
+    };
+
+    const syncWingMirrors = () => {
+      for (const btn of mirrorToolBtns) {
+        const srcId = btn.dataset.mirrorBtn;
+        const srcEl = srcId ? document.getElementById(srcId) : null;
+        if (!srcEl) continue;
+        btn.classList.toggle("is-active", srcEl.classList.contains("active"));
+        if (srcId === "btn-zoom-toggle") {
+          btn.textContent = (srcEl.textContent || "🔍 1x").trim();
+        }
+      }
+    };
+
+    const rebuildWingChips = () => {
+      if (!wingQuickChips || !regenChipsSrc) return;
+      const srcChips = Array.from(regenChipsSrc.querySelectorAll(".chip-btn"));
+      wingQuickChips.innerHTML = "";
+      for (const srcBtn of srcChips.slice(0, 6)) {
+        const val = srcBtn.dataset.chip || srcBtn.textContent.replace(/^\+\s*/, "").trim();
+        const cloneBtn = document.createElement("button");
+        cloneBtn.type = "button";
+        cloneBtn.className = "wing-chip-btn";
+        cloneBtn.textContent = srcBtn.textContent.trim();
+        cloneBtn.title = `一键在当前时间打点记录「${val}」`;
+        cloneBtn.addEventListener("click", () => {
+          const target = Array.from(regenChipsSrc.querySelectorAll(".chip-btn")).find(
+            (b) => (b.dataset.chip || "") === val || b.textContent.trim() === srcBtn.textContent.trim()
+          );
+          target?.click();
+          cloneBtn.classList.add("is-flash");
+          setTimeout(() => cloneBtn.classList.remove("is-flash"), 280);
+        });
+        wingQuickChips.appendChild(cloneBtn);
+      }
+    };
+
+    for (const btn of mirrorToolBtns) {
+      btn.addEventListener("click", () => {
+        const srcId = btn.dataset.mirrorBtn;
+        const srcEl = srcId ? document.getElementById(srcId) : null;
+        srcEl?.click();
+        requestAnimationFrame(syncWingMirrors);
+      });
+    }
+
+    for (const btn of wingRateBtns) {
+      btn.addEventListener("click", () => {
+        const next = parseFloat(btn.dataset.wingRate || "1");
+        if (!Number.isFinite(next)) return;
+        playerEl.playbackRate = next;
+        if (speedSelEl) {
+          const opt = Array.from(speedSelEl.options).find((o) => Math.abs(parseFloat(o.value) - next) < 0.03);
+          if (opt) {
+            speedSelEl.value = opt.value;
+            speedSelEl.dispatchEvent(new Event("change", { bubbles: true }));
+          }
+        }
+        syncWingRates();
+      });
+    }
+
+    wingAutoNextBtn?.addEventListener("click", () => {
+      if (!autoNextChk) return;
+      autoNextChk.checked = !autoNextChk.checked;
+      autoNextChk.dispatchEvent(new Event("change", { bubbles: true }));
+      syncWingCheckboxes();
+    });
+
+    wingLoopOneBtn?.addEventListener("click", () => {
+      if (!loopOneChk) return;
+      loopOneChk.checked = !loopOneChk.checked;
+      loopOneChk.dispatchEvent(new Event("change", { bubbles: true }));
+      syncWingCheckboxes();
+    });
+
+    autoNextChk?.addEventListener("change", syncWingCheckboxes);
+    loopOneChk?.addEventListener("change", syncWingCheckboxes);
+    playerEl.addEventListener("ratechange", syncWingRates);
+    for (const ev of ["timeupdate", "seeked", "loadedmetadata", "durationchange", "emptied"]) {
+      playerEl.addEventListener(ev, syncWingFrame);
+    }
+
+    const observeTextOrClass = (el, cb, opts = { childList: true, characterData: true, subtree: true, attributes: true }) => {
+      if (el) new MutationObserver(cb).observe(el, opts);
+    };
+    observeTextOrClass(curSegTitleEl, syncWingMetadata);
+    observeTextOrClass(btnFpsCycleEl, () => { syncWingMetadata(); syncWingFrame(); });
+    observeTextOrClass(trimBadgeEl, syncWingMetadata, { childList: true, characterData: true, subtree: true, attributes: true, attributeFilter: ["hidden"] });
+    observeTextOrClass(btnApproveSegEl, syncWingMetadata, { attributes: true, attributeFilter: ["class"] });
+    observeTextOrClass(btnFlagEl, syncWingMetadata, { attributes: true, attributeFilter: ["class"] });
+    observeTextOrClass(regenChipsSrc, rebuildWingChips, { childList: true, subtree: true });
+
+    for (const btn of mirrorToolBtns) {
+      const srcEl = btn.dataset.mirrorBtn ? document.getElementById(btn.dataset.mirrorBtn) : null;
+      observeTextOrClass(srcEl, syncWingMirrors, { attributes: true, childList: true, characterData: true, subtree: true });
+    }
+
+    syncWingMetadata();
+    syncWingFrame();
+    syncWingRates();
+    syncWingCheckboxes();
+    syncWingMirrors();
+    rebuildWingChips();
   }
 })();
