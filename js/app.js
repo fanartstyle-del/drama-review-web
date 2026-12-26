@@ -5159,7 +5159,7 @@ function refreshShortcutHints(bindings) {
   const ep = DATA[curEpIdx];
   const seg = ep && ep.segments ? ep.segments[curSegIdx] : null;
   if (!seg || !flags[seg.segment_id]) {
-    btnFlag.textContent = `⚑ 标记此场需重跑 (${k("toggleFlag")})`;
+    btnFlag.textContent = `⚑ 重跑 (${k("toggleFlag")})`;
   }
 }
 

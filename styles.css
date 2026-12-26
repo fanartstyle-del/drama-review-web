@@ -805,6 +805,9 @@ html[data-theme="daylight"] .btn-decision-flag {
   padding: 8px;
 }
 
+.seg-list:empty {
+  display: none;
+}
 .seg-item {
   padding: 7px 9px;
   border-radius: 6px;
@@ -3023,4 +3026,510 @@ mark.search-mark {
 #btn-jy-render-reset-keep {
   font-size: 11.5px;
   padding: 3px 8px;
+}
+
+
+/* =====================================================================
+ * v13.0 Studio Subtraction & Tactile Motion System
+ * Frame.io / Apple Studio inspired: 1-row frosted sticky header,
+ * hover mega-popovers, mask-reveal drawers, horizontal filmstrip rail,
+ * hairline dividers, GPU-only micro-motion + reduced-motion support.
+ * ===================================================================== */
+:root {
+  --ease-studio: cubic-bezier(0.22, 1, 0.36, 1);
+  --hairline: color-mix(in srgb, var(--border) 58%, transparent);
+  --glass-panel: color-mix(in srgb, var(--panel) 84%, transparent);
+  --glass-pop: color-mix(in srgb, var(--panel) 94%, var(--bg));
+}
+
+/* --- 1. Single-Row Frosted Sticky Header --- */
+header.studio-header {
+  position: sticky;
+  top: 0;
+  z-index: 60;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  min-height: 50px;
+  padding: 6px 14px;
+  background: var(--glass-panel);
+  backdrop-filter: blur(16px) saturate(145%);
+  -webkit-backdrop-filter: blur(16px) saturate(145%);
+  border-bottom: 1px solid var(--hairline);
+}
+
+.hd-left {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+.hd-left .title {
+  gap: 6px;
+  font-size: 13px;
+}
+#app-title {
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+}
+#whisper-status,
+#privacy-pill {
+  font-size: 10.5px;
+  padding: 2px 7px;
+  opacity: 0.86;
+}
+
+.hd-popovers {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+}
+
+.hd-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+header.studio-header .model-progress-wrap {
+  flex-basis: 100%;
+  margin-top: 2px;
+}
+
+/* --- 2. Apple-Style Hover/Click Mega-Popovers --- */
+.studio-pop-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.hd-pop-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 30px;
+  padding: 0 10px;
+  border-radius: 8px;
+  font-size: 12px;
+  font-weight: 500;
+  background: color-mix(in srgb, var(--panel-2) 68%, transparent);
+  border: 1px solid var(--hairline);
+  color: var(--text);
+  white-space: nowrap;
+  transition: background-color 0.16s var(--ease-studio), border-color 0.16s var(--ease-studio), color 0.16s var(--ease-studio), transform 0.14s var(--ease-studio);
+}
+.hd-pop-btn:hover,
+.studio-pop-wrap.is-open > .hd-pop-btn {
+  background: var(--panel-2);
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--border));
+}
+.hd-pop-btn.has-active-state {
+  border-color: color-mix(in srgb, var(--accent) 55%, transparent);
+  color: var(--accent-text);
+  background: color-mix(in srgb, var(--accent-soft) 72%, var(--panel-2));
+}
+.hd-pop-chev {
+  font-size: 10px;
+  color: var(--muted);
+  transition: transform 0.22s var(--ease-studio);
+}
+.studio-pop-wrap.is-open > .hd-pop-btn .hd-pop-chev {
+  transform: rotate(180deg);
+}
+
+.studio-popover {
+  position: absolute;
+  top: calc(100% + 8px);
+  left: 0;
+  z-index: 95;
+  min-width: 224px;
+  padding: 11px 12px;
+  border-radius: 12px;
+  background: var(--glass-pop);
+  backdrop-filter: blur(20px) saturate(155%);
+  -webkit-backdrop-filter: blur(20px) saturate(155%);
+  border: 1px solid color-mix(in srgb, var(--border) 90%, transparent);
+  box-shadow: 0 18px 42px rgba(0, 0, 0, 0.36), 0 1px 0 rgba(255, 255, 255, 0.04) inset;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  opacity: 0;
+  pointer-events: none;
+  transform: translateY(-6px) scale(0.985);
+  clip-path: inset(0 0 14% 0 round 12px);
+  transition:
+    opacity 0.2s var(--ease-studio),
+    transform 0.24s var(--ease-studio),
+    clip-path 0.24s var(--ease-studio);
+}
+.studio-pop-right .studio-popover {
+  left: auto;
+  right: 0;
+}
+.studio-popover-wide {
+  min-width: 340px;
+}
+.studio-pop-up .studio-popover {
+  top: auto;
+  bottom: calc(100% + 8px);
+  left: 50%;
+  min-width: 368px;
+  transform: translate(-50%, 6px) scale(0.985);
+  clip-path: inset(14% 0 0 0 round 12px);
+}
+.studio-pop-wrap.is-open > .studio-popover {
+  opacity: 1;
+  pointer-events: auto;
+  transform: translateY(0) scale(1);
+  clip-path: inset(0 0 0 0 round 12px);
+}
+.studio-pop-up.is-open > .studio-popover {
+  transform: translate(-50%, 0) scale(1);
+}
+
+.pop-sec-label {
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.pop-grid,
+.pop-col {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.pop-grid button,
+.pop-col button {
+  width: 100%;
+  text-align: left;
+  padding: 6px 10px;
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--panel-2) 56%, transparent);
+  border-color: var(--hairline);
+}
+.pop-grid button.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  text-align: center;
+}
+.pop-form-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.pop-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 11px;
+  color: var(--muted);
+}
+.pop-field select,
+.pop-field button {
+  width: 100%;
+  height: 30px;
+  font-size: 12px;
+}
+.pop-field-action {
+  justify-content: flex-end;
+}
+
+.studio-popover-tools .playback-toggles {
+  width: 100%;
+  justify-content: space-between;
+  padding: 6px 10px;
+  background: color-mix(in srgb, var(--bg) 52%, var(--panel));
+}
+.studio-popover-tools .ux-tool-group {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 5px;
+}
+.studio-popover-tools .ux-tool-group button {
+  padding: 5px 6px;
+  white-space: nowrap;
+}
+.tools-active-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--ok);
+  box-shadow: 0 0 8px var(--ok);
+}
+
+/* --- 3. Left Sidebar Collapsible Library Drawer + Smooth Collapse --- */
+main {
+  transition: grid-template-columns 0.28s var(--ease-studio);
+}
+body.sidebar-collapsed main {
+  grid-template-columns: 0px 1fr var(--right-pane-w, 390px);
+}
+body.sidebar-collapsed .sidebar {
+  opacity: 0;
+  pointer-events: none;
+  border-right-color: transparent;
+}
+.sidebar {
+  border-right: 1px solid var(--hairline);
+  transition: opacity 0.2s var(--ease-studio);
+}
+.lib-head-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.lib-drawer-body {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  max-height: 290px;
+  opacity: 1;
+  clip-path: inset(0 0 0 0);
+  transition:
+    max-height 0.3s var(--ease-studio),
+    opacity 0.22s var(--ease-studio),
+    clip-path 0.3s var(--ease-studio);
+}
+.lib-drawer-body.is-collapsed {
+  max-height: 0;
+  opacity: 0;
+  pointer-events: none;
+  clip-path: inset(0 0 100% 0);
+}
+.lib-drawer-body .lib-sidebar-list {
+  max-height: 165px;
+}
+
+/* --- 4. Right Detail Pane: Horizontal Filmstrip Scroll Rail & Clean Spacing --- */
+.detail-pane {
+  border-left: 1px solid var(--hairline);
+}
+.seg-list-bar {
+  border-bottom: 1px solid var(--hairline);
+  padding: 7px 12px;
+}
+.seg-list {
+  max-height: none;
+  display: flex;
+  flex-direction: row;
+  align-items: stretch;
+  gap: 7px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--hairline);
+  scroll-snap-type: x proximity;
+  -webkit-mask-image: linear-gradient(90deg, transparent 0%, #000 12px, #000 calc(100% - 18px), transparent 100%);
+  mask-image: linear-gradient(90deg, transparent 0%, #000 12px, #000 calc(100% - 18px), transparent 100%);
+}
+.seg-list:empty {
+  display: none;
+}
+.seg-item {
+  flex: 0 0 auto;
+  min-width: 122px;
+  max-width: 175px;
+  margin-bottom: 0;
+  padding: 6px 9px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--panel-2) 55%, transparent);
+  border: 1px solid var(--hairline);
+  scroll-snap-align: center;
+  transition: transform 0.16s var(--ease-studio), border-color 0.16s var(--ease-studio), background-color 0.16s var(--ease-studio);
+}
+.seg-item:hover {
+  transform: translateY(-1px);
+  border-color: color-mix(in srgb, var(--accent) 48%, var(--border));
+}
+.seg-item.active {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+}
+.seg-item.approved {
+  border-left-width: 3px;
+  border-left-color: var(--ok);
+}
+.seg-item > div:last-child {
+  font-size: 11px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.seg-info {
+  padding: 12px 14px;
+}
+.dlg-line {
+  padding: 8px 11px;
+  border-radius: 8px;
+  margin-bottom: 6px;
+}
+.dlg-zh {
+  line-height: 1.55;
+}
+.note-section {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--hairline);
+}
+.trans-panel {
+  border-color: var(--hairline);
+}
+
+/* Folded footer shortcuts pill */
+.shortcuts-collapse-wrap {
+  margin-top: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.shortcuts-toggle-pill {
+  align-self: flex-start;
+  padding: 2px 8px;
+  font-size: 11px;
+  color: var(--muted);
+  background: transparent;
+  border: 1px solid var(--hairline);
+  border-radius: 999px;
+}
+.shortcuts-toggle-pill:hover {
+  color: var(--text);
+  background: var(--panel-2);
+}
+
+/* --- 5. Bottom Controls Subtraction --- */
+.controls-bar {
+  padding: 6px 10px;
+  gap: 6px;
+  flex-wrap: nowrap;
+  border-top: 1px solid var(--hairline);
+  background: var(--glass-panel);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+}
+.controls-bar .ctrl-zone {
+  gap: 4px;
+  flex-wrap: nowrap;
+}
+.controls-bar button {
+  padding: 4px 7px;
+  font-size: 11.5px;
+  white-space: nowrap;
+}
+.controls-bar .trim-controls button {
+  padding: 3px 6px;
+}
+.controls-bar .btn-decision-ok,
+.controls-bar .btn-decision-flag {
+  padding: 4px 9px;
+}
+.ctrl-tools-btn {
+  height: 28px;
+  padding: 0 8px;
+}
+
+/* --- 6. Welcome Entrance, Subtle Ambient Glow, Modal Mask Reveal & Scroll Reveal --- */
+.empty-state {
+  background: radial-gradient(
+    420px circle at var(--mx, 50%) var(--my, 42%),
+    color-mix(in srgb, var(--accent) 13%, transparent),
+    transparent 70%
+  );
+  transition: background 0.15s linear;
+}
+.welcome-card {
+  border: 1px solid var(--hairline);
+  background: color-mix(in srgb, var(--panel) 92%, transparent);
+  backdrop-filter: blur(16px);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.34);
+  animation: studioWelcomeIn 0.42s var(--ease-studio) both;
+}
+@keyframes studioWelcomeIn {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.modal-mask {
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+}
+.modal-mask:not([hidden]) .modal-card {
+  animation: studioMaskReveal 0.24s var(--ease-studio) both;
+}
+@keyframes studioMaskReveal {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.985);
+    clip-path: inset(6% 0 6% 0 round 12px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+    clip-path: inset(0 0 0 0 round 12px);
+  }
+}
+
+.ab-compare-pane:not([hidden]) {
+  animation: studioMaskReveal 0.24s var(--ease-studio) both;
+}
+
+/* Scroll Reveal items */
+.reveal-item {
+  opacity: 0;
+  transform: translateY(5px);
+  transition: opacity 0.2s var(--ease-studio), transform 0.2s var(--ease-studio);
+}
+.reveal-item.is-revealed {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+/* --- 7. Responsive Adjustments --- */
+@media (max-width: 1120px) {
+  .controls-bar {
+    flex-wrap: wrap;
+  }
+  header.studio-header {
+    padding: 6px 10px;
+  }
+  .hd-left .title #app-title {
+    display: none;
+  }
+  .studio-popover-wide {
+    min-width: min(320px, 90vw);
+  }
+}
+@media (max-width: 980px) {
+  body.sidebar-collapsed main {
+    grid-template-columns: 1fr;
+  }
+  .seg-list {
+    padding: 6px 8px;
+  }
+}
+
+/* --- 8. Accessibility: Strict Reduced Motion --- */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+  .reveal-item {
+    opacity: 1;
+    transform: none;
+  }
 }
